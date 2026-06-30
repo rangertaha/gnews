@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+
+package extractors
+
+import (
+	"strings"
+
+	"github.com/PuerkitoBio/goquery"
+
+	"github.com/rangertaha/newspaper/internal/stopwords"
+)
+
+// junkSelector matches elements that are never article prose. We strip them from
+// the chosen body subtree before emitting text.
+const junkSelector = "script, style, noscript, nav, aside, footer, form, " +
+	"figure, figcaption, button, iframe, .ad, .ads, .advert, .social, " +
+	".share, .related, .newsletter, .comments, .comment"
+
+// bodyTextSelector matches the block elements we join into the final article
+// text. These rarely nest one another, which keeps text from being duplicated.
+const bodyTextSelector = "p, h2, h3, h4, blockquote, pre"
+
+// cleanBody mutates sel in place, removing structural junk and link-dominated
+// children so the subsequent text emission sees only prose.
+func cleanBody(sel *goquery.Selection, set *stopwords.Set, _ Options) {
+	if sel == nil {
+		return
+	}
+	// Remove obvious non-content elements outright.
+	sel.Find(junkSelector).Remove()
+
+	// Remove link-dominated children (related-link boxes, tag clouds, menus
+	// that survived the structural pass).
+	sel.Find("ul, ol, div, section, p").Each(func(_ int, s *goquery.Selection) {
+		if highLinkDensity(s, set) {
+			s.Remove()
+		}
+	})
+}
+
+// nodeText emits the article text from a cleaned subtree by joining its block
+// elements with blank lines. Falls back to the subtree's whole text when no
+// block elements are present.
+func nodeText(sel *goquery.Selection, opts Options) string {
+	if sel == nil {
+		return ""
+	}
+
+	var paras []string
+	sel.Find(bodyTextSelector).Each(func(_ int, s *goquery.Selection) {
+		text := NormalizeWS(s.Text())
+		if text == "" {
+			return
+		}
+		// Drop sub-sentence fragments (captions, "Advertisement", labels) unless
+		// they are headings, which are legitimately short.
+		if !isHeading(s.Get(0).Data) && wordCount(text) < opts.MinSentenceLength {
+			return
+		}
+		paras = append(paras, text)
+	})
+
+	if len(paras) == 0 {
+		return NormalizeWS(sel.Text())
+	}
+	return strings.Join(paras, "\n\n")
+}
+
+func isHeading(tag string) bool {
+	switch tag {
+	case "h1", "h2", "h3", "h4", "h5", "h6":
+		return true
+	default:
+		return false
+	}
+}
+
+// joinBlocks renders a sequence of blocks (as chosen by the HMM) into article
+// text, skipping empties and sub-sentence fragments.
+func joinBlocks(blocks []Block, opts Options) string {
+	var paras []string
+	for _, b := range blocks {
+		text := NormalizeWS(b.Text)
+		if text == "" {
+			continue
+		}
+		if !isHeading(b.Tag) && b.WordCount < opts.MinSentenceLength {
+			continue
+		}
+		paras = append(paras, text)
+	}
+	return strings.Join(paras, "\n\n")
+}

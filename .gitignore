@@ -1,0 +1,19 @@
+# Binaries
+/bin/
+/dist/
+newspaper
+*.exe
+
+# Test & coverage
+*.test
+*.out
+coverage.*
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Go workspace
+go.work
+go.work.sum
