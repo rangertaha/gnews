@@ -1,0 +1,14 @@
+# Only what the build needs goes into the context.
+.git
+.github
+bin
+dist
+docs
+e2e
+*.db
+*.db-*
+.venv*
+**/__pycache__
+**/*_test.go
+**/testdata
+Dockerfile
