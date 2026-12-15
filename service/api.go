@@ -3,6 +3,7 @@
 package service
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -39,8 +40,14 @@ const apiTimeout = 30 * time.Second
 func (s *Service) Handler(mcp http.Handler) http.Handler {
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/v1/articles", s.listArticles)
+	api.HandleFunc("POST /api/v1/articles", s.fetchArticle)
 	api.HandleFunc("GET /api/v1/articles/{id}", s.getArticle)
+	api.HandleFunc("PATCH /api/v1/articles/{id}", s.patchArticle)
+	api.HandleFunc("DELETE /api/v1/articles/{id}", s.deleteArticle)
+	api.HandleFunc("GET /api/v1/sites", s.listSites)
 	api.HandleFunc("GET /api/v1/sources", s.listSources)
+	api.HandleFunc("POST /api/v1/collect", s.collect)
+	api.HandleFunc("GET /api/v1/runs/{id}", s.getRun)
 	api.HandleFunc("GET /api/v1/jobs", s.listJobs)
 	api.HandleFunc("GET /api/v1/jobs/{name}/runs", s.listRuns)
 	api.HandleFunc("POST /api/v1/jobs/{name}/run", s.runJob)
@@ -156,9 +163,21 @@ type ArticleSummary struct {
 	TopImage    string     `json:"top_image"`
 	WordCount   int        `json:"word_count"`
 	SavedAt     time.Time  `json:"saved_at"`
+	Read        bool       `json:"read"`
+	Starred     bool       `json:"starred"`
 }
 
-type articleList struct {
+// Summarize lists an article without its text and HTML.
+func Summarize(a *store.Article) ArticleSummary {
+	return ArticleSummary{
+		ID: a.ID, URL: a.URL, Title: a.Title, Site: a.Site, Authors: nonNil(a.Authors), PublishDate: a.PublishDate,
+		Language: a.Language, Summary: a.Summary, Keywords: nonNil(a.Keywords), TopImage: a.TopImage,
+		WordCount: a.WordCount, SavedAt: a.UpdatedAt, Read: a.Read, Starred: a.Starred,
+	}
+}
+
+// ArticleList is a page of articles.
+type ArticleList struct {
 	Total    int64            `json:"total"`
 	Limit    int              `json:"limit"`
 	Offset   int              `json:"offset"`
@@ -176,6 +195,19 @@ func (s *Service) listArticles(w http.ResponseWriter, r *http.Request) {
 	if q.Offset, err = intParam(v.Get("offset"), 0, 0, 1<<30); err != nil {
 		problem(w, http.StatusBadRequest, "offset: "+err.Error())
 		return
+	}
+	for _, f := range []struct {
+		name string
+		dst  *bool
+	}{{"unread", &q.Unread}, {"starred", &q.Starred}} {
+		if v := v.Get(f.name); v != "" {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				problem(w, http.StatusBadRequest, f.name+": want true or false")
+				return
+			}
+			*f.dst = b
+		}
 	}
 	switch q.Order {
 	case "", "published", "saved", "title":
@@ -206,24 +238,45 @@ func (s *Service) listArticles(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
-	out := articleList{Total: total, Limit: q.Limit, Offset: q.Offset, Articles: make([]ArticleSummary, 0, len(recs))}
-	for _, a := range recs {
-		out.Articles = append(out.Articles, ArticleSummary{
-			ID: a.ID, URL: a.URL, Title: a.Title, Site: a.Site, Authors: nonNil(a.Authors), PublishDate: a.PublishDate,
-			Language: a.Language, Summary: a.Summary, Keywords: nonNil(a.Keywords), TopImage: a.TopImage,
-			WordCount: a.WordCount, SavedAt: a.UpdatedAt,
-		})
+	out := ArticleList{Total: total, Limit: q.Limit, Offset: q.Offset, Articles: make([]ArticleSummary, 0, len(recs))}
+	for i := range recs {
+		out.Articles = append(out.Articles, Summarize(&recs[i]))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
+// pathID reads the {id} path value, or writes a 400 and returns false.
+func pathID(w http.ResponseWriter, r *http.Request) (uint, bool) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil || id == 0 {
+		problem(w, http.StatusBadRequest, "id must be a positive number")
+		return 0, false
+	}
+	return uint(id), true
+}
+
+// readJSON decodes a JSON request body into v, rejecting unknown fields, or
+// writes a 400 or 415 and returns false.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(ct, "application/json") {
+		problem(w, http.StatusUnsupportedMediaType, "send application/json")
+		return false
+	}
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		problem(w, http.StatusBadRequest, "body: "+err.Error())
+		return false
+	}
+	return true
+}
+
 func (s *Service) getArticle(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
-	if err != nil {
-		problem(w, http.StatusBadRequest, "id must be a number")
+	id, ok := pathID(w, r)
+	if !ok {
 		return
 	}
-	a, err := s.store.GetArticleByID(uint(id))
+	a, err := s.store.GetArticleByID(id)
 	if errors.Is(err, store.ErrNotFound) {
 		problem(w, http.StatusNotFound, "no article with that id")
 		return
@@ -232,6 +285,122 @@ func (s *Service) getArticle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
+}
+
+// ArticlePatch changes an article's flags; absent fields stay as they are.
+type ArticlePatch struct {
+	Read    *bool `json:"read,omitempty"`
+	Starred *bool `json:"starred,omitempty"`
+}
+
+func (s *Service) patchArticle(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var p ArticlePatch
+	if !readJSON(w, r, &p) {
+		return
+	}
+	if err := s.store.SetFlags(id, p.Read, p.Starred); errors.Is(err, store.ErrNotFound) {
+		problem(w, http.StatusNotFound, "no article with that id")
+		return
+	} else if err != nil {
+		s.internal(w, err)
+		return
+	}
+	a, err := s.store.GetArticleByID(id)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, Summarize(a))
+}
+
+func (s *Service) deleteArticle(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	switch deleted, err := s.store.DeleteArticleByID(id); {
+	case err != nil:
+		s.internal(w, err)
+	case !deleted:
+		problem(w, http.StatusNotFound, "no article with that id")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// FetchRequest asks the service to download and save one article.
+type FetchRequest struct {
+	URL string `json:"url"`
+	NLP *bool  `json:"nlp,omitempty"` // default true
+}
+
+func (s *Service) fetchArticle(w http.ResponseWriter, r *http.Request) {
+	var req FetchRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	a, err := s.Fetch(r.Context(), req.URL, req.NLP == nil || *req.NLP)
+	switch {
+	case errors.Is(err, ErrInvalidRequest):
+		problem(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	case errors.Is(err, context.Canceled):
+		problem(w, http.StatusServiceUnavailable, "request cancelled")
+		return
+	case err != nil:
+		problem(w, http.StatusBadGateway, err.Error()) // the site failed us
+		return
+	}
+	w.Header().Set("Location", fmt.Sprintf("/api/v1/articles/%d", a.ID))
+	writeJSON(w, http.StatusCreated, a)
+}
+
+func (s *Service) listSites(w http.ResponseWriter, _ *http.Request) {
+	sites, err := s.store.Sites()
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sites": sites})
+}
+
+func (s *Service) collect(w http.ResponseWriter, r *http.Request) {
+	var req CollectRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	run, err := s.StartCollect(req)
+	switch {
+	case errors.Is(err, context.Canceled):
+		problem(w, http.StatusServiceUnavailable, "the service is shutting down")
+	case errors.Is(err, ErrInvalidRequest):
+		problem(w, http.StatusUnprocessableEntity, err.Error())
+	case err != nil:
+		s.internal(w, err)
+	default:
+		w.Header().Set("Location", fmt.Sprintf("/api/v1/runs/%d", run.ID))
+		writeJSON(w, http.StatusAccepted, run)
+	}
+}
+
+func (s *Service) getRun(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	run, err := s.store.GetRun(id)
+	if errors.Is(err, store.ErrNotFound) {
+		problem(w, http.StatusNotFound, "no run with that id")
+		return
+	} else if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
 }
 
 func (s *Service) listSources(w http.ResponseWriter, _ *http.Request) {

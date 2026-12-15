@@ -90,6 +90,16 @@ func (s *Store) StartRun(job, trigger string, at time.Time) (*JobRun, error) {
 	return r, s.db.Create(r).Error
 }
 
+// GetRun returns one run by ID.
+func (s *Store) GetRun(id uint) (*JobRun, error) {
+	var r JobRun
+	err := s.db.First(&r, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &r, err
+}
+
 // FinishRun stores the outcome of a run.
 func (s *Store) FinishRun(r *JobRun) error {
 	return s.db.Save(r).Error

@@ -301,7 +301,7 @@ func TestAPI(t *testing.T) {
 	}
 
 	res, body := call("GET", "/api/v1/articles?limit=10", true)
-	var list articleList
+	var list ArticleList
 	if err := json.Unmarshal([]byte(body), &list); err != nil || res.StatusCode != 200 || list.Total != 2 || len(list.Articles) != 2 {
 		t.Fatalf("articles: %d %v %s", res.StatusCode, err, body)
 	}
@@ -351,5 +351,109 @@ func TestAPI(t *testing.T) {
 	if _, body := call("GET", "/metrics", false); !strings.Contains(body, `newspaper_articles_saved_total{job="fake"} 2`) ||
 		!strings.Contains(body, "newspaper_job_run_duration_seconds") {
 		t.Errorf("metrics missing series:\n%s", body)
+	}
+}
+
+func TestAPIReaderEndpoints(t *testing.T) {
+	site := newFakeSite(t)
+	cfg := testConfig(t, "  - {name: unused, site: 'https://a.example', schedule: '@yearly'}")
+	s, st := newTestService(t, cfg)
+	api := httptest.NewServer(s.Handler(nil))
+	t.Cleanup(api.Close)
+
+	send := func(method, path, body string) (int, http.Header, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, api.URL+path, strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, res.Header, string(b)
+	}
+
+	// Fetch one URL.
+	code, hdr, body := send("POST", "/api/v1/articles", fmt.Sprintf(`{"url": %q, "nlp": false}`, site.URL+goodPath))
+	var art store.Article
+	if err := json.Unmarshal([]byte(body), &art); code != 201 || err != nil || art.ID == 0 || hdr.Get("Location") == "" {
+		t.Fatalf("fetch: %d %s", code, body)
+	}
+	for b, want := range map[string]int{
+		`{"url": "not a url"}`:                   422,
+		`{"url": "` + site.URL + gonePath + `"}`: 502,
+		`{"link": "x"}`:                          400,
+		`not json`:                               400,
+	} {
+		if code, _, body := send("POST", "/api/v1/articles", b); code != want {
+			t.Errorf("fetch %s = %d, want %d (%s)", b, code, want, body)
+		}
+	}
+
+	// Mark read and starred, then filter.
+	id := fmt.Sprint(art.ID)
+	if code, _, body := send("PATCH", "/api/v1/articles/"+id, `{"read": true, "starred": true}`); code != 200 ||
+		!strings.Contains(body, `"read": true`) || !strings.Contains(body, `"starred": true`) {
+		t.Errorf("patch: %d %s", code, body)
+	}
+	if code, _, _ := send("PATCH", "/api/v1/articles/999", `{"read": true}`); code != 404 {
+		t.Errorf("patch missing = %d", code)
+	}
+	if _, _, body := send("GET", "/api/v1/articles?unread=true", ""); !strings.Contains(body, `"total": 0`) {
+		t.Errorf("unread filter: %s", body)
+	}
+	if _, _, body := send("GET", "/api/v1/articles?starred=true", ""); !strings.Contains(body, `"total": 1`) {
+		t.Errorf("starred filter: %s", body)
+	}
+	if code, _, _ := send("GET", "/api/v1/articles?unread=maybe", ""); code != 400 {
+		t.Errorf("bad bool = %d", code)
+	}
+	if _, _, body := send("GET", "/api/v1/sites", ""); !strings.Contains(body, `"site": "127.0.0.1"`) {
+		t.Errorf("sites: %s", body)
+	}
+
+	// Collect in the background and follow the run.
+	code, hdr, body = send("POST", "/api/v1/collect", fmt.Sprintf(`{"site": %q, "only_homepage": true, "nlp": false}`, site.URL))
+	if code != 202 || !strings.HasPrefix(hdr.Get("Location"), "/api/v1/runs/") {
+		t.Fatalf("collect: %d %s", code, body)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, _, body = send("GET", hdr.Get("Location"), "")
+		if strings.Contains(body, "finished_at") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var run store.JobRun
+	_ = json.Unmarshal([]byte(body), &run)
+	if run.FinishedAt == nil || run.Job != CollectJob || run.Found != 3 || run.New != 2 || run.Saved != 1 {
+		t.Errorf("collect run: %s", body)
+	}
+	for b, want := range map[string]int{
+		`{}`: 422,
+		`{"site": "https://a.example", "gnews": {"keyword": "x"}}`: 422,
+		`{"gnews": {"topic": "WEATHER"}}`:                          422,
+		`{"site": "https://a.example", "limit": 9999}`:             422,
+	} {
+		if code, _, body := send("POST", "/api/v1/collect", b); code != want {
+			t.Errorf("collect %s = %d, want %d (%s)", b, code, want, body)
+		}
+	}
+	if code, _, _ := send("GET", "/api/v1/runs/9999", ""); code != 404 {
+		t.Errorf("missing run = %d", code)
+	}
+
+	if code, _, _ := send("DELETE", "/api/v1/articles/"+id, ""); code != 204 {
+		t.Errorf("delete = %d", code)
+	}
+	if code, _, _ := send("DELETE", "/api/v1/articles/"+id, ""); code != 404 {
+		t.Errorf("delete again = %d", code)
+	}
+	if n, _ := st.CountArticles(store.Query{}); n != 1 {
+		t.Errorf("%d articles left, want 1", n)
 	}
 }

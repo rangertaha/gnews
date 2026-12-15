@@ -64,8 +64,12 @@ type Article struct {
 	ArticleHTML   string             `json:"article_html"`
 	WordCount     int                `json:"word_count"`
 	Fingerprint   string             `gorm:"index" json:"fingerprint"`
-	CreatedAt     time.Time          `json:"created_at"`
-	UpdatedAt     time.Time          `gorm:"index" json:"updated_at"`
+	// Read and Starred are set by the reader; saving the article again keeps
+	// them.
+	Read      bool      `gorm:"index;not null;default:false" json:"read"`
+	Starred   bool      `gorm:"index;not null;default:false" json:"starred"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `gorm:"index" json:"updated_at"`
 }
 
 // Source is one crawled news site.
@@ -270,7 +274,9 @@ type Query struct {
 	Offset   int
 	// Order is "published" (newest first, the default), "saved" (most
 	// recently saved first), or "title".
-	Order string
+	Order   string
+	Unread  bool // only articles not marked read
+	Starred bool // only starred articles
 }
 
 // ListArticles returns the articles matching q.
@@ -320,6 +326,12 @@ func (s *Store) filter(q Query) *gorm.DB {
 	if !q.Until.IsZero() {
 		tx = tx.Where("publish_date < ?", q.Until.UTC())
 	}
+	if q.Unread {
+		tx = tx.Where("read = ?", false)
+	}
+	if q.Starred {
+		tx = tx.Where("starred = ?", true)
+	}
 	for _, w := range strings.Fields(q.Search) {
 		like := "%" + escapeLike(w) + "%"
 		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR text LIKE ? ESCAPE '\')`, like, like)
@@ -336,6 +348,79 @@ func escapeLike(s string) string {
 func (s *Store) DeleteArticle(rawURL string) (bool, error) {
 	res := s.db.Where("url = ?", rawURL).Delete(&Article{})
 	return res.RowsAffected > 0, res.Error
+}
+
+// SetFlags changes an article's read and starred flags; nil leaves a flag
+// as it is.
+func (s *Store) SetFlags(id uint, read, starred *bool) error {
+	upd := map[string]any{}
+	if read != nil {
+		upd["read"] = *read
+	}
+	if starred != nil {
+		upd["starred"] = *starred
+	}
+	if len(upd) == 0 {
+		_, err := s.GetArticleByID(id)
+		return err
+	}
+	// UpdateColumns: changing a flag is not an update of the article, so
+	// updated_at (the time it was saved) stays.
+	res := s.db.Model(&Article{}).Where("id = ?", id).UpdateColumns(upd)
+	if res.Error == nil && res.RowsAffected == 0 {
+		return ErrNotFound
+	}
+	return res.Error
+}
+
+// DeleteArticleByID removes the article with this ID. It reports whether one
+// was deleted.
+func (s *Store) DeleteArticleByID(id uint) (bool, error) {
+	res := s.db.Delete(&Article{}, id)
+	return res.RowsAffected > 0, res.Error
+}
+
+// SiteSummary is one site's articles: how many, how many unread, and the
+// newest publish or save time.
+type SiteSummary struct {
+	Site     string    `json:"site"`
+	Articles int64     `json:"articles"`
+	Unread   int64     `json:"unread"`
+	Latest   time.Time `json:"latest"`
+}
+
+// Sites summarises the stored articles per site, the site with the most
+// recent article first.
+func (s *Store) Sites() ([]SiteSummary, error) {
+	type row struct {
+		Site     string
+		Articles int64
+		Unread   int64
+		Latest   string
+	}
+	var rows []row
+	err := s.db.Model(&Article{}).
+		Select("site, COUNT(*) AS articles, SUM(CASE WHEN read THEN 0 ELSE 1 END) AS unread, " +
+			"MAX(COALESCE(publish_date, updated_at)) AS latest").
+		Group("site").Order("latest DESC, site").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SiteSummary, len(rows))
+	for i, r := range rows {
+		out[i] = SiteSummary{Site: r.Site, Articles: r.Articles, Unread: r.Unread, Latest: parseTime(r.Latest)}
+	}
+	return out, nil
+}
+
+// parseTime reads a time as SQLite returns it from an aggregate.
+func parseTime(s string) time.Time {
+	for _, layout := range []string{"2006-01-02 15:04:05.999999999-07:00", time.RFC3339Nano, "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
 }
 
 // ListSources returns the crawled sites, most recently updated first.

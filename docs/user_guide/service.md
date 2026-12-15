@@ -144,9 +144,15 @@ problem format (`application/problem+json`). When `api_token` is set, every
 | `GET /healthz` | `200` while the process is up (liveness) |
 | `GET /readyz` | `200` when the database answers (readiness) |
 | `GET /metrics` | Prometheus metrics |
-| `GET /api/v1/articles` | saved articles without their text: `total`, `limit`, `offset`, `articles`. Filters: `site`, `language`, `since`, `until` (`YYYY-MM-DD`), `search`, `order` (`published`, `saved`, `title`), `limit` (1–500, default 50), `offset` |
+| `GET /api/v1/articles` | saved articles without their text: `total`, `limit`, `offset`, `articles`. Filters: `site`, `language`, `since`, `until` (`YYYY-MM-DD`), `search`, `unread`, `starred` (`true`), `order` (`published`, `saved`, `title`), `limit` (1–500, default 50), `offset` |
+| `POST /api/v1/articles` | download and save one article: `{"url": "…", "nlp": true}`. `201` with the article, `422` for a bad URL, `502` when the site fails |
 | `GET /api/v1/articles/{id}` | one article in full |
+| `PATCH /api/v1/articles/{id}` | set `read` and `starred`: `{"read": true}` |
+| `DELETE /api/v1/articles/{id}` | delete it: `204` |
+| `GET /api/v1/sites` | each site's number of articles, unread articles and newest article |
 | `GET /api/v1/sources` | the sites crawled |
+| `POST /api/v1/collect` | collect once, outside the schedule: `{"site": "https://…"}` or `{"gnews": {"keyword": "…"}}`, with `limit`, `nlp`, `language`, `only_homepage`, `only_in_path`. `202` with the run; follow `Location` |
+| `GET /api/v1/runs/{id}` | one run: counts, and `finished_at` once it is done |
 | `GET /api/v1/jobs` | each job's schedule, whether it is running, its next run and its last run's counts |
 | `GET /api/v1/jobs/{name}/runs` | a job's recent runs (`limit`, default 20) |
 | `POST /api/v1/jobs/{name}/run` | start a job now: `202`, or `409` if it is running |
@@ -158,6 +164,10 @@ $ curl -s -H "Authorization: Bearer $NEWSPAPER_API_TOKEN" \
     'localhost:8080/api/v1/articles?site=theguardian.com&search=climate&limit=5'
 $ curl -s -X POST -H "Authorization: Bearer $NEWSPAPER_API_TOKEN" localhost:8080/api/v1/jobs/guardian/run
 ```
+
+Request bodies are JSON (`Content-Type: application/json`); unknown fields are
+rejected. [`newspaper tui --api`](tui.md) reads and writes through these
+endpoints.
 
 Keep the API on `localhost`, or behind a reverse proxy with TLS, unless
 `api_token` is set.

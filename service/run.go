@@ -19,13 +19,18 @@ import (
 // run executes one job: discover URLs, keep those not saved yet and not
 // waiting for a retry, download and save them.
 func (s *Service) run(ctx context.Context, j Job, trigger string) *store.JobRun {
-	start := s.now()
-	log := s.log.With("job", j.Name, "trigger", trigger)
-	rec, err := s.store.StartRun(j.Name, trigger, start)
+	rec, err := s.store.StartRun(j.Name, trigger, s.now())
 	if err != nil {
-		log.Error("cannot record run", "err", err)
+		s.log.Error("cannot record run", "job", j.Name, "err", err)
 		return &store.JobRun{Job: j.Name, Error: err.Error()}
 	}
+	return s.runRecorded(ctx, j, trigger, rec)
+}
+
+// runRecorded is run for a run already recorded with StartRun.
+func (s *Service) runRecorded(ctx context.Context, j Job, trigger string, rec *store.JobRun) *store.JobRun {
+	start := rec.StartedAt
+	log := s.log.With("job", j.Name, "trigger", trigger)
 	s.metrics.running.WithLabelValues(j.Name).Set(1)
 	defer func() {
 		s.metrics.running.WithLabelValues(j.Name).Set(0)

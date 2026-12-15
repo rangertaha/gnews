@@ -212,3 +212,63 @@ func TestConcurrentOpenOfNewDatabase(t *testing.T) {
 		}
 	}
 }
+
+func TestFlagsAndSites(t *testing.T) {
+	st := open(t)
+	a := newspaper.NewArticle("https://example.com/2026/01/02/one")
+	a.Title, a.Text = "One", "Some text."
+	rec, err := st.SaveArticle(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := newspaper.NewArticle("https://other.example/2026/01/03/two")
+	b.Title = "Two"
+	if _, err := st.SaveArticle(b); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := st.GetArticleByID(rec.ID)
+
+	yes := true
+	if err := st.SetFlags(rec.ID, &yes, &yes); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetFlags(9999, &yes, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing id: %v", err)
+	}
+	got, _ := st.GetArticleByID(rec.ID)
+	if !got.Read || !got.Starred || !got.UpdatedAt.Equal(saved.UpdatedAt) {
+		t.Errorf("flags = %v %v, updated_at %v -> %v", got.Read, got.Starred, saved.UpdatedAt, got.UpdatedAt)
+	}
+	// Saving the article again keeps the flags.
+	a.Title = "One, updated"
+	if _, err := st.SaveArticle(a); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetArticleByID(rec.ID); !got.Read || !got.Starred || got.Title != "One, updated" {
+		t.Errorf("after resave: %+v", got)
+	}
+	if n, _ := st.CountArticles(Query{Unread: true}); n != 1 {
+		t.Errorf("unread = %d", n)
+	}
+	if n, _ := st.CountArticles(Query{Starred: true}); n != 1 {
+		t.Errorf("starred = %d", n)
+	}
+
+	sites, err := st.Sites()
+	if err != nil || len(sites) != 2 {
+		t.Fatalf("sites = %+v, %v", sites, err)
+	}
+	for _, s := range sites {
+		want := map[string]int64{"example.com": 0, "other.example": 1}[s.Site]
+		if s.Articles != 1 || s.Unread != want || s.Latest.IsZero() {
+			t.Errorf("site %+v", s)
+		}
+	}
+
+	if ok, _ := st.DeleteArticleByID(rec.ID); !ok {
+		t.Error("delete by id")
+	}
+	if ok, _ := st.DeleteArticleByID(rec.ID); ok {
+		t.Error("deleted twice")
+	}
+}

@@ -87,15 +87,23 @@ type Job struct {
 
 // GNewsQuery selects Google News results, as the gnews command does.
 type GNewsQuery struct {
-	Keyword    string   `yaml:"keyword"`
-	Topic      string   `yaml:"topic"`
-	Location   string   `yaml:"location"`
-	Site       string   `yaml:"site"`
-	Country    string   `yaml:"country"`
-	Language   string   `yaml:"language"`
-	Period     string   `yaml:"period"`
-	MaxResults int      `yaml:"max_results"`
-	Exclude    []string `yaml:"exclude_websites"`
+	Keyword    string   `yaml:"keyword" json:"keyword,omitempty"`
+	Topic      string   `yaml:"topic" json:"topic,omitempty"`
+	Location   string   `yaml:"location" json:"location,omitempty"`
+	Site       string   `yaml:"site" json:"site,omitempty"`
+	Country    string   `yaml:"country" json:"country,omitempty"`
+	Language   string   `yaml:"language" json:"language,omitempty"`
+	Period     string   `yaml:"period" json:"period,omitempty"`
+	MaxResults int      `yaml:"max_results" json:"max_results,omitempty"`
+	Exclude    []string `yaml:"exclude_websites" json:"exclude_websites,omitempty"`
+}
+
+// Defaults returns a configuration with every default set and no jobs, for
+// running one-off collections (Service.Collect) without a configuration file.
+func Defaults() *Config {
+	c := &Config{}
+	c.setDefaults()
+	return c
 }
 
 // Duration is a time.Duration written like "30s" or "2h" in YAML.
@@ -188,19 +196,23 @@ func (c *Config) setDefaults() {
 		c.Defaults.NLP = &t
 	}
 	for i := range c.Jobs {
-		j := &c.Jobs[i]
-		if j.Language == "" {
-			j.Language = c.Defaults.Language
-		}
-		if j.NLP == nil {
-			j.NLP = c.Defaults.NLP
-		}
-		if j.Limit <= 0 {
-			j.Limit = c.Defaults.Limit
-		}
-		if j.Jitter == 0 {
-			j.Jitter = c.Defaults.Jitter
-		}
+		c.jobDefaults(&c.Jobs[i])
+	}
+}
+
+// jobDefaults fills in the job options j leaves unset.
+func (c *Config) jobDefaults(j *Job) {
+	if j.Language == "" {
+		j.Language = c.Defaults.Language
+	}
+	if j.NLP == nil {
+		j.NLP = c.Defaults.NLP
+	}
+	if j.Limit <= 0 {
+		j.Limit = c.Defaults.Limit
+	}
+	if j.Jitter == 0 {
+		j.Jitter = c.Defaults.Jitter
 	}
 }
 
@@ -219,27 +231,37 @@ func (c *Config) validate() error {
 		if j.Name != "" {
 			where = fmt.Sprintf("job %q", j.Name)
 		}
-		switch {
-		case !jobNameRe.MatchString(j.Name):
-			return fmt.Errorf("%s: name must be letters, digits, '.', '_' or '-'", where)
-		case seen[j.Name]:
+		if seen[j.Name] {
 			return fmt.Errorf("%s: duplicate name", where)
-		case (j.Site == "") == (j.GNews == nil):
-			return fmt.Errorf("%s: set exactly one of site and gnews", where)
-		case j.Jitter < 0:
-			return fmt.Errorf("%s: jitter must not be negative", where)
 		}
 		seen[j.Name] = true
+		if err := validateJob(j); err != nil {
+			return fmt.Errorf("%s: %w", where, err)
+		}
 		if _, err := cronParser.Parse(j.Schedule); err != nil {
 			return fmt.Errorf("%s: schedule %q: %w", where, j.Schedule, err)
 		}
-		if j.Site != "" && !strings.HasPrefix(j.Site, "http://") && !strings.HasPrefix(j.Site, "https://") {
-			return fmt.Errorf("%s: site %q must be an http(s) URL", where, j.Site)
-		}
-		if g := j.GNews; g != nil {
-			if g.Topic != "" && !isTopic(g.Topic) {
-				return fmt.Errorf("%s: gnews topic %q: want one of %s", where, g.Topic, strings.Join(newspaper.GoogleNewsTopics, ", "))
-			}
+	}
+	return nil
+}
+
+// validateJob checks a job's name and target; the schedule is checked by
+// the caller, since one-off collections have none.
+func validateJob(j Job) error {
+	switch {
+	case !jobNameRe.MatchString(j.Name):
+		return errors.New("name must be letters, digits, '.', '_' or '-'")
+	case (j.Site == "") == (j.GNews == nil):
+		return errors.New("set exactly one of site and gnews")
+	case j.Jitter < 0:
+		return errors.New("jitter must not be negative")
+	}
+	if j.Site != "" && !strings.HasPrefix(j.Site, "http://") && !strings.HasPrefix(j.Site, "https://") {
+		return fmt.Errorf("site %q must be an http(s) URL", j.Site)
+	}
+	if g := j.GNews; g != nil {
+		if g.Topic != "" && !isTopic(g.Topic) {
+			return fmt.Errorf("gnews topic %q: want one of %s", g.Topic, strings.Join(newspaper.GoogleNewsTopics, ", "))
 		}
 	}
 	return nil
