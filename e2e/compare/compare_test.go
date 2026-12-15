@@ -27,10 +27,13 @@
 //	                         (default python3; the test skips without it)
 //	NEWSPAPER_COMPARE_URLS   file of live article URLs, one per line
 //	NEWSPAPER_COMPARE_REPORT write the Markdown report to this path
+//	NEWSPAPER_COMPARE_JSON   write the headline numbers as JSON to this path
+//	                         (one file per run builds the trend history)
 //
 // Fixtures must meet accuracy thresholds, so a regression fails the test.
-// Live pages change and are fetched once per tool, so they are reported, and
-// only fail when the two tools' texts are unrelated.
+// Live pages change and have no ground truth, so they are only reported: a
+// page where the two tools' texts are unrelated is logged, since either tool
+// may be the one that is wrong.
 package compare
 
 import (
@@ -188,7 +191,7 @@ func TestSideBySide(t *testing.T) {
 				g, p := c.Runs["go"], c.Runs["py"]
 				if g.ok() && p.ok() && g.Rec.str("text") != "" && p.Rec.str("text") != "" {
 					if f1 := tokenF1(g.Rec.str("text"), p.Rec.str("text")); f1 < 0.2 {
-						t.Errorf("texts are unrelated (F1 %.2f)", f1)
+						t.Logf("texts are unrelated (F1 %.2f)", f1)
 					}
 				}
 			})
@@ -207,6 +210,18 @@ func TestSideBySide(t *testing.T) {
 	if out := os.Getenv("NEWSPAPER_COMPARE_REPORT"); out != "" {
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err == nil {
 			_ = os.WriteFile(out, []byte(report), 0o644)
+		}
+	}
+	if out := os.Getenv("NEWSPAPER_COMPARE_JSON"); out != "" {
+		data, err := json.MarshalIndent(summary(cases, batch, py4kVersion), "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -329,6 +344,9 @@ func goldText(t *testing.T, path, selector string) string {
 
 // pythonWithNewspaper4k returns an interpreter that can import newspaper4k, or
 // skips the test.
+// py4kVersion is the newspaper4k version the run compared against.
+var py4kVersion string
+
 func pythonWithNewspaper4k(t *testing.T) string {
 	t.Helper()
 	py := os.Getenv("NEWSPAPER4K_PYTHON")
@@ -340,6 +358,7 @@ func pythonWithNewspaper4k(t *testing.T) string {
 		t.Skipf("newspaper4k not available via %s (set NEWSPAPER4K_PYTHON or run `make compare`): %v", py, err)
 	}
 	t.Logf("newspaper4k %s via %s", out, py)
+	py4kVersion = string(out)
 	return py
 }
 
@@ -890,4 +909,87 @@ func shortName(u string) string {
 		return u
 	}
 	return p.Hostname()
+}
+
+// runSummary is the headline numbers of one run, written as JSON so that runs
+// over time can be lined up into a trend.
+type runSummary struct {
+	Date        string                  `json:"date"`
+	Newspaper4k string                  `json:"newspaper4k"`
+	Fixtures    int                     `json:"fixtures"`
+	Live        int                     `json:"live"`
+	Tools       map[string]*toolSummary `json:"tools"`
+	// TextAgreement is the mean text F1 between the tools on the live pages
+	// both extracted.
+	TextAgreement float64 `json:"text_agreement"`
+}
+
+type toolSummary struct {
+	FixtureF1     float64 `json:"fixture_f1"`
+	LiveOK        int     `json:"live_ok"`
+	LiveMeanMS    int64   `json:"live_mean_ms"`
+	LiveCPUMS     int64   `json:"live_cpu_ms"`
+	PeakMiB       float64 `json:"peak_mib"`
+	LiveWords     float64 `json:"live_words"`
+	BatchArticles int     `json:"batch_articles"`
+	BatchMS       int64   `json:"batch_ms"`
+}
+
+func summary(cases []*caseResult, batch map[string]*run, version string) runSummary {
+	var fix, live []*caseResult
+	for _, c := range cases {
+		if c.Fixture != nil {
+			fix = append(fix, c)
+		} else {
+			live = append(live, c)
+		}
+	}
+	s := runSummary{
+		Date:        time.Now().UTC().Format(time.RFC3339),
+		Newspaper4k: version,
+		Fixtures:    len(fix),
+		Live:        len(live),
+		Tools:       map[string]*toolSummary{},
+	}
+	for _, tool := range toolNames {
+		ts := &toolSummary{}
+		for _, c := range fix {
+			if r := c.Runs[tool]; r.ok() {
+				ts.FixtureF1 += tokenF1(r.Rec.str("text"), c.Gold)
+			}
+		}
+		if len(fix) > 0 {
+			ts.FixtureF1 = round(ts.FixtureF1/float64(len(fix)), 3)
+		}
+		if len(live) > 0 {
+			st := summarize(live, tool)
+			ts.LiveOK = st.ok
+			ts.LiveMeanMS = st.mean().Milliseconds()
+			ts.LiveCPUMS = (st.cpu / time.Duration(st.n)).Milliseconds()
+			ts.PeakMiB = round(float64(st.rss)/1024, 1)
+			ts.LiveWords = math.Round(st.words / math.Max(1, float64(st.ok)))
+		}
+		if r := batch[tool]; r != nil {
+			ts.BatchArticles = r.Articles
+			ts.BatchMS = r.Wall.Milliseconds()
+		}
+		s.Tools[tool] = ts
+	}
+	var sum float64
+	var n int
+	for _, c := range live {
+		if g, p := c.Runs["go"], c.Runs["py"]; g.ok() && p.ok() {
+			sum += tokenF1(g.Rec.str("text"), p.Rec.str("text"))
+			n++
+		}
+	}
+	if n > 0 {
+		s.TextAgreement = round(sum/float64(n), 3)
+	}
+	return s
+}
+
+func round(x float64, places int) float64 {
+	p := math.Pow(10, float64(places))
+	return math.Round(x*p) / p
 }

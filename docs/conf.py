@@ -5,6 +5,13 @@ import datetime
 import os
 import re
 import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(__file__))
+import compare_history  # noqa: E402
+
+# Generated from the compare-history branch (see compare_history.py).
+compare_history.write(os.path.dirname(__file__))
 
 project = "newspaper"
 author = "Rangertaha"
@@ -38,7 +45,7 @@ myst_heading_anchors = 3
 
 source_suffix = {".md": "markdown"}
 master_doc = "index"
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "requirements.txt"]
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "requirements.txt", "compare_history.py"]
 
 html_theme = "sphinx_rtd_theme"
 html_title = "newspaper documentation"

@@ -1,0 +1,77 @@
+name: compare-weekly
+
+# Runs the side-by-side comparison with newspaper4k on the fixtures and on
+# fresh Google News articles every week, commits the report and a JSON summary
+# to the compare-history branch, and rebuilds the docs so the benchmark
+# history page shows the new run.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1' # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write # push to compare-history
+  actions: write # start the docs workflow
+
+concurrency:
+  group: compare-weekly
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tags, for the docs ref below
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install newspaper4k
+        run: |
+          python -m venv .venv-compare
+          .venv-compare/bin/pip install -q 'newspaper4k[nlp]' lxml_html_clean
+
+      - name: Compare
+        id: run
+        run: |
+          stamp=$(date -u +%F)
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          make compare-live COMPARE_REPORT="$PWD/out/$stamp.md" COMPARE_JSON="$PWD/out/$stamp.json"
+
+      - name: Summary
+        if: always()
+        run: cat out/*.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Save to compare-history
+        if: always() && hashFiles('out/*.json') != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch origin compare-history; then
+            git worktree add -B compare-history hist origin/compare-history
+          else
+            git worktree add --orphan -b compare-history hist
+          fi
+          mkdir -p hist/history
+          cp out/* hist/history/
+          cd hist
+          git add history
+          git commit -q -m "Comparison run ${{ steps.run.outputs.stamp }}"
+          git push origin compare-history
+
+      - name: Rebuild docs
+        if: always() && hashFiles('out/*.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(git describe --tags --abbrev=0 2>/dev/null) || exit 0
+          gh workflow run docs --ref "$tag"
