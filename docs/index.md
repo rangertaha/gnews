@@ -10,7 +10,7 @@ implementation of Python's [newspaper4k](https://github.com/AndyTheFactory/newsp
 It accepts the same CLI options as newspaper4k and produces the same JSON. It
 also:
 
-- runs 12–68× faster per article, with about half the memory ([benchmarks](user_guide/benchmarks.md));
+- runs 9–73× faster per article, with about half the memory ([benchmarks](user_guide/benchmarks.md));
 - keeps going when one URL in a batch fails, where newspaper4k's CLI stops;
 - reads JSON-LD (schema.org) metadata, merges bodies that are split across
   sibling blocks, and supports 79 languages, Chinese, Japanese and Thai included;

@@ -44,54 +44,58 @@ lxml and NLTK) accounts for about a second of its time.
 ## Results
 
 newspaper4k 0.9.6.1 on Python 3.12 against newspaper (this version), on
-Linux x86-64, December 2026. 7 offline fixtures (English, Spanish, German,
-French; WordPress, JSON-LD news, table layout) and 32 live articles drawn from
-Google News across eight topics.
+Linux x86-64, December 2026. 21 offline fixtures in 12 languages (English,
+Spanish, German, French, Italian, Portuguese, Dutch, Polish, Russian, Japanese,
+Turkish, Swedish) covering WordPress, Arc, Hearst and Next.js layouts, JSON-LD
+news, a table layout, a paywalled teaser, a live blog and a ranked list, and 32
+live articles drawn from Google News across eight topics.
 
 ### Accuracy against ground truth (fixtures)
 
 | | newspaper (Go) | newspaper4k |
 |---|---|---|
-| text precision / recall / F1 | 0.992 / 1.000 / **0.996** | 0.987 / 1.000 / 0.994 |
-| title correct | 7/7 | 7/7 |
-| authors correct | **7/7** | 6/7 |
-| publish date correct | 7/7 | 7/7 |
+| text precision / recall / F1 | 0.999 / 0.999 / **0.999** | 0.993 / 0.955 / 0.963 |
+| title correct | **21/21** | 20/21 |
+| authors correct | **21/21** | 20/21 |
+| publish date correct | 21/21 | 21/21 |
 
-newspaper4k missed the byline of a page whose author appears only in a
-`<span class="byline">` without author metadata.
+newspaper4k's recall drops on the pages whose body is split into many items:
+it kept 25% of the ranked list and 82% of the live blog. It also missed the
+byline of a page whose author appears only in a `<span class="byline">`
+without author metadata, and shortened the Japanese headline.
 
 ### Reliability (32 live pages)
 
 | | newspaper (Go) | newspaper4k |
 |---|---|---|
-| succeeded | **23 (72%)** | 21 (66%) |
+| succeeded | **24 (75%)** | 21 (66%) |
 | blocked by bot protection | 6 (PerimeterX) | 6 (the same pages) |
-| other failures | 3 (HTTP 403 ×2, HTTP 402) | 5 (the same 3, plus 2 timeouts) |
-| article text found | 23/23 | 21/21 |
+| other failures | 2 (HTTP 403) | 5 (the same 2, HTTP 402, 2 timeouts) |
+| article text found | 24/24 | 21/21 |
 
 Neither tool gets past PerimeterX (nytimes.com, reuters.com) challenges or
-the 402/403 responses from usatoday.com, cnn.com and wsj.com; that needs a real
-browser. newspaper4k also timed out on both washingtonpost.com pages, which
-newspaper (Go) extracted. newspaper (Go) names the protection in its error
+the 403 responses from cnn.com and wsj.com; that needs a real browser.
+newspaper4k also timed out on both washingtonpost.com pages and got an HTTP 402
+from usatoday.com, all of which newspaper (Go) extracted. newspaper (Go) names the protection in its error
 message.
 
 ### Speed and resources
 
 | | newspaper (Go) | newspaper4k | |
 |---|---|---|---|
-| offline, per page (mean) | **12 ms** | 813 ms | 68× faster |
-| offline, CPU per page | **13 ms** | 812 ms | 62× less |
-| live, per page (mean / median / p95) | **237 / 158 / 491 ms** | 2828 / 1453 / 10900 ms | 12× faster |
-| live, CPU per page | **53 ms** | 1059 ms | 20× less |
-| peak memory per process | **37 MiB** | 84 MiB | 2.3× less |
+| offline, per page (mean) | **10 ms** | 730 ms | 73× faster |
+| offline, CPU per page | **12 ms** | 729 ms | 61× less |
+| live, per page (mean / median / p95) | **241 / 206 / 436 ms** | 2134 / 1417 / 10900 ms | 9× faster |
+| live, CPU per page | **79 ms** | 1024 ms | 13× less |
+| peak memory per process | **37 MiB** | 85 MiB | 2.3× less |
 
 ### Batch: the 32-URL list in one invocation
 
 | | newspaper (Go) | newspaper4k |
 |---|---|---|
-| articles returned | **23 of 32** | 7 of 32 |
-| wall time | 1.7 s | 12.6 s |
-| throughput | **13.4 articles/s** | 0.6 articles/s |
+| articles returned | **24 of 32** | 7 of 32 |
+| wall time | 1.8 s | 8.2 s |
+| throughput | **13.7 articles/s** | 0.9 articles/s |
 
 newspaper4k's CLI stops at the first URL in a list that fails to download, so
 one blocked site loses the rest of the batch. newspaper (Go) downloads four
@@ -102,9 +106,9 @@ and exits with status 1.
 
 | title | text | authors | date | top image | description | language | canonical | site name | keywords | summary |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 0.99 | 0.90 | 0.82 | 1.00 | 1.00 | 0.78 | 1.00 | 1.00 | 1.00 | 0.42 | 0.54 |
+| 0.99 | 0.92 | 0.88 | 1.00 | 1.00 | 0.81 | 1.00 | 1.00 | 1.00 | 0.45 | 0.60 |
 
-The articles average 1109 words from newspaper (Go) and 1022 from newspaper4k.
+The articles average 1118 words from newspaper (Go) and 1036 from newspaper4k.
 Most text differences are newspaper (Go) keeping paragraphs that newspaper4k
 drops (NBC News, NPR, The Guardian, the editor's note on a Hollywood Reporter
 list) and newspaper4k keeping trailing credits and "Recommended Stories" links

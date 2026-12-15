@@ -100,10 +100,10 @@ It has tools to extract articles, crawl a site, search Google News, find topics 
 
 | | newspaper | newspaper4k |
 |---|---|---|
-| text F1 against labelled pages | 0.996 | 0.994 |
-| live articles extracted | 23 of 32 | 21 of 32 |
-| time per article (mean) | 0.24 s | 2.8 s |
-| peak memory | 37 MiB | 84 MiB |
+| text F1 against labelled pages (21) | 0.999 | 0.963 |
+| live articles extracted | 24 of 32 | 21 of 32 |
+| time per article (mean) | 0.24 s | 2.1 s |
+| peak memory | 37 MiB | 85 MiB |
 
 The rest of the numbers and how they're measured are in the [benchmarks](https://rangertaha.github.io/newspaper/user_guide/benchmarks.html) page.
 
