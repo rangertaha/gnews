@@ -354,6 +354,20 @@ func (c *Client) Article(ctx context.Context, id uint64) (*Article, error) {
 	return &a, nil
 }
 
+// ArticleByURL returns the article saved from rawURL, or whose canonical
+// URL it is, with its text.
+func (c *Client) ArticleByURL(ctx context.Context, rawURL string) (*Article, error) {
+	if strings.TrimSpace(rawURL) == "" {
+		return nil, fmt.Errorf("%w: no URL", ErrInvalidArgument)
+	}
+	r, err := c.rpc.GetArticle(ctx, &pb.GetArticleRequest{Url: rawURL})
+	if err != nil {
+		return nil, convert(err)
+	}
+	a := fromArticle(r.GetArticle())
+	return &a, nil
+}
+
 // SetFlags sets an article's read and starred flags; nil leaves one as it
 // is. It returns the article without its text.
 func (c *Client) SetFlags(ctx context.Context, id uint64, read, starred *bool) (*Article, error) {

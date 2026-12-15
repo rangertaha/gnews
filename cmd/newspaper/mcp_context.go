@@ -13,7 +13,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/store"
 )
 
 // Resources give an agent articles and reference data as context it can
@@ -53,17 +52,17 @@ func (t *mcpTools) addResources(srv *mcp.Server) {
 		return markdownResource(req.Params.URI, articleMarkdown(a)), nil
 	})
 
-	if t.store == nil {
+	if t.saved == nil {
 		return
 	}
 	srv.AddResource(&mcp.Resource{
 		URI:         savedRecentURI,
 		Name:        "saved-articles",
 		Title:       "Recently saved articles",
-		Description: "The 50 most recently saved articles in the local database (URL, title, site, date, summary), as JSON.",
+		Description: "The 50 newest saved articles (URL, title, site, date, summary, read and starred), as JSON.",
 		MIMEType:    "application/json",
-	}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		_, out, err := t.searchSaved(context.Background(), nil, searchSavedIn{Limit: 50})
+	}, func(ctx context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		out, err := t.saved.search(ctx, searchSavedIn{Limit: 50})
 		if err != nil {
 			return nil, err
 		}
@@ -73,13 +72,13 @@ func (t *mcpTools) addResources(srv *mcp.Server) {
 		URITemplate: savedURIPrefix + "{+url}",
 		Name:        "saved-article",
 		Title:       "Saved article",
-		Description: "An article from the local database as Markdown, without downloading it again, " +
+		Description: "A saved article as Markdown, without downloading it again, " +
 			"e.g. newspaper://saved/https://example.com/story.",
 		MIMEType: "text/markdown",
-	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		raw := strings.TrimPrefix(req.Params.URI, savedURIPrefix)
-		_, a, err := t.getSaved(context.Background(), nil, getSavedIn{URL: raw, MaxChars: -1})
-		if errors.Is(err, store.ErrNotFound) {
+		a, err := t.saved.get(ctx, raw)
+		if errors.Is(err, errNotSaved) {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
 		}
 		if err != nil {
@@ -221,16 +220,37 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 				args["url"], args["url"], n), nil
 		})},
 	}
-	if t.store != nil {
+	if t.saved != nil {
 		defs = append(defs, promptDef{&mcp.Prompt{
+			Name:        "catch_up",
+			Title:       "Catch up on unread articles",
+			Description: "Brief the unread saved articles by theme, then mark the ones covered as read.",
+			Arguments: []*mcp.PromptArgument{
+				{Name: "limit", Description: "how many unread articles to cover (default 20, at most 100)"},
+				{Name: "search", Description: "only unread articles with these words"},
+			},
+		}, textPrompt("Catch up on unread articles", func(args map[string]string) (string, error) {
+			n, err := intArg(args, "limit", 20, 1, 100)
+			if err != nil {
+				return "", err
+			}
+			q, _ := json.Marshal(map[string]any{"unread_only": true, "limit": n, "search": args["search"]})
+			return fmt.Sprintf("Catch me up on my unread saved articles.\n\n"+
+				"1. Call search_saved_articles with %s.\n"+
+				"2. Call get_saved_article for any whose summary is not enough to brief it.\n"+
+				"3. Group the stories by theme; for each give the headline, site, date and one or two sentences, and "+
+				"point out where several sites cover the same story.\n"+
+				"4. Call review_article with read true for each article you covered, and starred true for any "+
+				"I should come back to; say which you starred and why.", q), nil
+		})}, promptDef{&mcp.Prompt{
 			Name:        "research_saved",
 			Title:       "Answer from saved articles",
-			Description: "Answer a question using only the articles saved in the local database, with citations.",
+			Description: "Answer a question using only the saved articles, with citations.",
 			Arguments: []*mcp.PromptArgument{
 				{Name: "question", Description: "the question to answer", Required: true},
 			},
 		}, textPrompt("Research saved articles", func(args map[string]string) (string, error) {
-			return fmt.Sprintf("Answer this question using only the articles saved in the local database: %q.\n\n"+
+			return fmt.Sprintf("Answer this question using only the saved articles: %q.\n\n"+
 				"1. Call search_saved_articles with a few different sets of key words from the question.\n"+
 				"2. Call get_saved_article for the results that look relevant.\n"+
 				"3. Answer with citations (title and URL). If the saved articles do not answer the question, say so "+

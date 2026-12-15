@@ -115,7 +115,7 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 
 	var mcpHandler http.Handler
 	if cfg.MCP {
-		m := newMCPServer(netCfg, false, st)
+		m := newMCPServer(netCfg, false, st, nil)
 		mcpHandler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return m }, nil)
 	}
 	var servers []*http.Server

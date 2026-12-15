@@ -3,14 +3,15 @@
 `newspaper mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io)
 server, so that AI agents (Claude Code, Claude Desktop, Cursor, VS Code, and
 others) can read the news: extract articles, crawl sites, search Google News,
-model topics, and search what they have already read.
+model topics, and search, review and collect articles on your
+[newspaper servers](service.md).
 
 ## Setup
 
 Claude Code:
 
 ```console
-$ claude mcp add newspaper -- newspaper mcp --db ~/news.db
+$ claude mcp add newspaper -- newspaper mcp
 ```
 
 Claude Desktop, Cursor and other clients take a JSON entry:
@@ -20,7 +21,7 @@ Claude Desktop, Cursor and other clients take a JSON entry:
   "mcpServers": {
     "newspaper": {
       "command": "newspaper",
-      "args": ["mcp", "--db", "/home/me/news.db"]
+      "args": ["mcp"]
     }
   }
 }
@@ -35,14 +36,26 @@ $ newspaper mcp --http localhost:8080          # endpoint http://localhost:8080/
 | Option | Default | Meaning |
 |---|---|---|
 | `--http ADDR` | | serve HTTP instead of stdio |
-| `--db PATH` | `NEWSPAPER_DB` | save every extracted article, and enable the search tools |
+| `--server NAME` | `NEWSPAPER_SERVER` | the default server for saving, collecting and jobs (default: the first in `client.yaml`) |
+| `--client-config FILE` | `NEWSPAPER_CLIENT_CONFIG` | client configuration (default: `client.yaml` in the user config directory) |
 | `--threads N` | 8 | parallel downloads per call |
 | `--allow-file-urls` | off | let tools read `file://` URLs; off so a prompt cannot make the agent read local files |
 | network options | | `--proxy`, `-ua`, `--cookies`, `-H`, … as for the CLI |
 
+The extraction tools run in `newspaper mcp` itself. The saved-article tools
+go to the servers listed in `client.yaml`, the same file
+[`newspaper tui`](tui.md) reads (created on first use with the service on this
+machine). A search covers every server as one list, with each article once
+however many servers saved it; servers that do not answer are named in the
+result's `servers_left_out` and the others still answer. `newspaper serve`
+offers the same saved-article tools for its own database at `/mcp` (with
+`mcp: true` in `service.yaml`), without the server tools.
+
 ## Tools
 
-All tools are read-only (they fetch public pages and change nothing remote).
+Every tool has a JSON Schema for its input and its output, and is annotated
+as read-only or not. Arguments that break the schema are rejected before the
+tool runs.
 
 | Tool | Arguments (`?` = optional) | Returns |
 |---|---|---|
@@ -53,10 +66,18 @@ All tools are read-only (they fetch public pages and change nothing remote).
 | `fulltext` | `html`, `language?` | body text of HTML you already have; no network |
 | `find_topics` | `urls` (2–50), `topics?`, `words?` | LDA topics across the articles |
 | `list_languages` | | supported language codes |
-| `search_saved_articles`* | `search?`, `site?`, `language?`, `since?`, `until?`, `limit?` | saved articles, newest first |
-| `get_saved_article`* | `url`, `max_chars?` | a saved article, without downloading it again |
+| `search_saved_articles` | `search?`, `site?`, `language?`, `since?`, `until?`, `unread_only?`, `starred_only?`, `limit?` (default 20), `server?` | saved articles, newest first, with read/starred state and the servers that have each; `servers_left_out` |
+| `get_saved_article` | `url`, `max_chars?` | a saved article, without downloading it again |
+| `review_article` | `url`, `read?`, `starred?` | marks it read or unread and stars or unstars it, on every server that has it |
+| `list_servers`† | | each server's name and URL, which is the default, and whether it answers |
+| `save_article`† | `url`, `skip_nlp?`, `max_chars?`, `server?` | the server downloads and saves the article and returns it |
+| `collect_articles`† | `site`, or `gnews_keyword` / `gnews_topic` (with `gnews_period?`); `limit?`, `only_homepage?`, `server?` | the server saves the new articles; waits and returns the counts |
+| `list_jobs`† | `server?` | the server's scheduled jobs, next and last run |
+| `run_job`† | `name`, `server?` | starts a job now |
 
-\* only with `--db`.
+† only in `newspaper mcp`, not at the service's `/mcp`. `server` is one of the
+names in `client.yaml` (the schema lists them); without it, a search covers
+every server and the other tools use the default server.
 
 Every tool publishes a JSON Schema for its input and for its output. The input
 schemas carry the constraints as well as the types: enums for `extractor` and
@@ -78,10 +99,8 @@ Resources are context an agent or its user can attach without a tool call.
 |---|---|---|
 | `newspaper://languages` | JSON | supported language codes |
 | `newspaper://article/{+url}` | Markdown | the article at `url`, downloaded and extracted: title, site, byline, date, summary, keywords and text, e.g. `newspaper://article/https://example.com/story` |
-| `newspaper://saved`* | JSON | the 50 most recently saved articles |
-| `newspaper://saved/{+url}`* | Markdown | a saved article, without downloading it again |
-
-\* only with `--db`.
+| `newspaper://saved` | JSON | the 50 newest saved articles, on every server |
+| `newspaper://saved/{+url}` | Markdown | a saved article, without downloading it again |
 
 ## Prompts
 
@@ -93,9 +112,8 @@ Prompts are ready-made tasks; clients usually offer them as slash commands.
 | `news_briefing` | `subject` (keywords or a topic such as `TECHNOLOGY`), `articles?` (default 5), `period?` (default `7d`) | searches Google News, reads the articles and writes a briefing with sources |
 | `compare_coverage` | `story`, `publishers?` (default 4) | compares how different publishers report the same story |
 | `site_digest` | `url`, `articles?` (default 8) | what a site or section is publishing now, grouped by theme |
-| `research_saved`* | `question` | answers from saved articles only, with citations |
-
-\* only with `--db`.
+| `research_saved` | `question` | answers from saved articles only, with citations |
+| `catch_up` | `limit?` (default 20), `search?` | briefs the unread saved articles by theme, then marks them read and stars the ones worth coming back to |
 
 ## Example prompts
 
@@ -103,3 +121,5 @@ Prompts are ready-made tasks; clients usually offer them as slash commands.
 - *"Read https://… and list every person quoted, with their role."*
 - *"Find coverage of the port strike from the last 3 days on reuters.com and apnews.com and compare the two."*
 - *"What have I saved about heat pumps this month?"*
+- *"Catch me up on my unread articles."*
+- *"Collect today's science stories from Google News on the home server."*

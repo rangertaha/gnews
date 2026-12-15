@@ -131,7 +131,10 @@ message ListArticlesResponse {
 }
 
 message GetArticleRequest {
+  // The article's ID, or 0 to look it up by url.
   uint64 id = 1;
+  // The article's URL or canonical URL, when id is 0.
+  string url = 2;
 }
 
 message GetArticleResponse {

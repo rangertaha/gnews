@@ -167,8 +167,8 @@ See [Storage](storage.md).
 ## 7. Giving an AI agent access to the news
 
 ```console
-$ claude mcp add newspaper -- newspaper mcp --db ~/news.db
+$ claude mcp add newspaper -- newspaper mcp
 ```
 
-The agent can now extract articles, crawl sites, search Google News and search
-what it has read. See [MCP server](mcp.md).
+The agent can now extract articles, crawl sites, search Google News, and search,
+review and collect articles on your newspaper servers. See [MCP server](mcp.md).

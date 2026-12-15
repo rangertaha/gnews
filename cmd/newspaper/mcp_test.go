@@ -5,14 +5,19 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/client"
 	"github.com/rangertaha/newspaper/internal/testsite"
+	"github.com/rangertaha/newspaper/service"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -24,7 +29,7 @@ func mcpSessionWith(t *testing.T, st *store.Store) *mcp.ClientSession {
 	t.Helper()
 	ctx := context.Background()
 	srvT, ct := mcp.NewInMemoryTransports()
-	srv := newMCPServer(newspaper.DefaultConfig(), false, st)
+	srv := newMCPServer(newspaper.DefaultConfig(), false, st, nil)
 	ss, err := srv.Connect(ctx, srvT, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -186,8 +191,11 @@ func TestMCPToolSchemas(t *testing.T) {
 		_ = json.Unmarshal(b, &in)
 		tools[tool.Name] = in
 	}
-	if len(tools) != 9 {
-		t.Errorf("got %d tools with schemas, want 9", len(tools))
+	if len(tools) != 10 {
+		t.Errorf("got %d tools with schemas, want 10", len(tools))
+	}
+	if _, ok := tools["search_saved_articles"]["properties"].(map[string]any)["server"]; ok {
+		t.Error("search has a server argument without servers")
 	}
 	prop := func(tool, name string) map[string]any {
 		p, _ := tools[tool]["properties"].(map[string]any)
@@ -353,4 +361,169 @@ func head(s string, n int) string {
 		return s[:n]
 	}
 	return s
+}
+
+// mcpPoolSession connects to newspaper mcp's server for the client config
+// cfgYAML.
+func mcpPoolSession(t *testing.T, cfgYAML string) *mcp.ClientSession {
+	t.Helper()
+	cfg, err := client.ParseConfig([]byte(cfgYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NEWSPAPER_SERVER", "")
+	pool := client.NewPool(cfg)
+	t.Cleanup(func() { _ = pool.Close() })
+	ctx := context.Background()
+	srvT, ct := mcp.NewInMemoryTransports()
+	ss, err := newMCPServer(newspaper.DefaultConfig(), false, nil, pool).Connect(ctx, srvT, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ss.Close() })
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	return cs
+}
+
+// newsServer runs a service on a fresh database and returns its URL and
+// database.
+func newsServer(t *testing.T) (string, *store.Store) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "news.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cfg, err := service.Parse("jobs: [{name: daily, site: 'https://jobs.example', schedule: '@daily'}]\npoliteness: {delay: 1ms}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ncfg := newspaper.DefaultConfig()
+	ncfg.MinBodyWords, ncfg.MinBodySentences = 50, 3
+	svc := service.New(cfg, st, ncfg, nil)
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config = svc.Server("", nil)
+	srv.Start()
+	t.Cleanup(func() {
+		srv.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = svc.Stop(ctx)
+	})
+	return srv.URL, st
+}
+
+func TestMCPServers(t *testing.T) {
+	base := site(t)
+	homeURL, home := newsServer(t)
+	workURL, work := newsServer(t)
+	cs := mcpPoolSession(t, fmt.Sprintf("servers:\n  - {name: home, url: %q}\n  - {name: work, url: %q}\n  - {name: down, url: 'http://127.0.0.1:1'}\n", homeURL, workURL))
+	ctx := context.Background()
+
+	res, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]*mcp.Tool{}
+	for _, tool := range res.Tools {
+		have[tool.Name] = tool
+	}
+	for _, name := range []string{"list_servers", "search_saved_articles", "get_saved_article", "review_article",
+		"save_article", "collect_articles", "list_jobs", "run_job", "extract_article"} {
+		if have[name] == nil || have[name].OutputSchema == nil {
+			t.Errorf("tool %s missing or without output schema", name)
+		}
+	}
+	b, _ := json.Marshal(have["save_article"].InputSchema)
+	if !strings.Contains(string(b), `"enum":["home","work","down"]`) {
+		t.Errorf("server enum missing: %s", b)
+	}
+
+	var servers listServersOut
+	callTool(t, cs, "list_servers", map[string]any{}, &servers)
+	if len(servers.Servers) != 3 || !servers.Servers[0].Default || !servers.Servers[0].Up || servers.Servers[2].Up || servers.Servers[2].Error == "" {
+		t.Errorf("servers = %+v", servers)
+	}
+
+	// The same article saved on both servers is one search result.
+	url := base + testsite.TransitPath
+	var art articleOut
+	if res := callTool(t, cs, "save_article", map[string]any{"url": url, "skip_nlp": true}, &art); res.IsError || art.Title == "" {
+		t.Fatalf("save on home: %s", errorText(res))
+	}
+	if res := callTool(t, cs, "save_article", map[string]any{"url": url, "server": "work", "skip_nlp": true}, nil); res.IsError {
+		t.Fatalf("save on work: %s", errorText(res))
+	}
+	var found searchSavedOut
+	callTool(t, cs, "search_saved_articles", map[string]any{"search": "transit"}, &found)
+	if len(found.Articles) != 1 || len(found.Articles[0].Servers) != 2 || len(found.LeftOut) != 1 || !strings.HasPrefix(found.LeftOut[0], "down:") {
+		t.Errorf("search = %+v", found)
+	}
+	found = searchSavedOut{}
+	callTool(t, cs, "search_saved_articles", map[string]any{"search": "transit", "server": "work"}, &found)
+	if len(found.Articles) != 1 || len(found.LeftOut) != 0 {
+		t.Errorf("search on work = %+v", found)
+	}
+	if res := callTool(t, cs, "search_saved_articles", map[string]any{"server": "down"}, nil); !res.IsError {
+		t.Error("search on a server that is down: want an error")
+	}
+
+	// Reviewing reaches both copies.
+	var rev reviewOut
+	callTool(t, cs, "review_article", map[string]any{"url": url, "read": true, "starred": true}, &rev)
+	if !rev.Read || !rev.Starred || len(rev.Servers) != 2 {
+		t.Errorf("review = %+v", rev)
+	}
+	for _, st := range []*store.Store{home, work} {
+		if r, err := st.GetArticle(url); err != nil || !r.Read || !r.Starred {
+			t.Errorf("copy not reviewed: %v", err)
+		}
+	}
+	found = searchSavedOut{}
+	callTool(t, cs, "search_saved_articles", map[string]any{"unread_only": true}, &found)
+	if len(found.Articles) != 0 {
+		t.Errorf("unread = %+v", found.Articles)
+	}
+	if res := callTool(t, cs, "review_article", map[string]any{"url": url}, nil); !res.IsError {
+		t.Error("review without flags: want an error")
+	}
+	var got articleOut
+	callTool(t, cs, "get_saved_article", map[string]any{"url": url, "max_chars": 40}, &got)
+	if got.Title != art.Title || !got.TextTruncated {
+		t.Errorf("get = %+v", got)
+	}
+	if res := callTool(t, cs, "get_saved_article", map[string]any{"url": "https://nowhere.example/x"}, nil); !res.IsError || !strings.Contains(errorText(res), "not saved") {
+		t.Errorf("missing article: %s", errorText(res))
+	}
+
+	// Collecting and jobs.
+	var run runOut
+	if res := callTool(t, cs, "collect_articles", map[string]any{"site": base, "only_homepage": true, "server": "work"}, &run); res.IsError || run.Finished == "" || run.Found == 0 {
+		t.Errorf("collect = %+v %s", run, errorText(res))
+	}
+	if res := callTool(t, cs, "collect_articles", map[string]any{}, nil); !res.IsError {
+		t.Error("collect without a source: want an error")
+	}
+	var jobs listJobsOut
+	callTool(t, cs, "list_jobs", map[string]any{"server": "home"}, &jobs)
+	if jobs.Server != "home" || len(jobs.Jobs) != 1 || jobs.Jobs[0].Name != "daily" {
+		t.Errorf("jobs = %+v", jobs)
+	}
+	if res := callTool(t, cs, "run_job", map[string]any{"name": "nope"}, nil); !res.IsError {
+		t.Error("unknown job: want an error")
+	}
+
+	// The saved-article resources and prompts read the servers too.
+	r, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: savedURIPrefix + url})
+	if err != nil || !strings.Contains(r.Contents[0].Text, art.Title) {
+		t.Errorf("saved resource: %v", err)
+	}
+	p, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "catch_up", Arguments: map[string]string{"limit": "5"}})
+	if err != nil || !strings.Contains(p.Messages[0].Content.(*mcp.TextContent).Text, `"unread_only":true`) {
+		t.Errorf("catch_up: %v", err)
+	}
 }

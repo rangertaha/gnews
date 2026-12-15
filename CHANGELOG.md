@@ -11,8 +11,10 @@
 - Container image `rangertaha/newspaper` for linux/amd64 and linux/arm64, published on releases; a hardened systemd unit and an example configuration in `deploy/`
 - `HostThrottle` (`Config.Throttle`) limits concurrent requests and spaces them out per host
 - Standard file locations: `service.yaml` and `client.yaml` in `$XDG_CONFIG_HOME/newspaper` (the service's in `/etc/newspaper` for a system service), and the database in `$XDG_DATA_HOME/newspaper/news.db`, which the `db` commands use by default
-- MCP resources (`newspaper://article/{url}`, `newspaper://saved/{url}`, `newspaper://saved`, `newspaper://languages`) and prompts (`summarize_article`, `news_briefing`, `compare_coverage`, `site_digest`, `research_saved`)
+- MCP resources (`newspaper://article/{url}`, `newspaper://saved/{url}`, `newspaper://saved`, `newspaper://languages`) and prompts (`summarize_article`, `news_briefing`, `compare_coverage`, `site_digest`, `research_saved`, `catch_up`)
 - MCP tool input schemas with enums, formats and limits; bad arguments are rejected before the tool runs
+- `newspaper mcp` reads the servers in `client.yaml` through the client: `search_saved_articles` covers every server as one de-duplicated list (or one, with `server`), `get_saved_article`, `review_article` (read, starred, on every copy), and `list_servers`, `save_article`, `collect_articles`, `list_jobs`, `run_job`; the `catch_up` prompt. Its `--db` flag is gone: extracted articles are no longer saved locally, `save_article` saves them on a server
+- The API's `GetArticle` also finds an article by URL; `client.ArticleByURL` and `Pool.Lookup`
 - Weekly comparison run with newspaper4k and a benchmark history page in the docs
 - 14 more labelled comparison fixtures: Arc, Hearst and Next.js layouts, a paywalled teaser, a live blog, a ranked list, and Italian, Portuguese, Dutch, Polish, Russian, Japanese, Turkish and Swedish articles
 

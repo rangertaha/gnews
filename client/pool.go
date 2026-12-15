@@ -192,6 +192,51 @@ func (p *Pool) Article(ctx context.Context, it Item) (*Article, error) {
 	return nil, errors.Join(errs...)
 }
 
+// Lookup finds the article saved from rawURL on each of the named servers,
+// or on every server when none is named, and returns it as an item: the
+// fullest copy, and every copy. Servers that do not answer are skipped; it
+// fails with ErrNotFound when no server that answered has the article.
+func (p *Pool) Lookup(ctx context.Context, rawURL string, servers ...string) (Item, error) {
+	if len(servers) == 0 {
+		for _, s := range p.Servers() {
+			servers = append(servers, s.Name)
+		}
+	}
+	var it Item
+	var errs []error
+	for _, name := range servers {
+		c, err := p.Client(name)
+		var a *Article
+		if err == nil {
+			a, err = c.ArticleByURL(ctx, rawURL)
+		}
+		switch {
+		case errors.Is(err, ErrNotFound):
+			continue
+		case err != nil:
+			if errors.Is(err, ErrInvalidArgument) {
+				return Item{}, err
+			}
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
+		}
+		cp := Copy{Server: name, ID: a.ID}
+		read, starred := it.Read || a.Read, it.Starred || a.Starred
+		if len(it.Copies) == 0 || a.WordCount > it.WordCount {
+			it.Article = *a
+			it.Copies = append([]Copy{cp}, it.Copies...)
+		} else {
+			it.Copies = append(it.Copies, cp)
+		}
+		it.Read, it.Starred = read, starred
+	}
+	if len(it.Copies) == 0 {
+		errs = append([]error{fmt.Errorf("%w: no server has %s", ErrNotFound, rawURL)}, errs...)
+		return Item{}, errors.Join(errs...)
+	}
+	return it, nil
+}
+
 // SetFlags sets the read and starred flags of every copy of the item; nil
 // leaves a flag as it is.
 func (p *Pool) SetFlags(ctx context.Context, it Item, read, starred *bool) error {

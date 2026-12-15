@@ -570,8 +570,11 @@ func (x *ListArticlesResponse) GetTotalSize() int64 {
 }
 
 type GetArticleRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The article's ID, or 0 to look it up by url.
+	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The article's URL or canonical URL, when id is 0.
+	Url           string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -611,6 +614,13 @@ func (x *GetArticleRequest) GetId() uint64 {
 		return x.Id
 	}
 	return 0
+}
+
+func (x *GetArticleRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
 }
 
 type GetArticleResponse struct {
@@ -2482,9 +2492,10 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\barticles\x18\x01 \x03(\v2\x15.newspaper.v1.ArticleR\barticles\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12\x1d\n" +
 	"\n" +
-	"total_size\x18\x03 \x01(\x03R\ttotalSize\"#\n" +
+	"total_size\x18\x03 \x01(\x03R\ttotalSize\"5\n" +
 	"\x11GetArticleRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x04R\x02id\"E\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\"E\n" +
 	"\x12GetArticleResponse\x12/\n" +
 	"\aarticle\x18\x01 \x01(\v2\x15.newspaper.v1.ArticleR\aarticle\"s\n" +
 	"\x14UpdateArticleRequest\x12\x0e\n" +

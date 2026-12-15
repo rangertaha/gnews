@@ -220,6 +220,13 @@ func (g *rpcAPI) ListArticles(_ context.Context, req *pb.ListArticlesRequest) (*
 }
 
 func (g *rpcAPI) GetArticle(_ context.Context, req *pb.GetArticleRequest) (*pb.GetArticleResponse, error) {
+	if req.GetId() == 0 && req.GetUrl() != "" {
+		a, err := g.s.store.GetArticle(req.GetUrl())
+		if err != nil {
+			return nil, g.rpcError(err)
+		}
+		return &pb.GetArticleResponse{Article: articleProto(a, true)}, nil
+	}
 	id, err := articleID(req.GetId())
 	if err != nil {
 		return nil, err

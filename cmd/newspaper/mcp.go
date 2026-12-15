@@ -16,6 +16,8 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/client"
+	"github.com/rangertaha/newspaper/internal/paths"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -27,28 +29,37 @@ func mcpCommand() *cli.Command {
 		&cli.StringFlag{Name: "http", Usage: "serve streamable HTTP on `ADDR` (e.g. localhost:8080) instead of stdio"},
 		&cli.BoolFlag{Name: "allow-file-urls", Usage: "let tools read file:// URLs from this machine"},
 		&cli.IntFlag{Name: "threads", Aliases: []string{"t"}, Value: 8, Usage: "parallel downloads per tool call"},
-		dbFlag(),
+		&cli.StringFlag{Name: "server", Aliases: []string{"s"}, Sources: cli.EnvVars(paths.EnvServer),
+			Usage: "default server `NAME` in client.yaml (or a URL or unix:PATH) for saving and jobs"},
+		&cli.StringFlag{Name: "client-config", Sources: cli.EnvVars(client.EnvConfig),
+			Usage: "client configuration `FILE` (default: client.yaml in the user config directory)"},
 	}
 	return &cli.Command{
 		Name:  "mcp",
 		Usage: "run an MCP server exposing article extraction tools to AI agents",
 		Description: "Speaks MCP over stdin/stdout by default. Register it with an agent, e.g.\n" +
 			"  claude mcp add newspaper -- newspaper mcp\n" +
-			"Network flags set the defaults for every request the tools make.",
+			"Extraction tools run here; network flags set the defaults for their requests.\n" +
+			"Saved-article, review and collection tools go to the newspaper servers in\n" +
+			"client.yaml, searching them all as one list.",
 		Flags: append(flags, networkFlags()...),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			cfg, err := configFrom(cmd)
 			if err != nil {
 				return err
 			}
-			st, err := openStore(cmd)
+			ccfg, err := client.LoadConfig(cmd.String("client-config"))
 			if err != nil {
-				return err
+				return cli.Exit(err.Error(), exitUsage)
 			}
-			if st != nil {
-				defer func() { _ = st.Close() }()
+			pool := client.NewPool(ccfg)
+			defer func() { _ = pool.Close() }()
+			if name := cmd.String("server"); name != "" {
+				if _, err := pool.Use(name); err != nil {
+					return usagef("%s", err.Error())
+				}
 			}
-			srv := newMCPServer(cfg, cmd.Bool("allow-file-urls"), st)
+			srv := newMCPServer(cfg, cmd.Bool("allow-file-urls"), nil, pool)
 			if addr := cmd.String("http"); addr != "" {
 				h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
 				_, _ = fmt.Fprintf(cmd.Root().ErrWriter, "newspaper: MCP server listening on http://%s\n", addr)
@@ -188,12 +199,15 @@ type languagesOut struct {
 }
 
 type searchSavedIn struct {
-	Search   string `json:"search,omitempty" jsonschema:"words that must all appear in the title or text"`
-	Site     string `json:"site,omitempty" jsonschema:"only articles from this host"`
-	Language string `json:"language,omitempty" jsonschema:"ISO-639-1 code"`
-	Since    string `json:"since,omitempty" jsonschema:"published on or after YYYY-MM-DD"`
-	Until    string `json:"until,omitempty" jsonschema:"published before YYYY-MM-DD"`
-	Limit    int    `json:"limit,omitempty" jsonschema:"maximum results (default 20)"`
+	Server      string `json:"server,omitempty" jsonschema:"one server's name from list_servers; default: every server, as one list with each article once"`
+	UnreadOnly  bool   `json:"unread_only,omitempty" jsonschema:"only articles not marked read"`
+	StarredOnly bool   `json:"starred_only,omitempty" jsonschema:"only starred articles"`
+	Search      string `json:"search,omitempty" jsonschema:"words that must all appear in the title or text"`
+	Site        string `json:"site,omitempty" jsonschema:"only articles from this host"`
+	Language    string `json:"language,omitempty" jsonschema:"ISO-639-1 code"`
+	Since       string `json:"since,omitempty" jsonschema:"published on or after YYYY-MM-DD"`
+	Until       string `json:"until,omitempty" jsonschema:"published before YYYY-MM-DD"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"maximum results (default 20)"`
 }
 
 type savedSummary struct {
@@ -204,11 +218,16 @@ type savedSummary struct {
 	Authors     []string `json:"authors,omitempty"`
 	Summary     string   `json:"summary,omitempty"`
 	SavedAt     string   `json:"saved_at"`
+	Read        bool     `json:"read"`
+	Starred     bool     `json:"starred"`
+	Servers     []string `json:"servers,omitempty" jsonschema:"the servers that have the article"`
 }
 
 type searchSavedOut struct {
-	Total    int64          `json:"total"`
-	Articles []savedSummary `json:"articles"`
+	Total         int64          `json:"total"`
+	TotalEstimate bool           `json:"total_is_estimate,omitempty" jsonschema:"total counts copies on several servers not yet compared"`
+	Articles      []savedSummary `json:"articles"`
+	LeftOut       []string       `json:"servers_left_out,omitempty" jsonschema:"servers that did not answer, with the error"`
 }
 
 type getSavedIn struct {
@@ -219,11 +238,22 @@ type getSavedIn struct {
 type mcpTools struct {
 	cfg        *newspaper.Config
 	allowFiles bool
-	store      *store.Store // nil when no --db
+	store      *store.Store  // the service's database: extracted articles are saved there
+	pool       *client.Pool  // the client's servers, for newspaper mcp
+	saved      savedArticles // nil when there is neither
 }
 
-func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store) *mcp.Server {
-	t := &mcpTools{cfg: cfg, allowFiles: allowFiles, store: st}
+// newMCPServer returns the MCP server. The service passes its database
+// (st); newspaper mcp passes the client's servers (pool). With neither,
+// only the extraction tools are offered.
+func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store, pool *client.Pool) *mcp.Server {
+	t := &mcpTools{cfg: cfg, allowFiles: allowFiles, store: st, pool: pool}
+	switch {
+	case st != nil:
+		t.saved = storeSaved{st}
+	case pool != nil:
+		t.saved = poolSaved{pool}
+	}
 	srv := mcp.NewServer(&mcp.Implementation{Name: "newspaper", Title: "Newspaper", Version: newspaper.Version()}, &mcp.ServerOptions{
 		Instructions: "Tools for reading news on the web. extract_article returns an article's clean text and " +
 			"metadata without the page's navigation and ads. To find articles, use discover_source for a " +
@@ -281,84 +311,15 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store) *mcp.
 	}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, languagesOut, error) {
 		return nil, languagesOut{Languages: newspaper.Languages()}, nil
 	})
-	if st != nil {
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "search_saved_articles",
-			Title:       "Search saved articles",
-			Description: "Search the articles saved in the local database (every article extracted through this server is saved). Returns titles, URLs, dates and summaries, newest first.",
-			Annotations: offline,
-			InputSchema: searchSavedSchema(),
-		}, t.searchSaved)
-		mcp.AddTool(srv, &mcp.Tool{
-			Name:        "get_saved_article",
-			Title:       "Get a saved article",
-			Description: "Return a saved article in full from the local database, without downloading it again.",
-			Annotations: offline,
-			InputSchema: getSavedSchema(),
-		}, t.getSaved)
+	if t.saved != nil {
+		t.addSavedTools(srv)
+	}
+	if pool != nil {
+		t.addServerTools(srv)
 	}
 	t.addResources(srv)
 	t.addPrompts(srv)
 	return srv
-}
-
-func (t *mcpTools) searchSaved(_ context.Context, _ *mcp.CallToolRequest, in searchSavedIn) (*mcp.CallToolResult, searchSavedOut, error) {
-	q := store.Query{Search: in.Search, Site: in.Site, Language: in.Language, Limit: in.Limit}
-	if q.Limit <= 0 {
-		q.Limit = 20
-	}
-	for _, d := range []struct {
-		v   string
-		dst *time.Time
-	}{{in.Since, &q.Since}, {in.Until, &q.Until}} {
-		if d.v != "" {
-			tm, err := time.Parse("2006-01-02", d.v)
-			if err != nil {
-				return nil, searchSavedOut{}, fmt.Errorf("date %q: want YYYY-MM-DD", d.v)
-			}
-			*d.dst = tm
-		}
-	}
-	total, err := t.store.CountArticles(q)
-	if err != nil {
-		return nil, searchSavedOut{}, err
-	}
-	recs, err := t.store.ListArticles(q)
-	if err != nil {
-		return nil, searchSavedOut{}, err
-	}
-	out := searchSavedOut{Total: total, Articles: []savedSummary{}}
-	for _, r := range recs {
-		s := savedSummary{URL: r.URL, Title: r.Title, Site: r.Site, Authors: r.Authors,
-			Summary: r.Summary, SavedAt: r.UpdatedAt.UTC().Format(time.RFC3339)}
-		if r.PublishDate != nil {
-			s.PublishDate = r.PublishDate.Format(time.RFC3339)
-		}
-		out.Articles = append(out.Articles, s)
-	}
-	return nil, out, nil
-}
-
-func (t *mcpTools) getSaved(_ context.Context, _ *mcp.CallToolRequest, in getSavedIn) (*mcp.CallToolResult, *articleOut, error) {
-	r, err := t.store.GetArticle(in.URL)
-	if err != nil {
-		return nil, nil, err
-	}
-	a := r.Newspaper()
-	out := &articleOut{
-		URL: a.URL, Title: a.Title, Authors: nonNil(a.Authors), Language: a.Language,
-		SiteName: a.SiteName, Description: a.Description, CanonicalURL: a.CanonicalURL,
-		TopImage: a.TopImage, Tags: a.Tags, Keywords: a.Keywords, Summary: a.Summary,
-		Text: a.Text, WordCount: r.WordCount,
-	}
-	if r.PublishDate != nil {
-		out.PublishDate = r.PublishDate.Format(time.RFC3339)
-	}
-	for _, e := range a.Entities {
-		out.Entities = append(out.Entities, entityOut(e))
-	}
-	limitText(out, in.MaxChars)
-	return nil, out, nil
 }
 
 // limitText truncates out.Text to max runes (default 20000, negative for no
@@ -671,15 +632,21 @@ func topicsSchema() *jsonschema.Schema {
 	})
 }
 
-func searchSavedSchema() *jsonschema.Schema {
+// searchSavedSchema is the search input; without servers it has no
+// server argument.
+func searchSavedSchema(servers bool) *jsonschema.Schema {
 	return schemaFor[searchSavedIn](func(p map[string]*jsonschema.Schema) {
 		p["since"].Format, p["until"].Format = "date", "date"
-		p["limit"].Minimum = minimum(0)
+		p["limit"].Minimum, p["limit"].Maximum = minimum(0), ptr(500.0)
+		if !servers {
+			delete(p, "server")
+		}
 	})
 }
 
 func getSavedSchema() *jsonschema.Schema {
 	return schemaFor[getSavedIn](func(p map[string]*jsonschema.Schema) {
 		p["max_chars"].Minimum = minimum(-1)
+		uriFormat(p["url"])
 	})
 }
