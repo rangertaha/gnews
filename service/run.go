@@ -52,24 +52,35 @@ func (s *Service) runRecorded(ctx context.Context, j Job, trigger string, rec *s
 	}()
 	log.Info("run started")
 
+	if j.sources {
+		s.crawlSources(ctx, j, rec)
+		return rec
+	}
+	if err := s.crawl(ctx, j, rec); err != nil {
+		rec.Error = err.Error()
+	}
+	return rec
+}
+
+// crawl finds j's articles and saves those not saved yet, adding to rec's
+// counts.
+func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	cfg := s.base.Clone()
 	if j.Language != "" {
 		cfg.Language = j.Language
 	}
 	arts, err := s.discover(j, cfg)
 	if err != nil {
-		rec.Error = err.Error()
 		if c := cause(err); c == "blocked" {
 			s.blockHost(j.Site, err)
 		}
-		return rec
+		return err
 	}
-	rec.Found = len(arts)
+	rec.Found += len(arts)
 
 	todo, err := s.pending(j, arts, rec)
 	if err != nil {
-		rec.Error = err.Error()
-		return rec
+		return err
 	}
 
 	var mu sync.Mutex
@@ -114,10 +125,42 @@ func (s *Service) runRecorded(ctx context.Context, j Job, trigger string, rec *s
 	}
 	close(work)
 	wg.Wait()
-	return rec
+	return nil
 }
 
-// discover lists the job's candidate articles, not yet downloaded.
+// crawlSources crawls each active news source in turn. One failing does
+// not stop the others; the run fails only if every one does.
+func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
+	sites, err := s.store.ListNewsSources(store.SourceActive)
+	if err != nil {
+		rec.Error = err.Error()
+		return
+	}
+	var failed []string
+	for _, site := range sites {
+		if ctx.Err() != nil {
+			return
+		}
+		sj := j
+		sj.sources, sj.Site, sj.OnlyHomepage, sj.Limit = false, site.URL, s.cfg.Sources.OnlyHomepage, s.cfg.Sources.Limit
+		crawlErr := s.crawl(ctx, sj, rec)
+		msg := ""
+		if crawlErr != nil {
+			msg = crawlErr.Error()
+			failed = append(failed, site.Domain+": "+msg)
+			s.log.Warn("source crawl failed", "source", site.Domain, "err", crawlErr)
+		}
+		if err := s.store.MarkSourceCrawled(site.Domain, s.now(), msg); err != nil {
+			s.log.Error("cannot record crawl", "source", site.Domain, "err", err)
+		}
+	}
+	if len(sites) > 0 && len(failed) == len(sites) {
+		rec.Error = fmt.Sprintf("all %d sources failed: %s", len(sites), strings.Join(failed, "; "))
+	}
+}
+
+// discover lists the job's candidate articles, not yet downloaded: a site's,
+// or the URLs given.
 func (s *Service) discover(j Job, cfg *newspaper.Config) ([]*newspaper.Article, error) {
 	if j.Site != "" {
 		src := newspaper.NewSourceWithConfig(j.Site, cfg)
@@ -130,23 +173,11 @@ func (s *Service) discover(j Job, cfg *newspaper.Config) ([]*newspaper.Article, 
 		}
 		return src.Articles, nil
 	}
-	q := j.GNews
-	g := newspaper.NewGoogleNewsSource(cfg)
-	if q.Country != "" {
-		g.Country = q.Country
+	arts := make([]*newspaper.Article, 0, len(j.urls))
+	for _, u := range j.urls {
+		arts = append(arts, newspaper.NewArticleWithConfig(u, cfg))
 	}
-	if q.Language != "" {
-		g.Language = q.Language
-	}
-	g.Period, g.ExcludeWebsites = q.Period, q.Exclude
-	if q.MaxResults > 0 {
-		g.MaxResults = q.MaxResults
-	}
-	err := g.Build(newspaper.GoogleNewsQuery{Keyword: q.Keyword, Topic: q.Topic, Location: q.Location, Site: q.Site})
-	if err != nil {
-		return nil, err
-	}
-	return g.Articles, nil
+	return arts, nil
 }
 
 // pending drops the articles already saved, those whose retry is not due,

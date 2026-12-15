@@ -115,10 +115,11 @@ jobs:
     site: https://www.theguardian.com
     schedule: "*/30 * * * *"
     limit: 100
-  - name: heat-pumps
-    gnews: {keyword: heat pumps, period: 1d}
+  - name: herald
+    site: https://herald.example
     schedule: "@hourly"
     nlp: false
+sources: {activate_after: 0, schedule: "@daily"}
 `)
 	if err != nil {
 		t.Fatal(err)
@@ -129,18 +130,23 @@ jobs:
 	if !*cfg.Jobs[0].NLP || *cfg.Jobs[1].NLP {
 		t.Error("nlp defaults")
 	}
+	if *cfg.Sources.ActivateAfter != 0 || cfg.Sources.Schedule != "@daily" || cfg.Sources.Limit != 20 {
+		t.Errorf("sources: %+v", cfg.Sources)
+	}
 	if cfg.Politeness.PerHost != 2 || cfg.Politeness.Delay.D() != time.Second || cfg.Retry.Attempts != 3 {
 		t.Errorf("defaults: %+v %+v", cfg.Politeness, cfg.Retry)
 	}
 
 	for name, text := range map[string]string{
 		"unknown field": "jobs: [{name: a, site: 'https://a.example', schedule: '@hourly', colour: red}]",
-		"both kinds":    "jobs: [{name: a, site: 'https://a.example', gnews: {keyword: x}, schedule: '@hourly'}]",
+		"gnews job":     "jobs: [{name: a, gnews: {keyword: x}, schedule: '@hourly'}]",
+		"reserved name": "jobs: [{name: sources, site: 'https://a.example', schedule: '@hourly'}]",
+		"bad sources":   "sources: {schedule: 'now and then'}",
+		"negative":      "sources: {activate_after: -1}",
 		"neither kind":  "jobs: [{name: a, schedule: '@hourly'}]",
 		"bad schedule":  "jobs: [{name: a, site: 'https://a.example', schedule: 'every so often'}]",
 		"duplicate":     "jobs: [{name: a, site: 'https://a.example', schedule: '@hourly'}, {name: a, site: 'https://b.example', schedule: '@hourly'}]",
 		"bad name":      "jobs: [{name: 'a b', site: 'https://a.example', schedule: '@hourly'}]",
-		"bad topic":     "jobs: [{name: a, gnews: {topic: WEATHER}, schedule: '@hourly'}]",
 		"bad duration":  "politeness: {delay: soon}\njobs: [{name: a, site: 'https://a.example', schedule: '@hourly'}]",
 		"not a url":     "jobs: [{name: a, site: 'a.example', schedule: '@hourly'}]",
 		"bad timezone":  "timezone: Mars/Olympus\njobs: [{name: a, site: 'https://a.example', schedule: '@hourly'}]",

@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -85,6 +86,11 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	for _, j := range cfg.Jobs {
 		s.jobs[j.Name] = &jobState{job: j}
 	}
+	if cfg.Sources.Schedule != Off {
+		sj := Job{Name: SourcesJob, Schedule: cfg.Sources.Schedule, sources: true}
+		cfg.jobDefaults(&sj)
+		s.jobs[SourcesJob] = &jobState{job: sj}
+	}
 	return s
 }
 
@@ -140,7 +146,11 @@ func (s *Service) scheduled(name string) {
 // returns an error naming the jobs whose run failed.
 func (s *Service) RunAll(ctx context.Context) error {
 	var failed []string
-	for _, j := range s.cfg.Jobs {
+	jobs := slices.Clone(s.cfg.Jobs)
+	if js, ok := s.jobs[SourcesJob]; ok {
+		jobs = append(jobs, js.job)
+	}
+	for _, j := range jobs {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -149,7 +159,7 @@ func (s *Service) RunAll(ctx context.Context) error {
 		}
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("%d of %d jobs failed: %s", len(failed), len(s.cfg.Jobs), strings.Join(failed, "; "))
+		return fmt.Errorf("%d of %d jobs failed: %s", len(failed), len(jobs), strings.Join(failed, "; "))
 	}
 	return nil
 }
@@ -190,7 +200,7 @@ func (s *Service) start(name, trigger string) error {
 // JobStatus describes a job for the API.
 type JobStatus struct {
 	Name     string        `json:"name"`
-	Kind     string        `json:"kind"` // site or gnews
+	Kind     string        `json:"kind"` // site or sources
 	Target   string        `json:"target"`
 	Schedule string        `json:"schedule"`
 	Running  bool          `json:"running"`
@@ -205,12 +215,20 @@ func (s *Service) Jobs() ([]JobStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]JobStatus, 0, len(s.cfg.Jobs))
-	for _, j := range s.cfg.Jobs {
+	jobs := slices.Clone(s.cfg.Jobs)
+	if js, ok := s.jobs[SourcesJob]; ok {
+		jobs = append(jobs, js.job)
+	}
+	out := make([]JobStatus, 0, len(jobs))
+	for _, j := range jobs {
 		js := s.jobs[j.Name]
 		st := JobStatus{Name: j.Name, Schedule: j.Schedule, Kind: "site", Target: j.Site}
-		if j.GNews != nil {
-			st.Kind, st.Target = "gnews", describeQuery(j.GNews)
+		if j.sources {
+			active, err := s.store.ListNewsSources(store.SourceActive)
+			if err != nil {
+				return nil, err
+			}
+			st.Kind, st.Target = "sources", fmt.Sprintf("%d active sources", len(active))
 		}
 		js.mu.Lock()
 		if js.running {
@@ -229,18 +247,4 @@ func (s *Service) Jobs() ([]JobStatus, error) {
 		out = append(out, st)
 	}
 	return out, nil
-}
-
-func describeQuery(g *GNewsQuery) string {
-	switch {
-	case g.Keyword != "":
-		return "keyword: " + g.Keyword
-	case g.Topic != "":
-		return "topic: " + g.Topic
-	case g.Location != "":
-		return "location: " + g.Location
-	case g.Site != "":
-		return "site: " + g.Site
-	}
-	return "top stories"
 }

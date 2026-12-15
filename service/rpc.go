@@ -91,6 +91,8 @@ func (g *rpcAPI) rpcError(err error) error {
 		return nil
 	case errors.Is(err, store.ErrNotFound):
 		return newError(connect.CodeNotFound, "not found")
+	case errors.Is(err, store.ErrInvalidSource):
+		return newError(connect.CodeInvalidArgument, err.Error())
 	case errors.Is(err, ErrInvalidRequest):
 		return newError(connect.CodeInvalidArgument, err.Error())
 	case errors.Is(err, ErrNoSuchJob):
@@ -345,11 +347,6 @@ func (g *rpcAPI) ListRuns(_ context.Context, req *pb.ListRunsRequest) (*pb.ListR
 func (g *rpcAPI) Collect(_ context.Context, req *pb.CollectRequest) (*pb.CollectResponse, error) {
 	cr := CollectRequest{Site: req.GetSite(), OnlyHomepage: req.GetOnlyHomepage(), OnlyInPath: req.GetOnlyInPath(),
 		Language: req.GetLanguage(), NLP: req.Nlp, Limit: int(req.GetLimit())}
-	if q := req.GetGnews(); q != nil {
-		cr.GNews = &GNewsQuery{Keyword: q.GetKeyword(), Topic: q.GetTopic(), Location: q.GetLocation(), Site: q.GetSite(),
-			Country: q.GetCountry(), Language: q.GetLanguage(), Period: q.GetPeriod(),
-			MaxResults: int(q.GetMaxResults()), Exclude: q.GetExcludeWebsites()}
-	}
 	if cr.Limit < 0 {
 		return nil, newError(connect.CodeInvalidArgument, "limit must not be negative")
 	}
@@ -427,16 +424,169 @@ func (g *rpcAPI) ListFailures(_ context.Context, req *pb.ListFailuresRequest) (*
 	return out, nil
 }
 
-func (g *rpcAPI) ListSources(context.Context, *pb.ListSourcesRequest) (*pb.ListSourcesResponse, error) {
-	src, err := g.s.store.ListSources()
+var sourceStatuses = map[string]pb.SourceStatus{
+	store.SourceCandidate: pb.SourceStatus_SOURCE_STATUS_CANDIDATE,
+	store.SourceActive:    pb.SourceStatus_SOURCE_STATUS_ACTIVE,
+	store.SourcePaused:    pb.SourceStatus_SOURCE_STATUS_PAUSED,
+	store.SourceRejected:  pb.SourceStatus_SOURCE_STATUS_REJECTED,
+}
+
+func sourceStatus(st pb.SourceStatus) (string, bool) {
+	for k, v := range sourceStatuses {
+		if v == st {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+// sourceInfo is what the API adds to a news source: its saved articles and
+// what its last crawl learned.
+type sourceInfo struct {
+	articles map[string]int64
+	built    map[string]*store.Source
+}
+
+func (g *rpcAPI) sourceInfo() (*sourceInfo, error) {
+	sites, err := g.s.store.Sites()
+	if err != nil {
+		return nil, err
+	}
+	built, err := g.s.store.ListSources() // newest first
+	if err != nil {
+		return nil, err
+	}
+	in := &sourceInfo{articles: map[string]int64{}, built: map[string]*store.Source{}}
+	for _, x := range sites {
+		if d, err := store.SiteDomain(x.Site); err == nil {
+			in.articles[d] += x.Articles
+		}
+	}
+	for i := range built {
+		if d, err := store.SiteDomain(built[i].URL); err == nil && in.built[d] == nil {
+			in.built[d] = &built[i]
+		}
+	}
+	return in, nil
+}
+
+func (in *sourceInfo) proto(x *store.NewsSource) *pb.Source {
+	p := &pb.Source{Domain: x.Domain, Url: x.URL, Name: x.Name, Status: sourceStatuses[x.Status], Origin: x.Origin,
+		SentArticles: int32(min(x.Sent, 1<<31-1)), Queries: x.Queries, Country: x.Country,
+		FirstSeenTime: ts(x.FirstSeen), LastSeenTime: ts(x.LastSeen), LastCrawlTime: tsp(x.LastCrawl),
+		LastError: x.LastError, SavedArticles: in.articles[x.Domain]}
+	if b := in.built[x.Domain]; b != nil {
+		p.Brand, p.Description, p.Favicon, p.LogoUrl = b.Brand, b.Description, b.Favicon, b.LogoURL
+		p.Categories, p.Feeds = b.Categories, b.Feeds
+		if p.Name == "" {
+			p.Name = b.Brand
+		}
+	}
+	return p
+}
+
+func (g *rpcAPI) AddArticles(_ context.Context, req *pb.AddArticlesRequest) (*pb.AddArticlesResponse, error) {
+	links := make([]ArticleLink, len(req.GetArticles()))
+	for i, r := range req.GetArticles() {
+		links[i] = ArticleLink{Title: r.GetTitle(), URL: r.GetUrl(), Publisher: r.GetPublisher(),
+			PublisherURL: r.GetPublisherUrl(), Country: r.GetCountry(), Language: r.GetLanguage()}
+		if t := r.GetPublishTime(); t != nil {
+			links[i].Published = t.AsTime()
+		}
+	}
+	res, err := g.s.AddArticles(req.GetQuery(), links, req.Nlp)
+	if errors.Is(err, context.Canceled) {
+		return nil, newError(connect.CodeUnavailable, "the service is shutting down")
+	}
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
-	out := &pb.ListSourcesResponse{Sources: make([]*pb.Source, len(src))}
-	for i, x := range src {
-		out.Sources[i] = &pb.Source{Id: uint64(x.ID), Url: x.URL, Domain: x.Domain, Brand: x.Brand,
-			Description: x.Description, Favicon: x.Favicon, LogoUrl: x.LogoURL, Categories: x.Categories,
-			Feeds: x.Feeds, ArticleCount: int32(min(x.ArticleCount, 1<<31-1)), UpdateTime: ts(x.UpdatedAt)}
+	in, err := g.sourceInfo()
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	out := &pb.AddArticlesResponse{NewSources: int32(res.NewSources), Activated: int32(res.Activated), Run: runProto(res.Run)}
+	for i := range res.Sources {
+		out.Sources = append(out.Sources, in.proto(&res.Sources[i]))
 	}
 	return out, nil
+}
+
+func (g *rpcAPI) ListSources(_ context.Context, req *pb.ListSourcesRequest) (*pb.ListSourcesResponse, error) {
+	status := ""
+	if req.GetStatus() != pb.SourceStatus_SOURCE_STATUS_UNSPECIFIED {
+		var ok bool
+		if status, ok = sourceStatus(req.GetStatus()); !ok {
+			return nil, newError(connect.CodeInvalidArgument, "unknown status")
+		}
+	}
+	sources, err := g.s.store.ListNewsSources(status)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	in, err := g.sourceInfo()
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	out := &pb.ListSourcesResponse{}
+	have := map[string]bool{}
+	for i := range sources {
+		out.Sources = append(out.Sources, in.proto(&sources[i]))
+		have[sources[i].Domain] = true
+	}
+	// The sites the configured jobs crawl are sources too, always active.
+	if status == "" || status == store.SourceActive {
+		for _, j := range g.s.cfg.Jobs {
+			d, err := store.SiteDomain(j.Site)
+			if err != nil || have[d] {
+				continue
+			}
+			have[d] = true
+			out.Sources = append(out.Sources, in.proto(&store.NewsSource{Domain: d, URL: j.Site, Status: store.SourceActive, Origin: "job"}))
+		}
+	}
+	return out, nil
+}
+
+func (g *rpcAPI) sourceReply(src *store.NewsSource) (*pb.Source, error) {
+	in, err := g.sourceInfo()
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return in.proto(src), nil
+}
+
+func (g *rpcAPI) AddSource(_ context.Context, req *pb.AddSourceRequest) (*pb.AddSourceResponse, error) {
+	src, err := g.s.store.AddNewsSource(req.GetUrl(), req.GetName(), g.s.now())
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	p, err := g.sourceReply(src)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.AddSourceResponse{Source: p}, nil
+}
+
+func (g *rpcAPI) UpdateSource(_ context.Context, req *pb.UpdateSourceRequest) (*pb.UpdateSourceResponse, error) {
+	status, ok := sourceStatus(req.GetStatus())
+	if !ok {
+		return nil, newError(connect.CodeInvalidArgument, "status must be candidate, active, paused or rejected")
+	}
+	src, err := g.s.store.SetNewsSourceStatus(req.GetDomain(), status)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	p, err := g.sourceReply(src)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.UpdateSourceResponse{Source: p}, nil
+}
+
+func (g *rpcAPI) DeleteSource(_ context.Context, req *pb.DeleteSourceRequest) (*pb.DeleteSourceResponse, error) {
+	if err := g.s.store.DeleteNewsSource(req.GetDomain()); err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.DeleteSourceResponse{}, nil
 }

@@ -53,15 +53,22 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   nlp: true         # keywords, summary and entities
 #   jitter: 2m        # random delay before each scheduled run
 
-# Jobs build a news site or run a Google News search on a cron schedule and
-# save the articles not saved yet.
+# News sources: the sites of the articles clients send (a search's results,
+# an article added by URL), and those added by hand. Active ones are
+# crawled on this schedule.
+# sources:
+#   schedule: "@every 6h"  # "off" for never
+#   limit: 20              # new articles per source per crawl
+#   only_homepage: false   # links from the homepage only (faster)
+#   activate_after: 1      # articles a source needs before it is crawled; 0: approve by hand
+#   exclude: []            # domains never made sources
+
+# Jobs crawl a news site on a cron schedule and save the articles not saved
+# yet.
 jobs: []
 #  - name: guardian
 #    site: https://www.theguardian.com
 #    schedule: "*/30 * * * *"
-#  - name: ai-news
-#    gnews: {keyword: "artificial intelligence", period: 1d, max_results: 50}
-#    schedule: "@hourly"
 `
 
 // WriteDefaultConfig creates the configuration file at path with

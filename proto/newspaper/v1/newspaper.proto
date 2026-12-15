@@ -24,13 +24,11 @@ service NewspaperService {
   rpc UpdateArticle(UpdateArticleRequest) returns (UpdateArticleResponse);
   // DeleteArticle deletes an article.
   rpc DeleteArticle(DeleteArticleRequest) returns (DeleteArticleResponse);
-  // FetchArticle downloads, parses and saves one article by URL.
+  // FetchArticle downloads, parses and saves one article by URL, and
+  // records its site as a news source.
   rpc FetchArticle(FetchArticleRequest) returns (FetchArticleResponse);
   // ListSites counts the saved articles per site.
   rpc ListSites(ListSitesRequest) returns (ListSitesResponse);
-  // ListSources returns the news sites that have been built: their brand,
-  // feeds and categories.
-  rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse);
 
   // ListJobs returns the configured jobs with their schedule, next run and
   // last run.
@@ -39,8 +37,8 @@ service NewspaperService {
   rpc RunJob(RunJobRequest) returns (RunJobResponse);
   // ListRuns returns a job's recent runs, newest first.
   rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
-  // Collect starts a one-off collection of a site or a Google News search
-  // and returns its run at once; follow it with GetRun or WatchRun.
+  // Collect starts a one-off crawl of a site and returns its run at once;
+  // follow it with GetRun or WatchRun.
   rpc Collect(CollectRequest) returns (CollectResponse);
   // GetRun returns one run.
   rpc GetRun(GetRunRequest) returns (GetRunResponse);
@@ -48,6 +46,22 @@ service NewspaperService {
   rpc WatchRun(WatchRunRequest) returns (stream WatchRunResponse);
   // ListFailures returns URLs that failed and when they are retried.
   rpc ListFailures(ListFailuresRequest) returns (ListFailuresResponse);
+
+  // AddArticles saves articles a client found, e.g. in a news search, in a
+  // run started in the background, and records each one's site as a news
+  // source, which the server then crawls on its schedule.
+  rpc AddArticles(AddArticlesRequest) returns (AddArticlesResponse);
+  // ListSources returns the news sources: the sites of the articles clients
+  // sent, those added by hand, and those the configured jobs crawl.
+  rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse);
+  // AddSource adds a news source to crawl, or makes a known one active.
+  rpc AddSource(AddSourceRequest) returns (AddSourceResponse);
+  // UpdateSource sets a source's status: approve a candidate, pause an
+  // active source, or reject one so it is not made active again.
+  rpc UpdateSource(UpdateSourceRequest) returns (UpdateSourceResponse);
+  // DeleteSource forgets a source and the articles sent from it; the saved
+  // articles stay.
+  rpc DeleteSource(DeleteSourceRequest) returns (DeleteSourceResponse);
 }
 
 // Article is a saved article.
@@ -183,34 +197,13 @@ message Site {
   google.protobuf.Timestamp latest_time = 4;
 }
 
-message ListSourcesRequest {}
-
-message ListSourcesResponse {
-  repeated Source sources = 1;
-}
-
-// Source is a news site that has been built.
-message Source {
-  uint64 id = 1;
-  string url = 2;
-  string domain = 3;
-  string brand = 4;
-  string description = 5;
-  string favicon = 6;
-  string logo_url = 7;
-  repeated string categories = 8;
-  repeated string feeds = 9;
-  // Article URLs found at the last build.
-  int32 article_count = 10;
-  google.protobuf.Timestamp update_time = 11;
-}
-
-// Job is a configured, scheduled job.
+// Job is a scheduled job: a configured site, or "sources", the crawl of
+// the active news sources.
 message Job {
   string name = 1;
-  // "site" or "gnews".
+  // "site" or "sources".
   string kind = 2;
-  // The site URL or a description of the query.
+  // The site URL, or how many sources are active.
   string target = 3;
   string schedule = 4;
   bool running = 5;
@@ -261,27 +254,11 @@ message ListRunsResponse {
   repeated Run runs = 1;
 }
 
-// GNewsQuery selects Google News results, as the gnews command does.
-message GNewsQuery {
-  string keyword = 1;
-  string topic = 2;
-  string location = 3;
-  string site = 4;
-  string country = 5;
-  string language = 6;
-  // e.g. "1d", "7d".
-  string period = 7;
-  int32 max_results = 8;
-  repeated string exclude_websites = 9;
-}
-
 message CollectRequest {
-  // Exactly one of site and gnews.
-  oneof source {
-    // A news site to build: homepage, sections and feeds.
-    string site = 1;
-    GNewsQuery gnews = 2;
-  }
+  reserved 2;
+  reserved "gnews";
+  // A news site to build: homepage, sections and feeds.
+  string site = 1;
   bool only_homepage = 3;
   bool only_in_path = 4;
   string language = 5;
@@ -332,3 +309,116 @@ message Failure {
   google.protobuf.Timestamp next_attempt_time = 7;
   bool gave_up = 8;
 }
+
+// ArticleLink is an article a client found, not downloaded yet.
+message ArticleLink {
+  string title = 1;
+  // The publisher's article URL.
+  string url = 2;
+  google.protobuf.Timestamp publish_time = 3;
+  string publisher = 4;
+  // The publisher's home page.
+  string publisher_url = 5;
+  string country = 6;
+  string language = 7;
+}
+
+message AddArticlesRequest {
+  // 1 to 1000.
+  repeated ArticleLink articles = 1;
+  // What found them, e.g. "google-news: heat pumps"; kept with the sites.
+  string query = 2;
+  // Keywords, summary and entities; default true.
+  optional bool nlp = 3;
+}
+
+message AddArticlesResponse {
+  // The sources the articles come from, after recording them.
+  repeated Source sources = 1;
+  // Sources seen for the first time.
+  int32 new_sources = 2;
+  // Candidates made active by these articles.
+  int32 activated = 3;
+  // The run saving the articles; follow it with WatchRun.
+  Run run = 4;
+}
+
+// SourceStatus is what the server does with a news source.
+enum SourceStatus {
+  SOURCE_STATUS_UNSPECIFIED = 0;
+  // Sent by clients, not crawled until approved or enough of its articles
+  // have been sent (sources.activate_after in service.yaml).
+  SOURCE_STATUS_CANDIDATE = 1;
+  // Crawled on the sources schedule.
+  SOURCE_STATUS_ACTIVE = 2;
+  // Not crawled for now.
+  SOURCE_STATUS_PAUSED = 3;
+  // Never made active again by articles clients send.
+  SOURCE_STATUS_REJECTED = 4;
+}
+
+// Source is a news site the server knows and, while active, crawls.
+message Source {
+  // The site's domain, without "www.": its key.
+  string domain = 1;
+  // Its home page, where crawls start.
+  string url = 2;
+  string name = 3;
+  SourceStatus status = 4;
+  // "client" (articles sent by clients), "manual", or "job" (a job in
+  // service.yaml crawls it).
+  string origin = 5;
+  // Distinct articles clients sent from it.
+  int32 sent_articles = 6;
+  // What found them, most recent first (at most 10).
+  repeated string queries = 7;
+  string country = 8;
+  google.protobuf.Timestamp first_seen_time = 9;
+  google.protobuf.Timestamp last_seen_time = 10;
+  // The last crawl, and its error if it failed.
+  google.protobuf.Timestamp last_crawl_time = 11;
+  string last_error = 12;
+  // Articles saved from it.
+  int64 saved_articles = 13;
+  // What the last crawl learned about the site.
+  string brand = 14;
+  string description = 15;
+  string favicon = 16;
+  string logo_url = 17;
+  repeated string categories = 18;
+  repeated string feeds = 19;
+}
+
+message ListSourcesRequest {
+  // Only sources with this status; unspecified for all.
+  SourceStatus status = 1;
+}
+
+message ListSourcesResponse {
+  repeated Source sources = 1;
+}
+
+message AddSourceRequest {
+  // The site's home page, any URL on it, or its domain.
+  string url = 1;
+  string name = 2;
+}
+
+message AddSourceResponse {
+  Source source = 1;
+}
+
+message UpdateSourceRequest {
+  string domain = 1;
+  SourceStatus status = 2;
+}
+
+message UpdateSourceResponse {
+  Source source = 1;
+}
+
+message DeleteSourceRequest {
+  string domain = 1;
+}
+
+message DeleteSourceResponse {}

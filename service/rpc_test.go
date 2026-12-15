@@ -50,7 +50,7 @@ func TestRPC(t *testing.T) {
 		t.Errorf("fetch 404: %v", err)
 	}
 
-	col, err := c.Collect(ctx, &pb.CollectRequest{Source: &pb.CollectRequest_Site{Site: site.URL}, OnlyHomepage: true, Nlp: proto.Bool(false)})
+	col, err := c.Collect(ctx, &pb.CollectRequest{Site: site.URL, OnlyHomepage: true, Nlp: proto.Bool(false)})
 	if err != nil || col.GetRun().GetId() == 0 {
 		t.Fatalf("collect: %v %v", col, err)
 	}
@@ -73,8 +73,8 @@ func TestRPC(t *testing.T) {
 	}
 	for _, req := range []*pb.CollectRequest{
 		{},
-		{Source: &pb.CollectRequest_Gnews{Gnews: &pb.GNewsQuery{Topic: "WEATHER"}}},
-		{Source: &pb.CollectRequest_Site{Site: "https://a.example"}, Limit: 9999},
+		{Site: "not a url"},
+		{Site: "https://a.example", Limit: 9999},
 	} {
 		if _, err := c.Collect(ctx, req); code(err) != connect.CodeInvalidArgument {
 			t.Errorf("collect %v: %v", req, err)
@@ -140,7 +140,8 @@ func TestRPC(t *testing.T) {
 
 	// Jobs, runs, failures.
 	jobs, err := c.ListJobs(ctx, &pb.ListJobsRequest{})
-	if err != nil || len(jobs.GetJobs()) != 1 || jobs.GetJobs()[0].GetNextRunTime() == nil || jobs.GetJobs()[0].GetKind() != "site" {
+	if err != nil || len(jobs.GetJobs()) != 2 || jobs.GetJobs()[0].GetNextRunTime() == nil || jobs.GetJobs()[0].GetKind() != "site" ||
+		jobs.GetJobs()[1].GetName() != SourcesJob || jobs.GetJobs()[1].GetKind() != "sources" {
 		t.Fatalf("jobs: %v %v", jobs, err)
 	}
 	site.slow = make(chan struct{})
@@ -183,5 +184,171 @@ func TestRPCWatchMissingRun(t *testing.T) {
 	}
 	if stream.Receive() || code(stream.Err()) != connect.CodeNotFound {
 		t.Errorf("watch missing run: %v", stream.Err())
+	}
+}
+
+func TestSourcesRPC(t *testing.T) {
+	site := newFakeSite(t)
+	s, st := newTestService(t, testConfig(t, "  []\nsources: {schedule: '@yearly', activate_after: 2, exclude: [ads.example]}"))
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	watchInterval = 10 * time.Millisecond
+	c := rpcClient(t, s)
+	ctx := context.Background()
+
+	// A client sends what its search found: two articles from one site, one
+	// from another, one from an excluded site, and one from the fake site.
+	res, err := c.AddArticles(ctx, &pb.AddArticlesRequest{
+		Query: "google-news: transit",
+		Articles: []*pb.ArticleLink{
+			{Title: "a1", Url: "https://www.daily.example/1", Publisher: "Daily", PublisherUrl: "https://www.daily.example/"},
+			{Title: "a2", Url: "https://daily.example/2", Publisher: "Daily", PublisherUrl: "https://daily.example"},
+			{Title: "b1", Url: "https://herald.example/1", Publisher: "Herald"},
+			{Title: "x", Url: "https://news.ads.example/x", Publisher: "Ads"},
+			{Title: "transit", Url: site.URL + goodPath},
+		},
+		Nlp: proto.Bool(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.GetNewSources() != 3 || res.GetActivated() != 1 || len(res.GetSources()) != 3 || res.GetRun() == nil {
+		t.Fatalf("add articles: %v", res)
+	}
+	daily := res.GetSources()[0]
+	if daily.GetDomain() != "daily.example" || daily.GetStatus() != pb.SourceStatus_SOURCE_STATUS_ACTIVE || daily.GetSentArticles() != 2 ||
+		daily.GetQueries()[0] != "google-news: transit" || daily.GetName() != "Daily" || daily.GetOrigin() != store.OriginClient {
+		t.Errorf("daily = %v", daily)
+	}
+	if h := res.GetSources()[1]; h.GetStatus() != pb.SourceStatus_SOURCE_STATUS_CANDIDATE || h.GetUrl() != "https://herald.example/" {
+		t.Errorf("herald = %v", h)
+	}
+	if f := res.GetSources()[2]; f.GetUrl() != site.URL+"/" {
+		t.Errorf("fake site = %v, want url %s/", f, site.URL)
+	}
+	stream, err := c.WatchRun(ctx, &pb.WatchRunRequest{Id: res.GetRun().GetId()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last *pb.Run
+	for stream.Receive() {
+		last = stream.Msg().GetRun()
+	}
+	if last.GetJob() != ClientJob || last.GetSaved() != 1 || last.GetFinishTime() == nil {
+		t.Errorf("save run = %v", last)
+	}
+	for _, req := range []*pb.AddArticlesRequest{
+		{},
+		{Articles: []*pb.ArticleLink{{Url: "ftp://x.example/1"}}},
+	} {
+		if _, err := c.AddArticles(ctx, req); code(err) != connect.CodeInvalidArgument {
+			t.Errorf("add %v: %v", req, err)
+		}
+	}
+
+	// Listing, approving, rejecting, pausing, adding, deleting.
+	all, err := c.ListSources(ctx, &pb.ListSourcesRequest{})
+	if err != nil || len(all.GetSources()) != 3 {
+		t.Fatalf("list: %v %v", all, err)
+	}
+	cands, _ := c.ListSources(ctx, &pb.ListSourcesRequest{Status: pb.SourceStatus_SOURCE_STATUS_CANDIDATE})
+	if len(cands.GetSources()) != 2 {
+		t.Errorf("candidates = %v", cands)
+	}
+	fake := res.GetSources()[2].GetDomain()
+	up, err := c.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: fake, Status: pb.SourceStatus_SOURCE_STATUS_ACTIVE})
+	if err != nil || up.GetSource().GetStatus() != pb.SourceStatus_SOURCE_STATUS_ACTIVE || up.GetSource().GetSavedArticles() != 1 {
+		t.Errorf("approve: %v %v", up, err)
+	}
+	if _, err := c.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: "herald.example", Status: pb.SourceStatus_SOURCE_STATUS_REJECTED}); err != nil {
+		t.Error(err)
+	}
+	if _, err := c.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: "herald.example"}); code(err) != connect.CodeInvalidArgument {
+		t.Errorf("no status: %v", err)
+	}
+	if _, err := c.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: "nowhere.example", Status: pb.SourceStatus_SOURCE_STATUS_PAUSED}); code(err) != connect.CodeNotFound {
+		t.Errorf("unknown source: %v", err)
+	}
+	if _, err := c.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: "daily.example", Status: pb.SourceStatus_SOURCE_STATUS_PAUSED}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AddSource(ctx, &pb.AddSourceRequest{Url: "nonsense"}); code(err) != connect.CodeInvalidArgument {
+		t.Errorf("add nonsense: %v", err)
+	}
+	added, err := c.AddSource(ctx, &pb.AddSourceRequest{Url: "https://www.gazette.example/news/1", Name: "Gazette"})
+	if err != nil || added.GetSource().GetStatus() != pb.SourceStatus_SOURCE_STATUS_ACTIVE || added.GetSource().GetOrigin() != store.OriginManual ||
+		added.GetSource().GetUrl() != "https://www.gazette.example/" {
+		t.Errorf("add: %v %v", added, err)
+	}
+	if _, err := c.DeleteSource(ctx, &pb.DeleteSourceRequest{Domain: "gazette.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DeleteSource(ctx, &pb.DeleteSourceRequest{Domain: "gazette.example"}); code(err) != connect.CodeNotFound {
+		t.Errorf("delete twice: %v", err)
+	}
+
+	// Crawling the active sources: the fake site, not the paused one.
+	if err := s.RunNow(SourcesJob); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		runs, _ := st.ListRuns(SourcesJob, 1)
+		if len(runs) == 1 && runs[0].FinishedAt != nil {
+			if runs[0].Error != "" || runs[0].Found != 3 {
+				t.Errorf("sources run = %+v", runs[0])
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("sources run did not finish")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if f, _ := st.GetNewsSource(fake); f.LastCrawl == nil {
+		t.Errorf("fake site not marked crawled: %+v", f)
+	}
+	if d, _ := st.GetNewsSource("daily.example"); d.LastCrawl != nil {
+		t.Error("a paused source was crawled")
+	}
+}
+
+func TestSourcesFromFetchAndJobs(t *testing.T) {
+	site := newFakeSite(t)
+	ctx := context.Background()
+
+	// An article added by URL makes its site an active source.
+	s, _ := newTestService(t, testConfig(t, "  []"))
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	c := rpcClient(t, s)
+	if _, err := c.FetchArticle(ctx, &pb.FetchArticleRequest{Url: site.URL + goodPath, Nlp: proto.Bool(false)}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := c.ListSources(ctx, &pb.ListSourcesRequest{})
+	if err != nil || len(list.GetSources()) != 1 {
+		t.Fatalf("list: %v %v", list, err)
+	}
+	if f := list.GetSources()[0]; f.GetOrigin() != store.OriginClient || f.GetStatus() != pb.SourceStatus_SOURCE_STATUS_ACTIVE || f.GetSavedArticles() != 1 {
+		t.Errorf("fetched source = %v", f)
+	}
+
+	// A site a job crawls is listed as a source, and not recorded again.
+	s2, _ := newTestService(t, testConfig(t, fmt.Sprintf("  - {name: fake, site: %q, schedule: '@yearly'}", site.URL)))
+	if err := s2.Start(); err != nil {
+		t.Fatal(err)
+	}
+	c2 := rpcClient(t, s2)
+	if _, err := c2.FetchArticle(ctx, &pb.FetchArticleRequest{Url: site.URL + goodPath, Nlp: proto.Bool(false)}); err != nil {
+		t.Fatal(err)
+	}
+	list, err = c2.ListSources(ctx, &pb.ListSourcesRequest{})
+	if err != nil || len(list.GetSources()) != 1 {
+		t.Fatalf("list: %v %v", list, err)
+	}
+	if j := list.GetSources()[0]; j.GetOrigin() != "job" || j.GetStatus() != pb.SourceStatus_SOURCE_STATUS_ACTIVE || j.GetSavedArticles() != 1 {
+		t.Errorf("job source = %v", j)
 	}
 }

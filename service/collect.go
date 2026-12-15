@@ -18,22 +18,21 @@ var ErrInvalidRequest = errors.New("invalid request")
 // CollectJob is the job name one-off collections are recorded under.
 const CollectJob = "collect"
 
-// CollectRequest is a one-off collection: a site to build or a Google News
-// query, run once outside the schedule.
+// CollectRequest is a one-off crawl of a site, run once outside the
+// schedule.
 type CollectRequest struct {
-	Site         string      `json:"site,omitempty"`
-	OnlyHomepage bool        `json:"only_homepage,omitempty"`
-	OnlyInPath   bool        `json:"only_in_path,omitempty"`
-	GNews        *GNewsQuery `json:"gnews,omitempty"`
-	Language     string      `json:"language,omitempty"`
-	NLP          *bool       `json:"nlp,omitempty"`
-	Limit        int         `json:"limit,omitempty"`
+	Site         string `json:"site,omitempty"`
+	OnlyHomepage bool   `json:"only_homepage,omitempty"`
+	OnlyInPath   bool   `json:"only_in_path,omitempty"`
+	Language     string `json:"language,omitempty"`
+	NLP          *bool  `json:"nlp,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
 }
 
 func (s *Service) collectJob(req CollectRequest) (Job, error) {
 	j := Job{
 		Name: CollectJob, Site: strings.TrimSpace(req.Site), OnlyHomepage: req.OnlyHomepage,
-		OnlyInPath: req.OnlyInPath, GNews: req.GNews,
+		OnlyInPath: req.OnlyInPath,
 		JobOptions: JobOptions{Language: req.Language, NLP: req.NLP, Limit: req.Limit},
 	}
 	if j.Limit > 500 {
@@ -107,6 +106,9 @@ func (s *Service) Fetch(ctx context.Context, rawURL string, nlp bool) (*store.Ar
 	}
 	if err := s.store.ClearFailure(a.URL); err != nil {
 		s.log.Warn("cannot clear failure", "url", a.URL, "err", err)
+	}
+	if _, err := s.recordSites("", []ArticleLink{{URL: a.URL, Publisher: a.SiteName}}); err != nil {
+		s.log.Warn("cannot record the article's source", "url", a.URL, "err", err)
 	}
 	return s.store.GetArticle(a.URL)
 }

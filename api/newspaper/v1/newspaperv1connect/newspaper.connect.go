@@ -53,9 +53,6 @@ const (
 	// NewspaperServiceListSitesProcedure is the fully-qualified name of the NewspaperService's
 	// ListSites RPC.
 	NewspaperServiceListSitesProcedure = "/newspaper.v1.NewspaperService/ListSites"
-	// NewspaperServiceListSourcesProcedure is the fully-qualified name of the NewspaperService's
-	// ListSources RPC.
-	NewspaperServiceListSourcesProcedure = "/newspaper.v1.NewspaperService/ListSources"
 	// NewspaperServiceListJobsProcedure is the fully-qualified name of the NewspaperService's ListJobs
 	// RPC.
 	NewspaperServiceListJobsProcedure = "/newspaper.v1.NewspaperService/ListJobs"
@@ -75,6 +72,21 @@ const (
 	// NewspaperServiceListFailuresProcedure is the fully-qualified name of the NewspaperService's
 	// ListFailures RPC.
 	NewspaperServiceListFailuresProcedure = "/newspaper.v1.NewspaperService/ListFailures"
+	// NewspaperServiceAddArticlesProcedure is the fully-qualified name of the NewspaperService's
+	// AddArticles RPC.
+	NewspaperServiceAddArticlesProcedure = "/newspaper.v1.NewspaperService/AddArticles"
+	// NewspaperServiceListSourcesProcedure is the fully-qualified name of the NewspaperService's
+	// ListSources RPC.
+	NewspaperServiceListSourcesProcedure = "/newspaper.v1.NewspaperService/ListSources"
+	// NewspaperServiceAddSourceProcedure is the fully-qualified name of the NewspaperService's
+	// AddSource RPC.
+	NewspaperServiceAddSourceProcedure = "/newspaper.v1.NewspaperService/AddSource"
+	// NewspaperServiceUpdateSourceProcedure is the fully-qualified name of the NewspaperService's
+	// UpdateSource RPC.
+	NewspaperServiceUpdateSourceProcedure = "/newspaper.v1.NewspaperService/UpdateSource"
+	// NewspaperServiceDeleteSourceProcedure is the fully-qualified name of the NewspaperService's
+	// DeleteSource RPC.
+	NewspaperServiceDeleteSourceProcedure = "/newspaper.v1.NewspaperService/DeleteSource"
 )
 
 // NewspaperServiceClient is a client for the newspaper.v1.NewspaperService service.
@@ -88,13 +100,11 @@ type NewspaperServiceClient interface {
 	UpdateArticle(context.Context, *v1.UpdateArticleRequest) (*v1.UpdateArticleResponse, error)
 	// DeleteArticle deletes an article.
 	DeleteArticle(context.Context, *v1.DeleteArticleRequest) (*v1.DeleteArticleResponse, error)
-	// FetchArticle downloads, parses and saves one article by URL.
+	// FetchArticle downloads, parses and saves one article by URL, and
+	// records its site as a news source.
 	FetchArticle(context.Context, *v1.FetchArticleRequest) (*v1.FetchArticleResponse, error)
 	// ListSites counts the saved articles per site.
 	ListSites(context.Context, *v1.ListSitesRequest) (*v1.ListSitesResponse, error)
-	// ListSources returns the news sites that have been built: their brand,
-	// feeds and categories.
-	ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error)
 	// ListJobs returns the configured jobs with their schedule, next run and
 	// last run.
 	ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error)
@@ -102,8 +112,8 @@ type NewspaperServiceClient interface {
 	RunJob(context.Context, *v1.RunJobRequest) (*v1.RunJobResponse, error)
 	// ListRuns returns a job's recent runs, newest first.
 	ListRuns(context.Context, *v1.ListRunsRequest) (*v1.ListRunsResponse, error)
-	// Collect starts a one-off collection of a site or a Google News search
-	// and returns its run at once; follow it with GetRun or WatchRun.
+	// Collect starts a one-off crawl of a site and returns its run at once;
+	// follow it with GetRun or WatchRun.
 	Collect(context.Context, *v1.CollectRequest) (*v1.CollectResponse, error)
 	// GetRun returns one run.
 	GetRun(context.Context, *v1.GetRunRequest) (*v1.GetRunResponse, error)
@@ -111,6 +121,21 @@ type NewspaperServiceClient interface {
 	WatchRun(context.Context, *v1.WatchRunRequest) (*connect.ServerStreamForClient[v1.WatchRunResponse], error)
 	// ListFailures returns URLs that failed and when they are retried.
 	ListFailures(context.Context, *v1.ListFailuresRequest) (*v1.ListFailuresResponse, error)
+	// AddArticles saves articles a client found, e.g. in a news search, in a
+	// run started in the background, and records each one's site as a news
+	// source, which the server then crawls on its schedule.
+	AddArticles(context.Context, *v1.AddArticlesRequest) (*v1.AddArticlesResponse, error)
+	// ListSources returns the news sources: the sites of the articles clients
+	// sent, those added by hand, and those the configured jobs crawl.
+	ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error)
+	// AddSource adds a news source to crawl, or makes a known one active.
+	AddSource(context.Context, *v1.AddSourceRequest) (*v1.AddSourceResponse, error)
+	// UpdateSource sets a source's status: approve a candidate, pause an
+	// active source, or reject one so it is not made active again.
+	UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error)
+	// DeleteSource forgets a source and the articles sent from it; the saved
+	// articles stay.
+	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
 }
 
 // NewNewspaperServiceClient constructs a client for the newspaper.v1.NewspaperService service. By
@@ -160,12 +185,6 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("ListSites")),
 			connect.WithClientOptions(opts...),
 		),
-		listSources: connect.NewClient[v1.ListSourcesRequest, v1.ListSourcesResponse](
-			httpClient,
-			baseURL+NewspaperServiceListSourcesProcedure,
-			connect.WithSchema(newspaperServiceMethods.ByName("ListSources")),
-			connect.WithClientOptions(opts...),
-		),
 		listJobs: connect.NewClient[v1.ListJobsRequest, v1.ListJobsResponse](
 			httpClient,
 			baseURL+NewspaperServiceListJobsProcedure,
@@ -208,6 +227,36 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("ListFailures")),
 			connect.WithClientOptions(opts...),
 		),
+		addArticles: connect.NewClient[v1.AddArticlesRequest, v1.AddArticlesResponse](
+			httpClient,
+			baseURL+NewspaperServiceAddArticlesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("AddArticles")),
+			connect.WithClientOptions(opts...),
+		),
+		listSources: connect.NewClient[v1.ListSourcesRequest, v1.ListSourcesResponse](
+			httpClient,
+			baseURL+NewspaperServiceListSourcesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("ListSources")),
+			connect.WithClientOptions(opts...),
+		),
+		addSource: connect.NewClient[v1.AddSourceRequest, v1.AddSourceResponse](
+			httpClient,
+			baseURL+NewspaperServiceAddSourceProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("AddSource")),
+			connect.WithClientOptions(opts...),
+		),
+		updateSource: connect.NewClient[v1.UpdateSourceRequest, v1.UpdateSourceResponse](
+			httpClient,
+			baseURL+NewspaperServiceUpdateSourceProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("UpdateSource")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteSource: connect.NewClient[v1.DeleteSourceRequest, v1.DeleteSourceResponse](
+			httpClient,
+			baseURL+NewspaperServiceDeleteSourceProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("DeleteSource")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -219,7 +268,6 @@ type newspaperServiceClient struct {
 	deleteArticle *connect.Client[v1.DeleteArticleRequest, v1.DeleteArticleResponse]
 	fetchArticle  *connect.Client[v1.FetchArticleRequest, v1.FetchArticleResponse]
 	listSites     *connect.Client[v1.ListSitesRequest, v1.ListSitesResponse]
-	listSources   *connect.Client[v1.ListSourcesRequest, v1.ListSourcesResponse]
 	listJobs      *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
 	runJob        *connect.Client[v1.RunJobRequest, v1.RunJobResponse]
 	listRuns      *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
@@ -227,6 +275,11 @@ type newspaperServiceClient struct {
 	getRun        *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
 	watchRun      *connect.Client[v1.WatchRunRequest, v1.WatchRunResponse]
 	listFailures  *connect.Client[v1.ListFailuresRequest, v1.ListFailuresResponse]
+	addArticles   *connect.Client[v1.AddArticlesRequest, v1.AddArticlesResponse]
+	listSources   *connect.Client[v1.ListSourcesRequest, v1.ListSourcesResponse]
+	addSource     *connect.Client[v1.AddSourceRequest, v1.AddSourceResponse]
+	updateSource  *connect.Client[v1.UpdateSourceRequest, v1.UpdateSourceResponse]
+	deleteSource  *connect.Client[v1.DeleteSourceRequest, v1.DeleteSourceResponse]
 }
 
 // ListArticles calls newspaper.v1.NewspaperService.ListArticles.
@@ -277,15 +330,6 @@ func (c *newspaperServiceClient) FetchArticle(ctx context.Context, req *v1.Fetch
 // ListSites calls newspaper.v1.NewspaperService.ListSites.
 func (c *newspaperServiceClient) ListSites(ctx context.Context, req *v1.ListSitesRequest) (*v1.ListSitesResponse, error) {
 	response, err := c.listSites.CallUnary(ctx, connect.NewRequest(req))
-	if response != nil {
-		return response.Msg, err
-	}
-	return nil, err
-}
-
-// ListSources calls newspaper.v1.NewspaperService.ListSources.
-func (c *newspaperServiceClient) ListSources(ctx context.Context, req *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error) {
-	response, err := c.listSources.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -351,6 +395,51 @@ func (c *newspaperServiceClient) ListFailures(ctx context.Context, req *v1.ListF
 	return nil, err
 }
 
+// AddArticles calls newspaper.v1.NewspaperService.AddArticles.
+func (c *newspaperServiceClient) AddArticles(ctx context.Context, req *v1.AddArticlesRequest) (*v1.AddArticlesResponse, error) {
+	response, err := c.addArticles.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListSources calls newspaper.v1.NewspaperService.ListSources.
+func (c *newspaperServiceClient) ListSources(ctx context.Context, req *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error) {
+	response, err := c.listSources.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AddSource calls newspaper.v1.NewspaperService.AddSource.
+func (c *newspaperServiceClient) AddSource(ctx context.Context, req *v1.AddSourceRequest) (*v1.AddSourceResponse, error) {
+	response, err := c.addSource.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UpdateSource calls newspaper.v1.NewspaperService.UpdateSource.
+func (c *newspaperServiceClient) UpdateSource(ctx context.Context, req *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error) {
+	response, err := c.updateSource.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteSource calls newspaper.v1.NewspaperService.DeleteSource.
+func (c *newspaperServiceClient) DeleteSource(ctx context.Context, req *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
+	response, err := c.deleteSource.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // NewspaperServiceHandler is an implementation of the newspaper.v1.NewspaperService service.
 type NewspaperServiceHandler interface {
 	// ListArticles lists saved articles, newest first by default, without
@@ -362,13 +451,11 @@ type NewspaperServiceHandler interface {
 	UpdateArticle(context.Context, *v1.UpdateArticleRequest) (*v1.UpdateArticleResponse, error)
 	// DeleteArticle deletes an article.
 	DeleteArticle(context.Context, *v1.DeleteArticleRequest) (*v1.DeleteArticleResponse, error)
-	// FetchArticle downloads, parses and saves one article by URL.
+	// FetchArticle downloads, parses and saves one article by URL, and
+	// records its site as a news source.
 	FetchArticle(context.Context, *v1.FetchArticleRequest) (*v1.FetchArticleResponse, error)
 	// ListSites counts the saved articles per site.
 	ListSites(context.Context, *v1.ListSitesRequest) (*v1.ListSitesResponse, error)
-	// ListSources returns the news sites that have been built: their brand,
-	// feeds and categories.
-	ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error)
 	// ListJobs returns the configured jobs with their schedule, next run and
 	// last run.
 	ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error)
@@ -376,8 +463,8 @@ type NewspaperServiceHandler interface {
 	RunJob(context.Context, *v1.RunJobRequest) (*v1.RunJobResponse, error)
 	// ListRuns returns a job's recent runs, newest first.
 	ListRuns(context.Context, *v1.ListRunsRequest) (*v1.ListRunsResponse, error)
-	// Collect starts a one-off collection of a site or a Google News search
-	// and returns its run at once; follow it with GetRun or WatchRun.
+	// Collect starts a one-off crawl of a site and returns its run at once;
+	// follow it with GetRun or WatchRun.
 	Collect(context.Context, *v1.CollectRequest) (*v1.CollectResponse, error)
 	// GetRun returns one run.
 	GetRun(context.Context, *v1.GetRunRequest) (*v1.GetRunResponse, error)
@@ -385,6 +472,21 @@ type NewspaperServiceHandler interface {
 	WatchRun(context.Context, *v1.WatchRunRequest, *connect.ServerStream[v1.WatchRunResponse]) error
 	// ListFailures returns URLs that failed and when they are retried.
 	ListFailures(context.Context, *v1.ListFailuresRequest) (*v1.ListFailuresResponse, error)
+	// AddArticles saves articles a client found, e.g. in a news search, in a
+	// run started in the background, and records each one's site as a news
+	// source, which the server then crawls on its schedule.
+	AddArticles(context.Context, *v1.AddArticlesRequest) (*v1.AddArticlesResponse, error)
+	// ListSources returns the news sources: the sites of the articles clients
+	// sent, those added by hand, and those the configured jobs crawl.
+	ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error)
+	// AddSource adds a news source to crawl, or makes a known one active.
+	AddSource(context.Context, *v1.AddSourceRequest) (*v1.AddSourceResponse, error)
+	// UpdateSource sets a source's status: approve a candidate, pause an
+	// active source, or reject one so it is not made active again.
+	UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error)
+	// DeleteSource forgets a source and the articles sent from it; the saved
+	// articles stay.
+	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
 }
 
 // NewNewspaperServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -430,12 +532,6 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("ListSites")),
 		connect.WithHandlerOptions(opts...),
 	)
-	newspaperServiceListSourcesHandler := connect.NewUnaryHandlerSimple(
-		NewspaperServiceListSourcesProcedure,
-		svc.ListSources,
-		connect.WithSchema(newspaperServiceMethods.ByName("ListSources")),
-		connect.WithHandlerOptions(opts...),
-	)
 	newspaperServiceListJobsHandler := connect.NewUnaryHandlerSimple(
 		NewspaperServiceListJobsProcedure,
 		svc.ListJobs,
@@ -478,6 +574,36 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("ListFailures")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceAddArticlesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceAddArticlesProcedure,
+		svc.AddArticles,
+		connect.WithSchema(newspaperServiceMethods.ByName("AddArticles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceListSourcesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceListSourcesProcedure,
+		svc.ListSources,
+		connect.WithSchema(newspaperServiceMethods.ByName("ListSources")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceAddSourceHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceAddSourceProcedure,
+		svc.AddSource,
+		connect.WithSchema(newspaperServiceMethods.ByName("AddSource")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceUpdateSourceHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceUpdateSourceProcedure,
+		svc.UpdateSource,
+		connect.WithSchema(newspaperServiceMethods.ByName("UpdateSource")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceDeleteSourceHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceDeleteSourceProcedure,
+		svc.DeleteSource,
+		connect.WithSchema(newspaperServiceMethods.ByName("DeleteSource")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/newspaper.v1.NewspaperService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NewspaperServiceListArticlesProcedure:
@@ -492,8 +618,6 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceFetchArticleHandler.ServeHTTP(w, r)
 		case NewspaperServiceListSitesProcedure:
 			newspaperServiceListSitesHandler.ServeHTTP(w, r)
-		case NewspaperServiceListSourcesProcedure:
-			newspaperServiceListSourcesHandler.ServeHTTP(w, r)
 		case NewspaperServiceListJobsProcedure:
 			newspaperServiceListJobsHandler.ServeHTTP(w, r)
 		case NewspaperServiceRunJobProcedure:
@@ -508,6 +632,16 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceWatchRunHandler.ServeHTTP(w, r)
 		case NewspaperServiceListFailuresProcedure:
 			newspaperServiceListFailuresHandler.ServeHTTP(w, r)
+		case NewspaperServiceAddArticlesProcedure:
+			newspaperServiceAddArticlesHandler.ServeHTTP(w, r)
+		case NewspaperServiceListSourcesProcedure:
+			newspaperServiceListSourcesHandler.ServeHTTP(w, r)
+		case NewspaperServiceAddSourceProcedure:
+			newspaperServiceAddSourceHandler.ServeHTTP(w, r)
+		case NewspaperServiceUpdateSourceProcedure:
+			newspaperServiceUpdateSourceHandler.ServeHTTP(w, r)
+		case NewspaperServiceDeleteSourceProcedure:
+			newspaperServiceDeleteSourceHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -541,10 +675,6 @@ func (UnimplementedNewspaperServiceHandler) ListSites(context.Context, *v1.ListS
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListSites is not implemented"))
 }
 
-func (UnimplementedNewspaperServiceHandler) ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListSources is not implemented"))
-}
-
 func (UnimplementedNewspaperServiceHandler) ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListJobs is not implemented"))
 }
@@ -571,4 +701,24 @@ func (UnimplementedNewspaperServiceHandler) WatchRun(context.Context, *v1.WatchR
 
 func (UnimplementedNewspaperServiceHandler) ListFailures(context.Context, *v1.ListFailuresRequest) (*v1.ListFailuresResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListFailures is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) AddArticles(context.Context, *v1.AddArticlesRequest) (*v1.AddArticlesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.AddArticles is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListSources is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) AddSource(context.Context, *v1.AddSourceRequest) (*v1.AddSourceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.AddSource is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.UpdateSource is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteSource is not implemented"))
 }

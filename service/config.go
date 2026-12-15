@@ -17,7 +17,6 @@ import (
 	"github.com/robfig/cron/v3"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/internal/paths"
 )
 
@@ -42,6 +41,7 @@ type Config struct {
 	Politeness Politeness `yaml:"politeness"`
 	Retry      Retry      `yaml:"retry"`
 	Defaults   JobOptions `yaml:"defaults"`
+	Sources    Sources    `yaml:"sources"`
 	Jobs       []Job      `yaml:"jobs"`
 }
 
@@ -72,7 +72,7 @@ type JobOptions struct {
 	Jitter   Duration `yaml:"jitter"` // random delay before each scheduled run
 }
 
-// Job is one scheduled crawl: a site or a Google News query.
+// Job is one scheduled crawl of a news site.
 type Job struct {
 	Name     string `yaml:"name"`
 	Schedule string `yaml:"schedule"` // cron expression or @every/@hourly/…
@@ -82,23 +82,33 @@ type Job struct {
 	OnlyHomepage bool   `yaml:"only_homepage"`
 	OnlyInPath   bool   `yaml:"only_in_path"`
 
-	// GNews is a Google News query.
-	GNews *GNewsQuery `yaml:"gnews"`
-
 	JobOptions `yaml:",inline"`
+
+	// Set for the service's own runs, never in the file.
+	urls    []string // save these article URLs (search results)
+	sources bool     // crawl the active news sources
 }
 
-// GNewsQuery selects Google News results, as the gnews command does.
-type GNewsQuery struct {
-	Keyword    string   `yaml:"keyword" json:"keyword,omitempty"`
-	Topic      string   `yaml:"topic" json:"topic,omitempty"`
-	Location   string   `yaml:"location" json:"location,omitempty"`
-	Site       string   `yaml:"site" json:"site,omitempty"`
-	Country    string   `yaml:"country" json:"country,omitempty"`
-	Language   string   `yaml:"language" json:"language,omitempty"`
-	Period     string   `yaml:"period" json:"period,omitempty"`
-	MaxResults int      `yaml:"max_results" json:"max_results,omitempty"`
-	Exclude    []string `yaml:"exclude_websites" json:"exclude_websites,omitempty"`
+// SourcesJob is the job that crawls the active news sources, on the
+// sources schedule.
+const SourcesJob = "sources"
+
+// Sources configures the news sources: the sites of the articles clients
+// send, and those added by hand.
+type Sources struct {
+	// Schedule crawls the active sources (default "@every 6h"; "off" for
+	// never).
+	Schedule string `yaml:"schedule"`
+	// Limit is the new articles saved per source per crawl (default 20).
+	Limit int `yaml:"limit"`
+	// OnlyHomepage takes links from each source's homepage only (faster).
+	OnlyHomepage bool `yaml:"only_homepage"`
+	// ActivateAfter makes a source active, so crawled, once clients have
+	// sent this many distinct articles from it (default 1: at once; 0 to
+	// approve every source by hand).
+	ActivateAfter *int `yaml:"activate_after"`
+	// Exclude lists domains never made sources.
+	Exclude []string `yaml:"exclude"`
 }
 
 // Defaults returns a configuration with every default set and no jobs, for
@@ -216,6 +226,17 @@ func (c *Config) setDefaults() {
 	for i := range c.Jobs {
 		c.jobDefaults(&c.Jobs[i])
 	}
+	st := &c.Sources
+	if st.Schedule == "" {
+		st.Schedule = "@every 6h"
+	}
+	if st.Limit <= 0 {
+		st.Limit = 20
+	}
+	if st.ActivateAfter == nil {
+		n := 1
+		st.ActivateAfter = &n
+	}
 }
 
 // jobDefaults fills in the job options j leaves unset.
@@ -240,14 +261,22 @@ func (c *Config) validate() error {
 			return fmt.Errorf("timezone %q: %w", c.Timezone, err)
 		}
 	}
-	seen := map[string]bool{}
+	if s := c.Sources.Schedule; s != Off {
+		if _, err := cronParser.Parse(s); err != nil {
+			return fmt.Errorf("sources: schedule %q: %w", s, err)
+		}
+	}
+	if *c.Sources.ActivateAfter < 0 {
+		return errors.New("sources: activate_after must not be negative")
+	}
+	seen := map[string]bool{SourcesJob: true, CollectJob: true, ClientJob: true} // the service's own
 	for i, j := range c.Jobs {
 		where := fmt.Sprintf("job %d", i+1)
 		if j.Name != "" {
 			where = fmt.Sprintf("job %q", j.Name)
 		}
 		if seen[j.Name] {
-			return fmt.Errorf("%s: duplicate name", where)
+			return fmt.Errorf("%s: duplicate or reserved name", where)
 		}
 		seen[j.Name] = true
 		if err := validateJob(j); err != nil {
@@ -266,27 +295,13 @@ func validateJob(j Job) error {
 	switch {
 	case !jobNameRe.MatchString(j.Name):
 		return errors.New("name must be letters, digits, '.', '_' or '-'")
-	case (j.Site == "") == (j.GNews == nil):
-		return errors.New("set exactly one of site and gnews")
+	case j.Site == "" && len(j.urls) == 0 && !j.sources:
+		return errors.New("set site")
 	case j.Jitter < 0:
 		return errors.New("jitter must not be negative")
 	}
 	if j.Site != "" && !strings.HasPrefix(j.Site, "http://") && !strings.HasPrefix(j.Site, "https://") {
 		return fmt.Errorf("site %q must be an http(s) URL", j.Site)
 	}
-	if g := j.GNews; g != nil {
-		if g.Topic != "" && !isTopic(g.Topic) {
-			return fmt.Errorf("gnews topic %q: want one of %s", g.Topic, strings.Join(newspaper.GoogleNewsTopics, ", "))
-		}
-	}
 	return nil
-}
-
-func isTopic(s string) bool {
-	for _, t := range newspaper.GoogleNewsTopics {
-		if strings.EqualFold(s, t) {
-			return true
-		}
-	}
-	return false
 }
