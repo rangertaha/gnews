@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/store"
+)
+
+// run executes one job: discover URLs, keep those not saved yet and not
+// waiting for a retry, download and save them.
+func (s *Service) run(ctx context.Context, j Job, trigger string) *store.JobRun {
+	start := s.now()
+	log := s.log.With("job", j.Name, "trigger", trigger)
+	rec, err := s.store.StartRun(j.Name, trigger, start)
+	if err != nil {
+		log.Error("cannot record run", "err", err)
+		return &store.JobRun{Job: j.Name, Error: err.Error()}
+	}
+	s.metrics.running.WithLabelValues(j.Name).Set(1)
+	defer func() {
+		s.metrics.running.WithLabelValues(j.Name).Set(0)
+		end := s.now()
+		rec.FinishedAt = &end
+		if err := s.store.FinishRun(rec); err != nil {
+			log.Error("cannot record run", "err", err)
+		}
+		status := "success"
+		if rec.Error != "" {
+			status = "error"
+		} else {
+			s.metrics.lastSuccess.WithLabelValues(j.Name).Set(float64(end.Unix()))
+		}
+		s.metrics.runs.WithLabelValues(j.Name, status).Inc()
+		s.metrics.duration.WithLabelValues(j.Name).Observe(end.Sub(start).Seconds())
+		log.Info("run finished", "found", rec.Found, "new", rec.New, "saved", rec.Saved,
+			"failed", rec.Failed, "skipped", rec.Skipped, "seconds", end.Sub(start).Seconds(), "err", rec.Error)
+	}()
+	log.Info("run started")
+
+	cfg := s.base.Clone()
+	if j.Language != "" {
+		cfg.Language = j.Language
+	}
+	arts, err := s.discover(j, cfg)
+	if err != nil {
+		rec.Error = err.Error()
+		if c := cause(err); c == "blocked" {
+			s.blockHost(j.Site, err)
+		}
+		return rec
+	}
+	rec.Found = len(arts)
+
+	todo, err := s.pending(j, arts, rec)
+	if err != nil {
+		rec.Error = err.Error()
+		return rec
+	}
+
+	var mu sync.Mutex
+	work := make(chan *newspaper.Article)
+	var wg sync.WaitGroup
+	blocked := map[string]bool{} // hosts that blocked us during this run
+	for range s.cfg.Politeness.Concurrency {
+		wg.Go(func() {
+			for a := range work {
+				h := host(a.URL)
+				mu.Lock()
+				skip := blocked[h]
+				mu.Unlock()
+				if skip {
+					mu.Lock()
+					rec.Skipped++
+					mu.Unlock()
+					continue
+				}
+				saved, err := s.fetchAndSave(ctx, j, a)
+				mu.Lock()
+				switch {
+				case saved:
+					rec.Saved++
+				case err != nil:
+					rec.Failed++
+					if cause(err) == "blocked" {
+						blocked[h] = true
+					}
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	for i, a := range todo {
+		if ctx.Err() != nil {
+			// Shutting down: leave the rest for the next run.
+			rec.Skipped += len(todo) - i
+			break
+		}
+		work <- a
+	}
+	close(work)
+	wg.Wait()
+	return rec
+}
+
+// discover lists the job's candidate articles, not yet downloaded.
+func (s *Service) discover(j Job, cfg *newspaper.Config) ([]*newspaper.Article, error) {
+	if j.Site != "" {
+		src := newspaper.NewSourceWithConfig(j.Site, cfg)
+		err := src.BuildWith(newspaper.BuildOptions{OnlyHomepage: j.OnlyHomepage, OnlyInPath: j.OnlyInPath, Limit: 5000})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.store.SaveSource(src); err != nil {
+			return nil, fmt.Errorf("saving source: %w", err)
+		}
+		return src.Articles, nil
+	}
+	q := j.GNews
+	g := newspaper.NewGoogleNewsSource(cfg)
+	if q.Country != "" {
+		g.Country = q.Country
+	}
+	if q.Language != "" {
+		g.Language = q.Language
+	}
+	g.Period, g.ExcludeWebsites = q.Period, q.Exclude
+	if q.MaxResults > 0 {
+		g.MaxResults = q.MaxResults
+	}
+	err := g.Build(newspaper.GoogleNewsQuery{Keyword: q.Keyword, Topic: q.Topic, Location: q.Location, Site: q.Site})
+	if err != nil {
+		return nil, err
+	}
+	return g.Articles, nil
+}
+
+// pending drops the articles already saved, those whose retry is not due,
+// those that were given up on and those on blocked hosts, and keeps at most
+// the job's limit of the rest.
+func (s *Service) pending(j Job, arts []*newspaper.Article, rec *store.JobRun) ([]*newspaper.Article, error) {
+	list := make([]string, len(arts))
+	for i, a := range arts {
+		list[i] = a.URL
+	}
+	known, err := s.store.KnownURLs(list)
+	if err != nil {
+		return nil, err
+	}
+	failures, err := s.store.Failures(list)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	blocked, err := s.store.BlockedHosts(now)
+	if err != nil {
+		return nil, err
+	}
+	var todo []*newspaper.Article
+	for _, a := range arts {
+		if known[a.URL] {
+			continue
+		}
+		rec.New++
+		f, failed := failures[a.URL]
+		_, isBlocked := blocked[host(a.URL)]
+		switch {
+		case failed && (f.GaveUp || f.NextAttempt.After(now)), isBlocked:
+			rec.Skipped++
+		case len(todo) >= j.Limit:
+			rec.Skipped++
+		default:
+			todo = append(todo, a)
+		}
+	}
+	return todo, nil
+}
+
+// fetchAndSave downloads, parses and saves one article, retrying transient
+// failures with exponential backoff. Failures are recorded so that later runs
+// retry them when due.
+func (s *Service) fetchAndSave(ctx context.Context, j Job, a *newspaper.Article) (bool, error) {
+	var err error
+	wait := s.cfg.Retry.Backoff.D()
+	for attempt := 1; attempt <= s.cfg.Retry.Attempts; attempt++ {
+		if err = a.Download(); err == nil || !transient(err) || attempt == s.cfg.Retry.Attempts {
+			break
+		}
+		s.metrics.retries.WithLabelValues(j.Name).Inc()
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			// Shutting down: count it as a failure to retry next time.
+			return false, s.fail(j, a, err)
+		}
+		wait *= 2
+	}
+	if err != nil {
+		return false, s.fail(j, a, err)
+	}
+	if err := a.Parse(); err != nil {
+		return false, s.fail(j, a, err)
+	}
+	if !a.IsValidBody() {
+		return false, s.fail(j, a, errNotArticle)
+	}
+	if *j.NLP {
+		if err := a.NLP(); err != nil {
+			return false, s.fail(j, a, err)
+		}
+	}
+	if _, err := s.store.SaveArticle(a); err != nil {
+		return false, fmt.Errorf("saving %s: %w", a.URL, err)
+	}
+	s.metrics.saved.WithLabelValues(j.Name).Inc()
+	if err := s.store.ClearFailure(a.URL); err != nil {
+		s.log.Warn("cannot clear failure", "url", a.URL, "err", err)
+	}
+	return true, nil
+}
+
+var errNotArticle = errors.New("page is not a full article")
+
+// fail records a failed URL and when to try it again, and returns err.
+func (s *Service) fail(j Job, a *newspaper.Article, err error) error {
+	c := cause(err)
+	s.metrics.failures.WithLabelValues(j.Name, c).Inc()
+	s.log.Debug("article failed", "job", j.Name, "url", a.URL, "cause", c, "err", err)
+	if c == "blocked" {
+		s.blockHost(a.URL, err)
+	}
+
+	prev, _ := s.store.Failures([]string{a.URL})
+	f := prev[a.URL]
+	f.URL, f.Host, f.Job = a.URL, host(a.URL), j.Name
+	f.Attempts++
+	f.Cause, f.LastError = c, err.Error()
+	f.UpdatedAt = s.now().UTC()
+	// Permanent failures are not retried; the rest back off exponentially
+	// from Retry.Later, up to Retry.MaxAttempts runs.
+	f.GaveUp = permanent(c) || f.Attempts >= s.cfg.Retry.MaxAttempts
+	backoff := s.cfg.Retry.Later.D() << min(f.Attempts-1, 10)
+	f.NextAttempt = s.now().Add(min(backoff, 7*24*time.Hour)).UTC()
+	if rerr := s.store.RecordFailure(&f); rerr != nil {
+		s.log.Warn("cannot record failure", "url", a.URL, "err", rerr)
+	}
+	return err
+}
+
+func (s *Service) blockHost(rawURL string, err error) {
+	var he *newspaper.HTTPError
+	protection := "unknown"
+	if errors.As(err, &he) && he.Protection != "" {
+		protection = he.Protection
+	}
+	until := s.now().Add(s.cfg.Politeness.BlockFor.D())
+	if berr := s.store.BlockHost(host(rawURL), protection, until); berr != nil {
+		s.log.Warn("cannot record blocked host", "host", host(rawURL), "err", berr)
+	}
+	s.log.Warn("host blocked us; skipping it for now", "host", host(rawURL), "protection", protection, "until", until)
+}
+
+// cause classifies an error for metrics and retry decisions.
+func cause(err error) string {
+	var he *newspaper.HTTPError
+	var ne net.Error
+	msg := strings.ToLower(err.Error())
+	switch {
+	case errors.As(err, &he) && he.Protection != "":
+		return "blocked"
+	case errors.As(err, &he):
+		return fmt.Sprintf("http_%d", he.StatusCode)
+	case errors.Is(err, errNotArticle), errors.Is(err, newspaper.ErrNoContent):
+		return "not_article"
+	case errors.Is(err, newspaper.ErrBinaryContent):
+		return "binary"
+	case strings.Contains(msg, "robots.txt"):
+		return "robots"
+	case errors.As(err, &ne) && ne.Timeout(), strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline exceeded"):
+		return "timeout"
+	case errors.As(err, &ne), strings.Contains(msg, "connection"), strings.Contains(msg, "no such host"), strings.Contains(msg, "eof"):
+		return "network"
+	}
+	return "other"
+}
+
+// transient reports whether retrying soon may succeed.
+func transient(err error) bool {
+	switch c := cause(err); c {
+	case "timeout", "network", "http_408", "http_425", "http_429":
+		return true
+	default:
+		return strings.HasPrefix(c, "http_5")
+	}
+}
+
+// permanent reports whether a failure will not go away by itself.
+func permanent(c string) bool {
+	switch c {
+	case "not_article", "binary", "robots", "http_404", "http_410", "http_451":
+		return true
+	}
+	return false
+}
+
+func host(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+}

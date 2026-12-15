@@ -3,12 +3,17 @@
 ## [Unreleased]
 
 ### Added
+- `newspaper serve`: crawls sites and Google News queries on cron schedules and saves new articles, with per-site rate limits, retries with backoff, failure tracking and bot-protection backoff; HTTP API (`/api/v1`), health checks and Prometheus metrics; optional MCP over HTTP at `/mcp`
+- Container image `rangertaha/newspaper` for linux/amd64 and linux/arm64, published on releases; a hardened systemd unit and an example configuration in `deploy/`
+- `HostThrottle` (`Config.Throttle`) limits concurrent requests and spaces them out per host
+- Standard file locations: the configuration is found in `$XDG_CONFIG_HOME/newspaper` or `/etc/newspaper`, and the `db` commands default to `news.db` in `$XDG_DATA_HOME/newspaper`
 - MCP resources (`newspaper://article/{url}`, `newspaper://saved/{url}`, `newspaper://saved`, `newspaper://languages`) and prompts (`summarize_article`, `news_briefing`, `compare_coverage`, `site_digest`, `research_saved`)
 - MCP tool input schemas with enums, formats and limits; bad arguments are rejected before the tool runs
 - Weekly comparison run with newspaper4k and a benchmark history page in the docs
 - 14 more labelled comparison fixtures: Arc, Hearst and Next.js layouts, a paywalled teaser, a live blog, a ranked list, and Italian, Portuguese, Dutch, Polish, Russian, Japanese, Turkish and Swedish articles
 
 ### Fixed
+- The CLI now stops cleanly on SIGTERM as well as Ctrl-C
 - Article text dropped live blog posts and list entries that each carry a link
 - Words on either side of a `<br>` were joined together
 - Subtitles (dek, standfirst) were included in the article text

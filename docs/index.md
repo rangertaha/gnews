@@ -106,6 +106,7 @@ user_guide/nlp_keywords_summary
 user_guide/advanced
 user_guide/storage
 user_guide/mcp
+user_guide/service
 user_guide/api_reference
 user_guide/benchmarks
 user_guide/benchmark_history

@@ -18,6 +18,10 @@ $ newspaper build https://www.theguardian.com --download -n 50 -of text > /dev/n
 $ newspaper gnews --topic SCIENCE --download > /dev/null
 ```
 
+The `db` commands read the database given by `--db` or `NEWSPAPER_DB`, or
+else `news.db` in the data directory (`~/.local/share/newspaper` on Linux, see
+[Files](service.md#files)), which is where `newspaper serve` keeps it.
+
 Articles are keyed by URL: saving one again updates it. `build` also records the
 source: its brand, description, feeds and categories.
 

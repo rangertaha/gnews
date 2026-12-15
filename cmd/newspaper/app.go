@@ -39,6 +39,7 @@ func newApp() *cli.Command {
 			cacheCommand(),
 			dbCommand(),
 			mcpCommand(),
+			serveCommand(),
 			versionCommand(),
 		},
 	}

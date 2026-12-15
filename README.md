@@ -94,6 +94,17 @@ claude mcp add newspaper -- newspaper mcp --db ~/news.db
 
 It has tools to extract articles, crawl a site, search Google News, find topics and search the saved articles, each with a JSON Schema for its input and output. It also offers articles as resources (`newspaper://article/{url}`) and ready-made prompts such as `news_briefing` and `compare_coverage`. `newspaper mcp --http localhost:8080` serves it over HTTP instead.
 
+### Service
+
+`newspaper serve` crawls sites and Google News queries on cron schedules and saves new articles to SQLite, with retries, per-site rate limits and bot-protection backoff. It serves an HTTP API, health checks, Prometheus metrics and, optionally, MCP:
+
+```bash
+newspaper serve --config ~/.config/newspaper/config.yaml
+docker run -v $PWD/config.yaml:/etc/newspaper/config.yaml:ro -v newspaper-data:/var/lib/newspaper -p 127.0.0.1:8080:8080 rangertaha/newspaper
+```
+
+See the [service guide](https://rangertaha.github.io/newspaper/user_guide/service.html) for the configuration, API, Docker image and systemd unit.
+
 ## Benchmarks
 
 `make compare` runs this CLI and newspaper4k side by side on the same pages. From the last run (newspaper4k 0.9.6.1, 32 live articles from Google News, December 2026):

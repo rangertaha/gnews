@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math/rand/v2"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/robfig/cron/v3"
+
+	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/store"
+)
+
+// ErrJobRunning is returned when a job is asked to run while it already is.
+var ErrJobRunning = errors.New("job is already running")
+
+// ErrNoSuchJob is returned for a job name the configuration does not have.
+var ErrNoSuchJob = errors.New("no such job")
+
+// Service schedules and runs the configured jobs.
+type Service struct {
+	cfg     *Config
+	store   *store.Store
+	base    *newspaper.Config // network settings shared by every job
+	log     *slog.Logger
+	metrics *metrics
+	cron    *cron.Cron
+	now     func() time.Time
+
+	jobs map[string]*jobState
+	wg   sync.WaitGroup // running jobs
+
+	// runCtx is cancelled by Stop: jobs finish the article they are on and
+	// leave the rest for the next run.
+	runCtx    context.Context
+	cancelRun context.CancelFunc
+}
+
+type jobState struct {
+	job     Job
+	entry   cron.EntryID
+	mu      sync.Mutex
+	running bool
+	started time.Time
+}
+
+// New prepares a service. base carries the network settings (proxy, headers,
+// cookies…); nil uses the defaults. Nothing runs until Start.
+func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger) *Service {
+	if base == nil {
+		base = newspaper.DefaultConfig()
+	}
+	base = base.Clone()
+	base.MemoizeArticles = false // the database decides what is new
+	base.MaxConcurrency = cfg.Politeness.Concurrency
+	base.RequestTimeout = cfg.Politeness.Timeout.D()
+	base.IgnoreRobotsTxt = cfg.Politeness.IgnoreRobot
+	if cfg.Politeness.UserAgent != "" {
+		base.UserAgent = cfg.Politeness.UserAgent
+	}
+	base.Throttle = newspaper.NewHostThrottle(cfg.Politeness.PerHost, cfg.Politeness.Delay.D())
+	if log == nil {
+		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+
+	loc := time.Local
+	if cfg.Timezone != "" {
+		loc, _ = time.LoadLocation(cfg.Timezone) // validated by Parse
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &Service{
+		cfg: cfg, store: st, base: base, log: log, metrics: newMetrics(),
+		cron: cron.New(cron.WithParser(cronParser), cron.WithLocation(loc)),
+		now:  time.Now, jobs: map[string]*jobState{},
+		runCtx: ctx, cancelRun: cancel,
+	}
+	for _, j := range cfg.Jobs {
+		s.jobs[j.Name] = &jobState{job: j}
+	}
+	return s
+}
+
+// Start schedules the jobs. It returns at once; jobs run in the background
+// until Stop.
+func (s *Service) Start() error {
+	for name, js := range s.jobs {
+		name := name
+		id, err := s.cron.AddFunc(js.job.Schedule, func() { s.scheduled(name) })
+		if err != nil {
+			return err
+		}
+		js.entry = id
+	}
+	s.cron.Start()
+	s.log.Info("scheduler started", "jobs", len(s.jobs))
+	return nil
+}
+
+// Stop stops scheduling, asks running jobs to finish the article they are on,
+// and waits for them up to ctx's deadline.
+func (s *Service) Stop(ctx context.Context) error {
+	<-s.cron.Stop().Done()
+	s.cancelRun()
+	done := make(chan struct{})
+	go func() { s.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// scheduled runs a job from the cron schedule, after its jitter.
+func (s *Service) scheduled(name string) {
+	js := s.jobs[name]
+	if d := js.job.Jitter.D(); d > 0 {
+		wait := time.Duration(rand.Int64N(int64(d)))
+		select {
+		case <-time.After(wait):
+		case <-s.runCtx.Done():
+			return
+		}
+	}
+	if err := s.start(name, "schedule"); errors.Is(err, ErrJobRunning) {
+		s.metrics.overlaps.WithLabelValues(name).Inc()
+		s.log.Warn("previous run still going, skipping this one", "job", name)
+	}
+}
+
+// RunAll runs every job once, one after another, without the scheduler. It
+// returns an error naming the jobs whose run failed.
+func (s *Service) RunAll(ctx context.Context) error {
+	var failed []string
+	for _, j := range s.cfg.Jobs {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if rec := s.run(ctx, j, "once"); rec.Error != "" {
+			failed = append(failed, j.Name+": "+rec.Error)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%d of %d jobs failed: %s", len(failed), len(s.cfg.Jobs), strings.Join(failed, "; "))
+	}
+	return nil
+}
+
+// RunNow starts a job immediately in the background. It fails with
+// ErrJobRunning if the job is already running.
+func (s *Service) RunNow(name string) error { return s.start(name, "api") }
+
+func (s *Service) start(name, trigger string) error {
+	js, ok := s.jobs[name]
+	if !ok {
+		return ErrNoSuchJob
+	}
+	if s.runCtx.Err() != nil {
+		return context.Canceled
+	}
+	js.mu.Lock()
+	if js.running {
+		js.mu.Unlock()
+		return ErrJobRunning
+	}
+	js.running, js.started = true, s.now()
+	js.mu.Unlock()
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer func() {
+			js.mu.Lock()
+			js.running = false
+			js.mu.Unlock()
+		}()
+		s.run(s.runCtx, js.job, trigger)
+	}()
+	return nil
+}
+
+// JobStatus describes a job for the API.
+type JobStatus struct {
+	Name     string        `json:"name"`
+	Kind     string        `json:"kind"` // site or gnews
+	Target   string        `json:"target"`
+	Schedule string        `json:"schedule"`
+	Running  bool          `json:"running"`
+	Since    *time.Time    `json:"running_since,omitempty"`
+	NextRun  *time.Time    `json:"next_run,omitempty"`
+	LastRun  *store.JobRun `json:"last_run,omitempty"`
+}
+
+// Jobs returns every job's status, in configuration order.
+func (s *Service) Jobs() ([]JobStatus, error) {
+	last, err := s.store.LastRuns()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]JobStatus, 0, len(s.cfg.Jobs))
+	for _, j := range s.cfg.Jobs {
+		js := s.jobs[j.Name]
+		st := JobStatus{Name: j.Name, Schedule: j.Schedule, Kind: "site", Target: j.Site}
+		if j.GNews != nil {
+			st.Kind, st.Target = "gnews", describeQuery(j.GNews)
+		}
+		js.mu.Lock()
+		if js.running {
+			t := js.started
+			st.Running, st.Since = true, &t
+		}
+		js.mu.Unlock()
+		if js.entry != 0 {
+			if next := s.cron.Entry(js.entry).Next; !next.IsZero() {
+				st.NextRun = &next
+			}
+		}
+		if r, ok := last[j.Name]; ok {
+			st.LastRun = &r
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+func describeQuery(g *GNewsQuery) string {
+	switch {
+	case g.Keyword != "":
+		return "keyword: " + g.Keyword
+	case g.Topic != "":
+		return "topic: " + g.Topic
+	case g.Location != "":
+		return "location: " + g.Location
+	case g.Site != "":
+		return "site: " + g.Site
+	}
+	return "top stories"
+}

@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+)
+
+// metrics are exported at /metrics in the Prometheus text format, from a
+// registry of the service's own so that tests and embedders do not share
+// global state.
+type metrics struct {
+	reg         *prometheus.Registry
+	saved       *prometheus.CounterVec
+	failures    *prometheus.CounterVec
+	retries     *prometheus.CounterVec
+	runs        *prometheus.CounterVec
+	overlaps    *prometheus.CounterVec
+	duration    *prometheus.HistogramVec
+	running     *prometheus.GaugeVec
+	lastSuccess *prometheus.GaugeVec
+}
+
+func newMetrics() *metrics {
+	const ns = "newspaper"
+	m := &metrics{
+		reg: prometheus.NewRegistry(),
+		saved: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: ns, Name: "articles_saved_total", Help: "Articles downloaded and saved.",
+		}, []string{"job"}),
+		failures: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: ns, Name: "article_failures_total", Help: "Articles that could not be saved, by cause.",
+		}, []string{"job", "cause"}),
+		retries: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: ns, Name: "download_retries_total", Help: "Downloads retried after a transient failure.",
+		}, []string{"job"}),
+		runs: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: ns, Name: "job_runs_total", Help: "Job runs, by outcome.",
+		}, []string{"job", "status"}),
+		overlaps: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: ns, Name: "job_runs_skipped_total", Help: "Scheduled runs skipped because the previous run was still going.",
+		}, []string{"job"}),
+		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Namespace: ns, Name: "job_run_duration_seconds", Help: "How long job runs take.",
+			Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1200, 3600},
+		}, []string{"job"}),
+		running: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: ns, Name: "job_running", Help: "1 while the job is running.",
+		}, []string{"job"}),
+		lastSuccess: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Namespace: ns, Name: "job_last_success_timestamp_seconds", Help: "Unix time the job last finished without error.",
+		}, []string{"job"}),
+	}
+	m.reg.MustRegister(m.saved, m.failures, m.retries, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
+		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	return m
+}
