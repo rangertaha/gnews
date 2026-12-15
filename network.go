@@ -156,6 +156,8 @@ func (f *fetcher) fetch(rawURL string) (*fetchResult, error) {
 		fetchErr = e
 	})
 
+	release := f.cfg.Throttle.acquire(rawURL)
+	defer release()
 	if err := c.Visit(rawURL); err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", rawURL, err)
 	}

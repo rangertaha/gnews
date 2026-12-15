@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/urfave/cli/v3"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/internal/paths"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -21,7 +23,7 @@ func dbFlag() cli.Flag {
 	return &cli.StringFlag{
 		Name:    "db",
 		Usage:   "save results in the SQLite database at `PATH` (created if missing)",
-		Sources: cli.EnvVars("NEWSPAPER_DB"),
+		Sources: cli.EnvVars(paths.EnvDB),
 	}
 }
 
@@ -216,11 +218,24 @@ func dbCommand() *cli.Command {
 	}
 }
 
+// requireStore opens --db, or the default database (news.db in the data
+// directory, see internal/paths) when --db is not given and that file exists.
 func requireStore(cmd *cli.Command) (*store.Store, error) {
-	if cmd.String("db") == "" {
+	if cmd.String("db") != "" {
+		return openStore(cmd)
+	}
+	path, err := paths.DefaultDB()
+	if err != nil {
 		return nil, usagef("no database: pass --db PATH or set NEWSPAPER_DB")
 	}
-	return openStore(cmd)
+	if _, err := os.Stat(path); err != nil {
+		return nil, usagef("no database at %s: pass --db PATH or set NEWSPAPER_DB", path)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		return nil, cli.Exit(err.Error(), exitRuntime)
+	}
+	return st, nil
 }
 
 func dbList(_ context.Context, cmd *cli.Command) error {

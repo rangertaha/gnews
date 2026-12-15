@@ -29,6 +29,10 @@ type Config struct {
 	// Headers are extra request headers merged into every fetch.
 	Headers map[string]string
 
+	// Throttle, when set, limits concurrent requests and the request rate
+	// per host for the default fetcher. Clones share it.
+	Throttle *HostThrottle
+
 	// IgnoreRobotsTxt disables robots.txt compliance while crawling: Source
 	// builds and the articles they discover. It defaults to false (robots.txt
 	// is respected). An Article you create for a URL yourself is a single
