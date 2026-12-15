@@ -101,9 +101,12 @@ func (s *Service) Fetch(ctx context.Context, rawURL string, nlp bool) (*store.Ar
 			return nil, err
 		}
 	}
-	if _, err := s.store.SaveArticle(a); err != nil {
+	saved, err := s.store.SaveArticle(a)
+	if err != nil {
 		return nil, err
 	}
+	s.matchSaved(a, saved)
+	s.flushNotes()
 	if err := s.store.ClearFailure(a.URL); err != nil {
 		s.log.Warn("cannot clear failure", "url", a.URL, "err", err)
 	}

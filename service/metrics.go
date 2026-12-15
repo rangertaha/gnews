@@ -11,15 +11,17 @@ import (
 // registry of the service's own so that tests and embedders do not share
 // global state.
 type metrics struct {
-	reg         *prometheus.Registry
-	saved       *prometheus.CounterVec
-	failures    *prometheus.CounterVec
-	retries     *prometheus.CounterVec
-	runs        *prometheus.CounterVec
-	overlaps    *prometheus.CounterVec
-	duration    *prometheus.HistogramVec
-	running     *prometheus.GaugeVec
-	lastSuccess *prometheus.GaugeVec
+	reg           *prometheus.Registry
+	saved         *prometheus.CounterVec
+	failures      *prometheus.CounterVec
+	retries       *prometheus.CounterVec
+	runs          *prometheus.CounterVec
+	overlaps      *prometheus.CounterVec
+	duration      *prometheus.HistogramVec
+	running       *prometheus.GaugeVec
+	lastSuccess   *prometheus.GaugeVec
+	matches       *prometheus.CounterVec
+	notifications *prometheus.CounterVec
 }
 
 func newMetrics() *metrics {
@@ -52,7 +54,14 @@ func newMetrics() *metrics {
 			Namespace: ns, Name: "job_last_success_timestamp_seconds", Help: "Unix time the job last finished without error.",
 		}, []string{"job"}),
 	}
+	m.matches = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: ns, Name: "watch_matches_total", Help: "Saved articles a watch matched.",
+	}, []string{"watch"})
+	m.notifications = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: ns, Name: "notifications_total", Help: "Notifications of watch matches, by channel and outcome.",
+	}, []string{"channel", "status"})
 	m.reg.MustRegister(m.saved, m.failures, m.retries, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
+		m.matches, m.notifications,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

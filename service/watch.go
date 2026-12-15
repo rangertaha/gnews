@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/gen2brain/beeep"
+
+	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/store"
+)
+
+// Watch matches saved articles by keywords or a regular expression. Its
+// matches are recorded, notified, and steer crawling: links that match are
+// fetched first, and sources with matches are crawled first.
+type Watch struct {
+	Name string `yaml:"name"`
+	// Keywords match as whole words or phrases, in any case: "heat pump"
+	// matches "Heat-pump" and "heat  pump", not "heat pumps"; list both.
+	Keywords []string `yaml:"keywords"`
+	// Regex is a Go (RE2) regular expression, e.g. "(?i)heat[- ]pumps?".
+	Regex string `yaml:"regex"`
+	// In lists the parts searched: title, summary, keywords, text (default
+	// all of them).
+	In []string `yaml:"in"`
+	// Sites limits it to articles from these domains.
+	Sites []string `yaml:"sites"`
+	// Notify sends a notification for its matches (default true).
+	Notify *bool `yaml:"notify"`
+
+	res []*regexp.Regexp
+}
+
+// Notify configures the notifications of watch matches.
+type Notify struct {
+	// Desktop sends desktop notifications (default: when a desktop session
+	// can be reached: D-Bus or a display on Linux, always on macOS and
+	// Windows).
+	Desktop *bool `yaml:"desktop"`
+	// Command is run for each notification, without a shell, with
+	// NEWSPAPER_WATCH, NEWSPAPER_TITLE, NEWSPAPER_BODY, NEWSPAPER_URL and
+	// NEWSPAPER_COUNT in its environment, e.g. [curl, -d, "$NEWSPAPER_BODY",
+	// ntfy.sh/mytopic] run through sh -c.
+	Command []string `yaml:"command"`
+	// MaxPerHour caps the notifications sent in an hour (default 30); the
+	// matches past it are still recorded.
+	MaxPerHour int `yaml:"max_per_hour"`
+}
+
+var watchFields = []string{"title", "summary", "keywords", "text"}
+
+// compile checks w and builds its expressions.
+func (w *Watch) compile() error {
+	if !jobNameRe.MatchString(w.Name) {
+		return fmt.Errorf("name %q: use letters, digits, '.', '_' and '-'", w.Name)
+	}
+	if len(w.Keywords) == 0 && w.Regex == "" {
+		return errors.New("set keywords or regex")
+	}
+	w.res = nil
+	var alts []string
+	for _, k := range w.Keywords {
+		words := strings.Fields(k)
+		if len(words) == 0 {
+			return errors.New("an empty keyword")
+		}
+		for i, wd := range words {
+			words[i] = regexp.QuoteMeta(wd)
+		}
+		alts = append(alts, strings.Join(words, `[\s\-_]+`))
+	}
+	if len(alts) > 0 {
+		// RE2's \b is ASCII-only: spell out a Unicode word boundary.
+		re, err := regexp.Compile(`(?i)(?:^|[^\pL\pN])(` + strings.Join(alts, "|") + `)(?:$|[^\pL\pN])`)
+		if err != nil {
+			return err
+		}
+		w.res = append(w.res, re)
+	}
+	if w.Regex != "" {
+		re, err := regexp.Compile(w.Regex)
+		if err != nil {
+			return fmt.Errorf("regex: %w", err)
+		}
+		w.res = append(w.res, re)
+	}
+	if len(w.In) == 0 {
+		w.In = watchFields
+	}
+	for _, f := range w.In {
+		if !slices.Contains(watchFields, f) {
+			return fmt.Errorf("in: %q is not one of %s", f, strings.Join(watchFields, ", "))
+		}
+	}
+	for i, s := range w.Sites {
+		d, err := store.SiteDomain(s)
+		if err != nil {
+			return fmt.Errorf("sites: %q is not a domain", s)
+		}
+		w.Sites[i] = d
+	}
+	if w.Notify == nil {
+		t := true
+		w.Notify = &t
+	}
+	return nil
+}
+
+// match reports whether w matches the article, with the matching text in
+// context.
+func (w *Watch) match(a *newspaper.Article) (string, bool) {
+	if len(w.Sites) > 0 {
+		d, err := store.SiteDomain(a.URL)
+		if err != nil || !slices.ContainsFunc(w.Sites, func(s string) bool { return d == s || strings.HasSuffix(d, "."+s) }) {
+			return "", false
+		}
+	}
+	for _, f := range w.In {
+		var text string
+		switch f {
+		case "title":
+			text = a.Title
+		case "summary":
+			text = a.Summary
+		case "keywords":
+			text = strings.Join(a.Keywords, ", ")
+		case "text":
+			text = a.Text
+		}
+		for _, re := range w.res {
+			if loc := re.FindStringSubmatchIndex(text); loc != nil {
+				start, end := loc[0], loc[1]
+				if len(loc) >= 4 && loc[2] >= 0 { // the keyword itself, without the boundaries
+					start, end = loc[2], loc[3]
+				}
+				return snippet(text, start, end), true
+			}
+		}
+	}
+	return "", false
+}
+
+// matchURL reports whether w's terms appear in a link's path, as words:
+// such links are fetched first.
+func (w *Watch) matchURL(rawURL string) bool {
+	_, path, ok := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(rawURL, "https://"), "http://"), "/")
+	if !ok {
+		return false
+	}
+	path = strings.NewReplacer("-", " ", "_", " ", "/", " ", ".", " ", "+", " ").Replace(path)
+	for _, re := range w.res {
+		if re.MatchString(path) {
+			return true
+		}
+	}
+	return false
+}
+
+// snippet is the text around [start, end), about 160 characters, cut at
+// spaces.
+func snippet(text string, start, end int) string {
+	const around = 70
+	lo, hi := max(start-around, 0), min(end+around, len(text))
+	for lo > 0 && !utf8.RuneStart(text[lo]) {
+		lo--
+	}
+	for hi < len(text) && !utf8.RuneStart(text[hi]) {
+		hi++
+	}
+	s := text[lo:hi]
+	if lo > 0 {
+		if i := strings.IndexByte(s, ' '); i >= 0 && i < around/2 {
+			s = s[i+1:]
+		}
+		s = "…" + s
+	}
+	if hi < len(text) {
+		if i := strings.LastIndexByte(s, ' '); i > len(s)-around/2 {
+			s = s[:i]
+		}
+		s += "…"
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// watchURL reports whether any watch's terms are in a link: crawls fetch
+// those first.
+func (s *Service) watchURL(rawURL string) bool {
+	for i := range s.cfg.Watches {
+		if s.cfg.Watches[i].matchURL(rawURL) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchSaved checks a saved article against the watches, records the new
+// matches, credits its news source, and queues the notifications.
+func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) {
+	if len(s.cfg.Watches) == 0 || saved == nil {
+		return
+	}
+	var found []store.Match
+	for i := range s.cfg.Watches {
+		w := &s.cfg.Watches[i]
+		if snip, ok := w.match(a); ok {
+			found = append(found, store.Match{Watch: w.Name, Snippet: snip})
+		}
+	}
+	if len(found) == 0 {
+		return
+	}
+	added, err := s.store.RecordMatches(saved, found, s.now())
+	if err != nil {
+		s.log.Error("cannot record watch matches", "url", a.URL, "err", err)
+		return
+	}
+	if len(added) == 0 {
+		return
+	}
+	for _, m := range added {
+		s.metrics.matches.WithLabelValues(m.Watch).Inc()
+		s.log.Info("watch matched", "watch", m.Watch, "url", m.URL, "title", m.Title)
+	}
+	if d, err := store.SiteDomain(a.URL); err == nil {
+		src, err := s.store.CreditSource(d, *s.cfg.Sources.ActivateAfter > 0, s.now())
+		if err != nil {
+			s.log.Error("cannot credit source", "source", d, "err", err)
+		} else if src != nil && src.Schedule != "" {
+			if err := s.syncSourceJobs(); err != nil {
+				s.log.Error("cannot schedule source", "source", d, "err", err)
+			}
+		}
+	}
+	s.noteMu.Lock()
+	for _, m := range added {
+		if w := s.watch(m.Watch); w != nil && *w.Notify {
+			s.notes = append(s.notes, m)
+		}
+	}
+	s.noteMu.Unlock()
+}
+
+func (s *Service) watch(name string) *Watch {
+	for i := range s.cfg.Watches {
+		if s.cfg.Watches[i].Name == name {
+			return &s.cfg.Watches[i]
+		}
+	}
+	return nil
+}
+
+// Notification is one notice of a watch's new matches.
+type Notification struct {
+	Watch string
+	Title string
+	Body  string
+	URL   string // the first match's
+	Count int
+}
+
+// flushNotes sends the queued matches, one notification per watch.
+func (s *Service) flushNotes() {
+	s.noteMu.Lock()
+	notes := s.notes
+	s.notes = nil
+	s.noteMu.Unlock()
+	if len(notes) == 0 {
+		return
+	}
+	byWatch := map[string][]store.WatchMatch{}
+	for _, m := range notes {
+		byWatch[m.Watch] = append(byWatch[m.Watch], m)
+	}
+	names := make([]string, 0, len(byWatch))
+	for n := range byWatch {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		ms := byWatch[name]
+		n := Notification{Watch: name, URL: ms[0].URL, Count: len(ms)}
+		if len(ms) == 1 {
+			n.Title = "newspaper: " + name
+			n.Body = ms[0].Title + " (" + ms[0].Site + ")"
+		} else {
+			n.Title = fmt.Sprintf("newspaper: %s, %d new articles", name, len(ms))
+			var lines []string
+			for i, m := range ms {
+				if i == 3 {
+					lines = append(lines, fmt.Sprintf("and %d more", len(ms)-3))
+					break
+				}
+				lines = append(lines, "• "+m.Title+" ("+m.Site+")")
+			}
+			n.Body = strings.Join(lines, "\n")
+		}
+		if !s.allowNote() {
+			s.metrics.notifications.WithLabelValues("all", "capped").Inc()
+			continue
+		}
+		s.notify(n)
+	}
+}
+
+// allowNote spends one of the hour's notifications.
+func (s *Service) allowNote() bool {
+	s.noteMu.Lock()
+	defer s.noteMu.Unlock()
+	now := s.now()
+	cut := now.Add(-time.Hour)
+	kept := s.sent[:0]
+	for _, t := range s.sent {
+		if t.After(cut) {
+			kept = append(kept, t)
+		}
+	}
+	s.sent = kept
+	if len(s.sent) >= s.cfg.Notify.MaxPerHour {
+		return false
+	}
+	s.sent = append(s.sent, now)
+	return true
+}
+
+// notify sends n by the configured channels.
+func (s *Service) notify(n Notification) {
+	if s.notifyHook != nil {
+		s.notifyHook(n)
+	}
+	if s.desktop {
+		if err := desktopNotify(n.Title, n.Body); err != nil {
+			s.metrics.notifications.WithLabelValues("desktop", "error").Inc()
+			s.log.Warn("desktop notification failed", "err", err)
+		} else {
+			s.metrics.notifications.WithLabelValues("desktop", "sent").Inc()
+		}
+	}
+	if len(s.cfg.Notify.Command) > 0 {
+		ctx, cancel := context.WithTimeout(s.runCtx, 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, s.cfg.Notify.Command[0], s.cfg.Notify.Command[1:]...)
+		cmd.Env = append(os.Environ(), "NEWSPAPER_WATCH="+n.Watch, "NEWSPAPER_TITLE="+n.Title, "NEWSPAPER_BODY="+n.Body,
+			"NEWSPAPER_URL="+n.URL, fmt.Sprintf("NEWSPAPER_COUNT=%d", n.Count))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			s.metrics.notifications.WithLabelValues("command", "error").Inc()
+			s.log.Warn("notify command failed", "err", err, "output", strings.TrimSpace(string(out)))
+		} else {
+			s.metrics.notifications.WithLabelValues("command", "sent").Inc()
+		}
+	}
+}
+
+// desktopNotify sends a desktop notification; a variable for tests.
+var desktopNotify = func(title, body string) error {
+	beeep.AppName = "newspaper"
+	return beeep.Notify(title, body, "")
+}
+
+// desktopReachable reports whether a desktop session is likely to show
+// notifications.
+func desktopReachable() bool {
+	switch runtime.GOOS {
+	case "darwin", "windows":
+		return true
+	}
+	return os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" || os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("DISPLAY") != ""
+}

@@ -42,6 +42,8 @@ type Config struct {
 	Retry      Retry      `yaml:"retry"`
 	Defaults   JobOptions `yaml:"defaults"`
 	Sources    Sources    `yaml:"sources"`
+	Watches    []Watch    `yaml:"watches"`
+	Notify     Notify     `yaml:"notify"`
 	Jobs       []Job      `yaml:"jobs"`
 }
 
@@ -227,6 +229,9 @@ func (c *Config) setDefaults() {
 	for i := range c.Jobs {
 		c.jobDefaults(&c.Jobs[i])
 	}
+	if c.Notify.MaxPerHour == 0 {
+		c.Notify.MaxPerHour = 30
+	}
 	st := &c.Sources
 	if st.Schedule == "" {
 		st.Schedule = "@every 6h"
@@ -269,6 +274,24 @@ func (c *Config) validate() error {
 	}
 	if *c.Sources.ActivateAfter < 0 {
 		return errors.New("sources: activate_after must not be negative")
+	}
+	watchNames := map[string]bool{}
+	for i := range c.Watches {
+		w := &c.Watches[i]
+		where := fmt.Sprintf("watch %d", i+1)
+		if w.Name != "" {
+			where = fmt.Sprintf("watch %q", w.Name)
+		}
+		if err := w.compile(); err != nil {
+			return fmt.Errorf("%s: %w", where, err)
+		}
+		if watchNames[w.Name] {
+			return fmt.Errorf("%s: duplicate name", where)
+		}
+		watchNames[w.Name] = true
+	}
+	if c.Notify.MaxPerHour < 0 {
+		return errors.New("notify: max_per_hour must not be negative")
 	}
 	seen := map[string]bool{SourcesJob: true, CollectJob: true, ClientJob: true} // the service's own
 	for i, j := range c.Jobs {

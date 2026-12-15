@@ -53,6 +53,9 @@ const (
 	// NewspaperServiceListSitesProcedure is the fully-qualified name of the NewspaperService's
 	// ListSites RPC.
 	NewspaperServiceListSitesProcedure = "/newspaper.v1.NewspaperService/ListSites"
+	// NewspaperServiceListWatchesProcedure is the fully-qualified name of the NewspaperService's
+	// ListWatches RPC.
+	NewspaperServiceListWatchesProcedure = "/newspaper.v1.NewspaperService/ListWatches"
 	// NewspaperServiceListJobsProcedure is the fully-qualified name of the NewspaperService's ListJobs
 	// RPC.
 	NewspaperServiceListJobsProcedure = "/newspaper.v1.NewspaperService/ListJobs"
@@ -105,6 +108,9 @@ type NewspaperServiceClient interface {
 	FetchArticle(context.Context, *v1.FetchArticleRequest) (*v1.FetchArticleResponse, error)
 	// ListSites counts the saved articles per site.
 	ListSites(context.Context, *v1.ListSitesRequest) (*v1.ListSitesResponse, error)
+	// ListWatches returns the watches in the configuration, with how many
+	// saved articles each matched.
+	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
 	// ListJobs returns the configured jobs with their schedule, next run and
 	// last run.
 	ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error)
@@ -185,6 +191,12 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			httpClient,
 			baseURL+NewspaperServiceListSitesProcedure,
 			connect.WithSchema(newspaperServiceMethods.ByName("ListSites")),
+			connect.WithClientOptions(opts...),
+		),
+		listWatches: connect.NewClient[v1.ListWatchesRequest, v1.ListWatchesResponse](
+			httpClient,
+			baseURL+NewspaperServiceListWatchesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("ListWatches")),
 			connect.WithClientOptions(opts...),
 		),
 		listJobs: connect.NewClient[v1.ListJobsRequest, v1.ListJobsResponse](
@@ -270,6 +282,7 @@ type newspaperServiceClient struct {
 	deleteArticle *connect.Client[v1.DeleteArticleRequest, v1.DeleteArticleResponse]
 	fetchArticle  *connect.Client[v1.FetchArticleRequest, v1.FetchArticleResponse]
 	listSites     *connect.Client[v1.ListSitesRequest, v1.ListSitesResponse]
+	listWatches   *connect.Client[v1.ListWatchesRequest, v1.ListWatchesResponse]
 	listJobs      *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
 	runJob        *connect.Client[v1.RunJobRequest, v1.RunJobResponse]
 	listRuns      *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
@@ -332,6 +345,15 @@ func (c *newspaperServiceClient) FetchArticle(ctx context.Context, req *v1.Fetch
 // ListSites calls newspaper.v1.NewspaperService.ListSites.
 func (c *newspaperServiceClient) ListSites(ctx context.Context, req *v1.ListSitesRequest) (*v1.ListSitesResponse, error) {
 	response, err := c.listSites.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListWatches calls newspaper.v1.NewspaperService.ListWatches.
+func (c *newspaperServiceClient) ListWatches(ctx context.Context, req *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error) {
+	response, err := c.listWatches.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -458,6 +480,9 @@ type NewspaperServiceHandler interface {
 	FetchArticle(context.Context, *v1.FetchArticleRequest) (*v1.FetchArticleResponse, error)
 	// ListSites counts the saved articles per site.
 	ListSites(context.Context, *v1.ListSitesRequest) (*v1.ListSitesResponse, error)
+	// ListWatches returns the watches in the configuration, with how many
+	// saved articles each matched.
+	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
 	// ListJobs returns the configured jobs with their schedule, next run and
 	// last run.
 	ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error)
@@ -534,6 +559,12 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		NewspaperServiceListSitesProcedure,
 		svc.ListSites,
 		connect.WithSchema(newspaperServiceMethods.ByName("ListSites")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceListWatchesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceListWatchesProcedure,
+		svc.ListWatches,
+		connect.WithSchema(newspaperServiceMethods.ByName("ListWatches")),
 		connect.WithHandlerOptions(opts...),
 	)
 	newspaperServiceListJobsHandler := connect.NewUnaryHandlerSimple(
@@ -622,6 +653,8 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceFetchArticleHandler.ServeHTTP(w, r)
 		case NewspaperServiceListSitesProcedure:
 			newspaperServiceListSitesHandler.ServeHTTP(w, r)
+		case NewspaperServiceListWatchesProcedure:
+			newspaperServiceListWatchesHandler.ServeHTTP(w, r)
 		case NewspaperServiceListJobsProcedure:
 			newspaperServiceListJobsHandler.ServeHTTP(w, r)
 		case NewspaperServiceRunJobProcedure:
@@ -677,6 +710,10 @@ func (UnimplementedNewspaperServiceHandler) FetchArticle(context.Context, *v1.Fe
 
 func (UnimplementedNewspaperServiceHandler) ListSites(context.Context, *v1.ListSitesRequest) (*v1.ListSitesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListSites is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListWatches is not implemented"))
 }
 
 func (UnimplementedNewspaperServiceHandler) ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error) {

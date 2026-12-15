@@ -35,6 +35,14 @@ type Service struct {
 	cron    *cron.Cron
 	now     func() time.Time
 
+	// Watch matches waiting to be notified, and the notifications sent in
+	// the last hour.
+	noteMu     sync.Mutex
+	notes      []store.WatchMatch
+	sent       []time.Time
+	desktop    bool               // send desktop notifications
+	notifyHook func(Notification) // for tests
+
 	jobsMu sync.Mutex // guards jobs: sources with their own schedule come and go
 	jobs   map[string]*jobState
 	wg     sync.WaitGroup // running jobs
@@ -85,6 +93,13 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	}
 	for _, j := range cfg.Jobs {
 		s.jobs[j.Name] = &jobState{job: j}
+	}
+	if len(cfg.Watches) > 0 {
+		if cfg.Notify.Desktop != nil {
+			s.desktop = *cfg.Notify.Desktop
+		} else {
+			s.desktop = desktopReachable()
+		}
 	}
 	if cfg.Sources.Schedule != Off {
 		sj := Job{Name: SourcesJob, Schedule: cfg.Sources.Schedule, sources: true}

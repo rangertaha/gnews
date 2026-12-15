@@ -136,6 +136,15 @@ func articleProto(a *store.Article, full bool) *pb.Article {
 	return out
 }
 
+// article is articleProto with the watches that matched it.
+func (g *rpcAPI) article(a *store.Article, full bool) *pb.Article {
+	out := articleProto(a, full)
+	if w, err := g.s.store.ArticleWatches([]uint{a.ID}); err == nil {
+		out.Watches = w[a.ID]
+	}
+	return out
+}
+
 func runProto(r *store.JobRun) *pb.Run {
 	if r == nil {
 		return nil
@@ -178,7 +187,7 @@ func pageSize(n int32, def, maxSize int) (int, error) {
 
 func (g *rpcAPI) ListArticles(_ context.Context, req *pb.ListArticlesRequest) (*pb.ListArticlesResponse, error) {
 	q := store.Query{Site: req.GetSite(), Language: req.GetLanguage(), Search: req.GetSearch(),
-		Unread: req.GetUnreadOnly(), Starred: req.GetStarredOnly()}
+		Unread: req.GetUnreadOnly(), Starred: req.GetStarredOnly(), Watch: req.GetWatch()}
 	var err error
 	if q.Limit, err = pageSize(req.GetPageSize(), 50, 500); err != nil {
 		return nil, err
@@ -212,8 +221,17 @@ func (g *rpcAPI) ListArticles(_ context.Context, req *pb.ListArticlesRequest) (*
 	}
 	full := req.GetView() == pb.ArticleView_ARTICLE_VIEW_FULL
 	out := &pb.ListArticlesResponse{TotalSize: total, Articles: make([]*pb.Article, len(recs))}
+	ids := make([]uint, len(recs))
 	for i := range recs {
 		out.Articles[i] = articleProto(&recs[i], full)
+		ids[i] = recs[i].ID
+	}
+	watches, err := g.s.store.ArticleWatches(ids)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	for i := range recs {
+		out.Articles[i].Watches = watches[recs[i].ID]
 	}
 	if next := q.Offset + len(recs); int64(next) < total && len(recs) > 0 {
 		out.NextPageToken = pageToken(next)
@@ -227,7 +245,7 @@ func (g *rpcAPI) GetArticle(_ context.Context, req *pb.GetArticleRequest) (*pb.G
 		if err != nil {
 			return nil, g.rpcError(err)
 		}
-		return &pb.GetArticleResponse{Article: articleProto(a, true)}, nil
+		return &pb.GetArticleResponse{Article: g.article(a, true)}, nil
 	}
 	id, err := articleID(req.GetId())
 	if err != nil {
@@ -237,7 +255,7 @@ func (g *rpcAPI) GetArticle(_ context.Context, req *pb.GetArticleRequest) (*pb.G
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
-	return &pb.GetArticleResponse{Article: articleProto(a, true)}, nil
+	return &pb.GetArticleResponse{Article: g.article(a, true)}, nil
 }
 
 func articleID(id uint64) (uint, error) {
@@ -259,7 +277,7 @@ func (g *rpcAPI) UpdateArticle(_ context.Context, req *pb.UpdateArticleRequest) 
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
-	return &pb.UpdateArticleResponse{Article: articleProto(a, false)}, nil
+	return &pb.UpdateArticleResponse{Article: g.article(a, false)}, nil
 }
 
 func (g *rpcAPI) DeleteArticle(_ context.Context, req *pb.DeleteArticleRequest) (*pb.DeleteArticleResponse, error) {
@@ -281,7 +299,7 @@ func (g *rpcAPI) FetchArticle(ctx context.Context, req *pb.FetchArticleRequest) 
 	a, err := g.s.Fetch(ctx, req.GetUrl(), req.Nlp == nil || req.GetNlp())
 	switch {
 	case err == nil:
-		return &pb.FetchArticleResponse{Article: articleProto(a, true)}, nil
+		return &pb.FetchArticleResponse{Article: g.article(a, true)}, nil
 	case errors.Is(err, ErrInvalidRequest), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return nil, g.rpcError(err)
 	}
@@ -594,4 +612,22 @@ func (g *rpcAPI) DeleteSource(_ context.Context, req *pb.DeleteSourceRequest) (*
 		return nil, g.rpcError(err)
 	}
 	return &pb.DeleteSourceResponse{}, nil
+}
+
+func (g *rpcAPI) ListWatches(context.Context, *pb.ListWatchesRequest) (*pb.ListWatchesResponse, error) {
+	stats, err := g.s.store.WatchStats()
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	out := &pb.ListWatchesResponse{Watches: []*pb.Watch{}}
+	for _, w := range g.s.cfg.Watches {
+		st := stats[w.Name]
+		pw := &pb.Watch{Name: w.Name, Keywords: w.Keywords, Regex: w.Regex, In: w.In, Sites: w.Sites,
+			Notify: *w.Notify, Matches: st.Matches}
+		if !st.LastMatch.IsZero() {
+			pw.LastMatchTime = ts(st.LastMatch)
+		}
+		out.Watches = append(out.Watches, pw)
+	}
+	return out, nil
 }

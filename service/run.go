@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ func (s *Service) runRecorded(ctx context.Context, j Job, trigger string, rec *s
 	log := s.log.With("job", j.Name, "trigger", trigger)
 	s.metrics.running.WithLabelValues(j.Name).Set(1)
 	defer func() {
+		s.flushNotes()
 		s.metrics.running.WithLabelValues(j.Name).Set(0)
 		end := s.now()
 		rec.FinishedAt = &end
@@ -156,6 +158,21 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 			sites = append(sites, src)
 		}
 	}
+	// Sources with watch matches first, then the longest since a crawl.
+	slices.SortStableFunc(sites, func(a, b store.NewsSource) int {
+		if a.Matches != b.Matches {
+			return b.Matches - a.Matches
+		}
+		switch {
+		case a.LastCrawl == nil && b.LastCrawl != nil:
+			return -1
+		case b.LastCrawl == nil && a.LastCrawl != nil:
+			return 1
+		case a.LastCrawl != nil && b.LastCrawl != nil:
+			return a.LastCrawl.Compare(*b.LastCrawl)
+		}
+		return 0
+	})
 	var failed []string
 	for _, site := range sites {
 		if ctx.Err() != nil {
@@ -174,7 +191,8 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 func (s *Service) crawlSource(ctx context.Context, j Job, site store.NewsSource, rec *store.JobRun) error {
 	sj := j
 	sj.sources, sj.source, sj.Site = false, "", site.URL
-	sj.OnlyHomepage, sj.Limit = s.cfg.Sources.OnlyHomepage, s.cfg.Sources.Limit
+	// A source whose articles matched watches gets up to twice the limit.
+	sj.OnlyHomepage, sj.Limit = s.cfg.Sources.OnlyHomepage, s.cfg.Sources.Limit+min(site.Matches, s.cfg.Sources.Limit)
 	crawlErr := s.crawl(ctx, sj, rec)
 	msg := ""
 	if crawlErr != nil {
@@ -229,7 +247,7 @@ func (s *Service) pending(j Job, arts []*newspaper.Article, rec *store.JobRun) (
 	if err != nil {
 		return nil, err
 	}
-	var todo []*newspaper.Article
+	var due []*newspaper.Article
 	for _, a := range arts {
 		if known[a.URL] {
 			continue
@@ -237,16 +255,28 @@ func (s *Service) pending(j Job, arts []*newspaper.Article, rec *store.JobRun) (
 		rec.New++
 		f, failed := failures[a.URL]
 		_, isBlocked := blocked[host(a.URL)]
-		switch {
-		case failed && (f.GaveUp || f.NextAttempt.After(now)), isBlocked:
+		if failed && (f.GaveUp || f.NextAttempt.After(now)) || isBlocked {
 			rec.Skipped++
-		case len(todo) >= j.Limit:
-			rec.Skipped++
-		default:
-			todo = append(todo, a)
+			continue
 		}
+		due = append(due, a)
 	}
-	return todo, nil
+	// Links whose words match a watch go first, so the limit keeps them.
+	slices.SortStableFunc(due, func(a, b *newspaper.Article) int {
+		wa, wb := s.watchURL(a.URL), s.watchURL(b.URL)
+		switch {
+		case wa && !wb:
+			return -1
+		case wb && !wa:
+			return 1
+		}
+		return 0
+	})
+	if len(due) > j.Limit {
+		rec.Skipped += len(due) - j.Limit
+		due = due[:j.Limit]
+	}
+	return due, nil
 }
 
 // fetchAndSave downloads, parses and saves one article, retrying transient
@@ -282,9 +312,11 @@ func (s *Service) fetchAndSave(ctx context.Context, j Job, a *newspaper.Article)
 			return false, s.fail(j, a, err)
 		}
 	}
-	if _, err := s.store.SaveArticle(a); err != nil {
+	saved, err := s.store.SaveArticle(a)
+	if err != nil {
 		return false, fmt.Errorf("saving %s: %w", a.URL, err)
 	}
+	s.matchSaved(a, saved)
 	s.metrics.saved.WithLabelValues(j.Name).Inc()
 	if err := s.store.ClearFailure(a.URL); err != nil {
 		s.log.Warn("cannot clear failure", "url", a.URL, "err", err)

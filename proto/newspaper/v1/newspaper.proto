@@ -30,6 +30,9 @@ service NewspaperService {
   // ListSites counts the saved articles per site.
   rpc ListSites(ListSitesRequest) returns (ListSitesResponse);
 
+  // ListWatches returns the watches in the configuration, with how many
+  // saved articles each matched.
+  rpc ListWatches(ListWatchesRequest) returns (ListWatchesResponse);
   // ListJobs returns the configured jobs with their schedule, next run and
   // last run.
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
@@ -89,6 +92,8 @@ message Article {
   google.protobuf.Timestamp save_time = 16;
   bool read = 17;
   bool starred = 18;
+  // The watches that matched it.
+  repeated string watches = 19;
 }
 
 // Entity is a named entity found in an article.
@@ -136,6 +141,8 @@ message ListArticlesRequest {
   int32 page_size = 10;
   // From a previous response's next_page_token.
   string page_token = 11;
+  // Only articles this watch matched.
+  string watch = 12;
 }
 
 message ListArticlesResponse {
@@ -436,3 +443,25 @@ message DeleteSourceRequest {
 }
 
 message DeleteSourceResponse {}
+
+// Watch matches saved articles by keywords or a regular expression; its
+// matches are notified and steer crawling.
+message Watch {
+  string name = 1;
+  repeated string keywords = 2;
+  string regex = 3;
+  // The parts searched: title, summary, keywords, text.
+  repeated string in = 4;
+  // Only articles from these domains; empty for all.
+  repeated string sites = 5;
+  bool notify = 6;
+  // Saved articles it matched, and the last time it did.
+  int64 matches = 7;
+  google.protobuf.Timestamp last_match_time = 8;
+}
+
+message ListWatchesRequest {}
+
+message ListWatchesResponse {
+  repeated Watch watches = 1;
+}
