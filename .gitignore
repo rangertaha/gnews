@@ -1,13 +1,25 @@
 # Binaries
 /bin/
 /dist/
-newspaper
+/newspaper
 *.exe
 
 # Test & coverage
 *.test
 *.out
 coverage.*
+
+# Databases
+*.db
+*.db-shm
+*.db-wal
+
+# Python (docs, comparison harness)
+.venv*/
+__pycache__/
+
+# Docs build
+docs/_build/
 
 # Editor / OS
 .idea/
@@ -17,3 +29,8 @@ coverage.*
 # Go workspace
 go.work
 go.work.sum
+
+# Plans
+plans/
+PLAN.md
+*.plan.md

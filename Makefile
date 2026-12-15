@@ -1,4 +1,4 @@
-# newspaper — build & quality targets
+# newspaper build and quality targets
 
 BINARY      := newspaper
 PKG         := ./cmd/newspaper
@@ -10,9 +10,17 @@ GOPATH_BIN  := $(if $(shell go env GOBIN),$(shell go env GOBIN),$(shell go env G
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo $(GOPATH_BIN)/golangci-lint)
 SHELL       := /usr/bin/env bash
 
+# Side-by-side comparison with Python newspaper4k (see docs/user_guide/benchmarks.md).
+COMPARE_VENV  ?= .venv-compare
+COMPARE_PY    := $(COMPARE_VENV)/bin/python
+COMPARE_REPORT ?= $(CURDIR)/bin/compare-report.md
+URLS          ?=
+# Sphinx docs.
+DOCS_VENV     ?= .venv-docs
+
 .DEFAULT_GOAL := help
 
-.PHONY: help all build install test cover vet fmt fmt-check lint tidy clean run version
+.PHONY: help all build install test cover vet fmt fmt-check lint tidy clean run version mcp compare compare-live docs docs-serve
 
 ## help: show self-documenting target list
 help:
@@ -60,9 +68,51 @@ lint:
 tidy:
 	go mod tidy
 
+## mcp: build and run the MCP server on stdio (pass args via ARGS=...)
+mcp: build
+	./bin/$(BINARY) mcp $(ARGS)
+
+$(COMPARE_PY):
+	@if command -v uv >/dev/null 2>&1; then \
+		uv venv -q $(COMPARE_VENV) && VIRTUAL_ENV=$(COMPARE_VENV) uv pip install -q 'newspaper4k[nlp]' lxml_html_clean; \
+	else \
+		python3 -m venv $(COMPARE_VENV) && $(COMPARE_PY) -m pip install -q 'newspaper4k[nlp]' lxml_html_clean; \
+	fi
+
+## compare: benchmark against Python newspaper4k on the offline fixtures
+compare: $(COMPARE_PY)
+	@mkdir -p bin
+	NEWSPAPER4K_PYTHON=$(COMPARE_PY) NEWSPAPER_COMPARE_REPORT=$(COMPARE_REPORT) \
+		go test -tags compare -count=1 -v ./e2e/compare
+	@echo "report: $(COMPARE_REPORT)"
+
+## compare-live: also benchmark live pages (URLS=file, default: fresh Google News picks)
+compare-live: $(COMPARE_PY) build
+	@urls="$(if $(URLS),$(abspath $(URLS)))"; if [ -z "$$urls" ]; then \
+		urls=$(CURDIR)/bin/compare-urls.txt; : > $$urls; \
+		for t in WORLD NATION BUSINESS TECHNOLOGY SCIENCE HEALTH SPORTS ENTERTAINMENT; do \
+			./bin/$(BINARY) gnews --topic $$t -n 4 -of text >> $$urls || true; \
+		done; sort -u -o $$urls $$urls; \
+	fi; \
+	NEWSPAPER4K_PYTHON=$(COMPARE_PY) NEWSPAPER_COMPARE_URLS=$$urls NEWSPAPER_COMPARE_REPORT=$(COMPARE_REPORT) \
+		go test -tags compare -count=1 -timeout 30m -v ./e2e/compare
+	@echo "report: $(COMPARE_REPORT)"
+
+$(DOCS_VENV)/bin/sphinx-build: docs/requirements.txt
+	python3 -m venv $(DOCS_VENV) && $(DOCS_VENV)/bin/pip install -q -r docs/requirements.txt
+	@touch $@
+
+## docs: build the Sphinx documentation into docs/_build/html
+docs: $(DOCS_VENV)/bin/sphinx-build
+	$(DOCS_VENV)/bin/sphinx-build -W --keep-going -b html docs docs/_build/html
+
+## docs-serve: build the docs and serve them on http://localhost:8000
+docs-serve: docs
+	python3 -m http.server -d docs/_build/html 8000
+
 ## clean: remove build artifacts
 clean:
-	rm -rf bin dist coverage.out
+	rm -rf bin dist coverage.out docs/_build
 
 ## run: build and run the CLI (pass args via ARGS=...)
 run: build

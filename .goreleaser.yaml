@@ -1,0 +1,90 @@
+# GoReleaser: builds the CLI for Linux, macOS and Windows and publishes
+# archives, .deb and .rpm packages and checksums to a GitHub Release.
+# Triggered by pushing a tag (see .github/workflows/release.yml).
+# Try it locally with: goreleaser release --snapshot --clean
+version: 2
+
+project_name: newspaper
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: newspaper
+    main: ./cmd/newspaper
+    binary: newspaper
+    env:
+      - CGO_ENABLED=0 # the SQLite driver is pure Go
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/rangertaha/newspaper.version=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: newspaper
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+nfpms:
+  - id: packages
+    package_name: newspaper
+    file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    vendor: Rangertaha
+    homepage: https://rangertaha.github.io/newspaper/
+    maintainer: Rangertaha <https://github.com/rangertaha>
+    description: |-
+      Download news articles and extract their text, metadata and keywords.
+      A Go implementation of newspaper4k: CLI, library and MCP server.
+    license: MIT
+    section: utils
+    formats: [deb, rpm]
+    bindir: /usr/bin
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/newspaper/LICENSE
+      - src: README.md
+        dst: /usr/share/doc/newspaper/README.md
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+release:
+  github:
+    owner: rangertaha
+    name: newspaper
+  draft: false
+  prerelease: auto
+  footer: |
+    **Install**
+
+    ```sh
+    # Debian / Ubuntu
+    sudo apt install ./newspaper_{{ .Version }}_linux_amd64.deb
+    # Fedora / RHEL
+    sudo dnf install ./newspaper_{{ .Version }}_linux_amd64.rpm
+    # Go
+    go install github.com/rangertaha/newspaper/cmd/newspaper@{{ .Tag }}
+    ```
+
+    Documentation: https://rangertaha.github.io/newspaper/
