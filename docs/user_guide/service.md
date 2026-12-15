@@ -240,6 +240,34 @@ Errors from a server match `client.ErrNotFound`, `ErrInvalidArgument`,
 `ErrConflict` and `ErrUnavailable` with `errors.Is`. Clients in other
 languages can generate their own from the `.proto` file, or send JSON.
 
+`client.Pool` holds every server in `client.yaml`: it switches between them,
+checks them all at once, and reads them together as one list, in order and
+with each article once however many servers saved it (see
+[Servers](tui.md#servers) for how copies are matched). Starring, marking read
+and deleting an item act on every copy:
+
+```go
+p := client.NewPool(cfg)
+defer p.Close()
+
+for _, st := range p.Status(ctx) { // all servers, pinged at once
+	fmt.Println(st.Name, st.URL, st.Up(), st.Latency)
+}
+p.Use("home") // p.Client("") is now home's client
+
+v := p.View(client.ListOptions{Search: "heat pumps"}) // every server
+items, err := v.Items(ctx, 0, 50)                     // loads pages as needed
+if err != nil {
+	return err
+}
+for _, it := range items {
+	fmt.Println(it.Title, len(it.Copies), "copies")
+}
+yes := true
+err = p.SetFlags(ctx, items[0], nil, &yes) // star every copy
+fmt.Println(v.Errors())                    // servers left out, if any
+```
+
 ### Metrics
 
 | Metric | Type | Labels |

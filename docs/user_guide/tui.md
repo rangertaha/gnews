@@ -6,9 +6,9 @@ pane in from the right, with the text, summary, keywords and named entities.
 Star articles, mark them read, and add new ones without leaving the shell.
 
 ```console
-$ newspaper tui                      # the running service, else news.db in the data directory
-$ newspaper tui --db ~/news.db       # a database, without the service
+$ newspaper tui                      # the first server in client.yaml
 $ newspaper tui --server home         # a server named in client.yaml
+$ newspaper tui --server '*'          # every server, as one list
 ```
 
 ![The article table](../_static/tui-table.svg)
@@ -31,9 +31,35 @@ servers:
 
 The first server is the default; `--server NAME` (or `$NEWSPAPER_SERVER`)
 picks another, and also takes a URL or `unix:PATH`. When the default server
-does not answer, or with `--db`, the reader opens the database itself:
-`news.db` in the data directory (see [Files](service.md#files)). The status
-bar shows which.
+does not answer, the reader moves to the first one that does and says so; when
+none answers it exits with each server's error. The reader always goes
+through a server: to read a database file, run `newspaper serve --db FILE`.
+The top right corner shows the server in use.
+
+## Servers
+
+**Servers** (`3`) lists the servers in `client.yaml` with their address and
+whether they answer, and how fast. `enter` (or a click) reads from the
+selected one. The first row, **All servers**, reads them all as one list:
+
+- The articles are merged in the table's order, loading each server's pages
+  as you scroll. A server that does not answer is left out, and the others
+  carry on.
+- An article saved on more than one server is listed once. Two copies are
+  the same article when their canonical URLs match, ignoring the scheme,
+  `www.`, the fragment, a trailing slash and tracking parameters such as
+  `utm_source`; or when their headlines match, ignoring case and punctuation,
+  and they were published within two days of each other. Headlines shorter
+  than four words are not compared. The fullest copy, the one with the most
+  words, is the one shown.
+- Starring, marking read and deleting act on every copy. An article is
+  shown read, or starred, when any copy is.
+- Articles added with `a`, `N` or `R` are saved on the first server in
+  `client.yaml`.
+- Totals are estimates (the servers' totals less the duplicates found so
+  far) until the end of the list has loaded.
+
+The same view is in the [Go client](service.md#go-client) as `client.Pool`.
 
 ## Screens
 
@@ -82,15 +108,14 @@ filter.
 | `N` | search Google News and save the first 30 results |
 | `R` | build the current article's site (or, in Sites, the selected site) and save the articles not saved yet |
 
-Downloads follow the same rules as the service: robots.txt, retries and the
-per-site rate limit. Connected to the service, the service does the
-downloading.
+The server does the downloading, under its own rules: robots.txt, retries
+and the per-site rate limit.
 
 ## Keys
 
 | Key | Action |
 |---|---|
-| `1` `2` | articles / sites |
+| `1` `2` `3` | articles / sites / servers |
 | `j` `k` `↑` `↓` | move in the table (the open pane follows), or scroll the pane |
 | `space` `b` | page down / up |
 | `g` `G` | first / last |

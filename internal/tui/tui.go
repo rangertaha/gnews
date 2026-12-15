@@ -24,6 +24,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/rangertaha/newspaper/client"
 	"github.com/rangertaha/newspaper/service"
 	"github.com/rangertaha/newspaper/store"
 )
@@ -49,6 +50,7 @@ type tab int
 const (
 	tabArticles tab = iota
 	tabSites
+	tabServers
 )
 
 type promptKind int
@@ -81,6 +83,11 @@ type Model struct {
 	sites      []store.SiteSummary
 	siteCursor int
 	siteTop    int
+
+	// Servers: row 0 is all of them together.
+	servers      []client.Status
+	scope        string
+	serverCursor int
 
 	// Reading pane.
 	pane      bool // open, or opening
@@ -142,6 +149,10 @@ type (
 		sites []store.SiteSummary
 		err   error
 	}
+	serversMsg struct {
+		servers []client.Status
+		scope   string
+	}
 	articleMsg struct {
 		art      *store.Article
 		markRead bool // opened to read, not previewed
@@ -188,6 +199,18 @@ func (m *Model) loadSites() tea.Cmd {
 	return func() tea.Msg {
 		s, err := m.b.Sites(m.ctx)
 		return sitesMsg{s, err}
+	}
+}
+
+// serverPing bounds how long the servers screen waits for each server.
+const serverPing = 3 * time.Second
+
+func (m *Model) loadServers() tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, serverPing)
+		defer cancel()
+		list, scope := m.b.Servers(ctx)
+		return serversMsg{list, scope}
 	}
 }
 
@@ -281,6 +304,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.offset == 0 {
 			m.items = msg.items
+			if skipped := m.b.Skipped(); len(skipped) > 0 {
+				m.setStatus("Left out, not answering: "+strings.Join(skipped, ", "), true)
+			}
 		} else if msg.offset == len(m.items) {
 			m.items = append(m.items, msg.items...)
 		}
@@ -296,6 +322,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.sites = msg.sites
 		m.siteCursor = min(m.siteCursor, max(len(m.sites)-1, 0))
+		return m, nil
+
+	case serversMsg:
+		m.servers, m.scope = msg.servers, msg.scope
+		m.serverCursor = min(m.serverCursor, len(m.servers))
 		return m, nil
 
 	case articleMsg:
@@ -430,6 +461,8 @@ func (m *Model) wheel(ev tea.Mouse) tea.Cmd {
 		return nil
 	}
 	switch {
+	case m.tab == tabServers:
+		m.serverCursor = max(0, min(m.serverCursor+step, len(m.servers)))
 	case m.tab == tabSites:
 		m.moveSite(step)
 	case m.paneW > 0 && ev.X >= m.tableWidth():
@@ -452,6 +485,13 @@ func (m *Model) click(ev tea.Mouse) tea.Cmd {
 	if m.tab == tabSites {
 		if i := m.siteTop + ev.Y - tableRowTop; ev.Y >= tableRowTop && i < len(m.sites) {
 			m.siteCursor = i
+		}
+		return nil
+	}
+	if m.tab == tabServers {
+		if i := ev.Y - tableRowTop; ev.Y >= tableRowTop && i <= len(m.servers) {
+			m.serverCursor = i
+			return m.useServer()
 		}
 		return nil
 	}
@@ -497,6 +537,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "2", "S":
 		m.tab = tabSites
 		return m.loadSites()
+	case "3":
+		m.tab = tabServers
+		return m.loadServers()
 	case "a":
 		return m.startPrompt(promptFetch, "URL: ", "")
 	case "N":
@@ -517,6 +560,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case m.tab == tabSites:
 		return m.sitesKey(k)
+	case m.tab == tabServers:
+		return m.serversKey(k)
 	case m.paneFocus && m.art != nil:
 		return m.paneKey(k)
 	}
@@ -683,6 +728,47 @@ func (m *Model) sitesKey(k string) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+func (m *Model) serversKey(k string) tea.Cmd {
+	switch k {
+	case "q":
+		return tea.Quit
+	case "esc", "h", "left":
+		m.tab = tabArticles
+	case "j", "down":
+		m.serverCursor = min(m.serverCursor+1, len(m.servers))
+	case "k", "up":
+		m.serverCursor = max(m.serverCursor-1, 0)
+	case "g", "home":
+		m.serverCursor = 0
+	case "G", "end":
+		m.serverCursor = len(m.servers)
+	case "r":
+		return m.loadServers()
+	case "enter", "l", "right":
+		return m.useServer()
+	}
+	return nil
+}
+
+// useServer reads from the selected row: one server, or all of them.
+func (m *Model) useServer() tea.Cmd {
+	name, label := AllServers, "all servers"
+	if m.serverCursor > 0 && m.serverCursor <= len(m.servers) {
+		name = m.servers[m.serverCursor-1].Name
+		label = name
+	}
+	if err := m.b.Use(name); err != nil {
+		m.setStatus(err.Error(), true)
+		return nil
+	}
+	m.scope = name
+	m.filter = Filter{Limit: pageSize}
+	m.items, m.total, m.sites = nil, 0, nil
+	m.cursor, m.top, m.tab, m.paneFocus = 0, 0, tabArticles, false
+	m.setStatus("Reading from "+label, false)
+	return tea.Batch(m.loadList(0), m.loadSites(), m.closePane())
 }
 
 func (m *Model) startPrompt(kind promptKind, label, value string) tea.Cmd {
@@ -891,6 +977,8 @@ func (m *Model) View() tea.View {
 		body = m.helpView()
 	case m.tab == tabSites:
 		body = m.sitesView()
+	case m.tab == tabServers:
+		body = m.serversView()
 	default:
 		body = m.articlesView()
 	}
@@ -910,7 +998,7 @@ func (m *Model) headerView() string {
 		}
 		return tabStyle.Render(label)
 	}
-	left := bold.Render(" newspaper ") + tabView(tabArticles, "1 Articles") + tabView(tabSites, "2 Sites")
+	left := bold.Render(" newspaper ") + tabView(tabArticles, "1 Articles") + tabView(tabSites, "2 Sites") + tabView(tabServers, "3 Servers")
 	right := dim.Render(truncate(m.b.Location(), max(m.width-lipgloss.Width(left)-2, 0)) + " ")
 	gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(right), 1)
 	return left + strings.Repeat(" ", gap) + right
@@ -940,13 +1028,15 @@ func (m *Model) keysView() string {
 		keys = "enter go · esc cancel"
 	case m.tab == tabSites:
 		keys = "enter list articles · R refresh site · r reload · esc back · ? help"
+	case m.tab == tabServers:
+		keys = "enter read from it · r check again · esc back · ? help"
 	case m.paneFocus && m.art != nil:
 		keys = fmt.Sprintf("%3.0f%% · j/k scroll · n/p next/prev · tab table · i info · s star · m read · o browser · esc close · ? help",
 			m.vp.ScrollPercent()*100)
 	case m.pane:
 		keys = "j/k preview · enter read · tab pane · esc close · s star · m read · d delete · / search · ? help"
 	default:
-		keys = "enter read · / search · u unread · * starred · s star · a add URL · N Google News · 2 sites · ? help · q quit"
+		keys = "enter read · / search · u unread · * starred · s star · a add URL · N Google News · 2 sites · 3 servers · ? help · q quit"
 	}
 	return dim.Render(truncate(keys, m.width))
 }
@@ -1226,6 +1316,40 @@ func (m *Model) paneView(w int) string {
 	return border.Width(w).Height(h).MaxHeight(h).Render(strings.Join(lines, "\n"))
 }
 
+func (m *Model) serversView() string {
+	var b strings.Builder
+	b.WriteString(dim.Render(fmt.Sprintf(" %d servers · client.yaml", len(m.servers))) + "\n")
+	b.WriteString(columnHead.Render(fmt.Sprintf("   %-16s %-44s %s ", "Server", "Address", "State")) + "\n")
+	mark := func(on bool) string {
+		if on {
+			return "●"
+		}
+		return " "
+	}
+	rows := []string{fmt.Sprintf(" %s %-16s %-44s %s ", mark(m.scope == AllServers), "All servers", "one list, each article once", "")}
+	for _, st := range m.servers {
+		state := unreadStyle.Render(fmt.Sprintf("up %dms", st.Latency.Milliseconds()))
+		if st.Err != nil {
+			state = errStyle.Render("down: " + truncate(st.Err.Error(), max(m.width-70, 10)))
+		}
+		addr := st.URL
+		if st.Target != "" && st.Target != st.URL {
+			addr = st.URL + " → " + st.Target
+		}
+		rows = append(rows, fmt.Sprintf(" %s %-16s %-44s ", mark(m.scope == st.Name), truncate(st.Name, 16), truncate(addr, 44))+state)
+	}
+	if len(m.servers) == 0 {
+		rows = append(rows, dim.Render("   Checking …"))
+	}
+	for i, line := range rows {
+		if i == m.serverCursor {
+			line = selected.Render(ansi.Strip(line))
+		}
+		b.WriteString(line + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
 func (m *Model) sitesView() string {
 	if len(m.sites) == 0 {
 		return dim.Render("  No sites yet.")
@@ -1252,7 +1376,7 @@ func (m *Model) sitesView() string {
 
 var helpKeys = [][2]string{
 	{"", "Everywhere"},
-	{"1 / 2", "articles / sites"},
+	{"1 / 2 / 3", "articles / sites / servers"},
 	{"/", "search: words, site:, lang:, since:YYYY-MM-DD"},
 	{"a", "add an article by URL"},
 	{"N", "search Google News and save the results"},
@@ -1284,6 +1408,8 @@ var helpKeys = [][2]string{
 	{"", "Sites"},
 	{"enter", "list the site's articles"},
 	{"R", "refresh the site"},
+	{"", "Servers"},
+	{"enter", "read from it, or from all at once"},
 }
 
 func (m *Model) helpView() string {

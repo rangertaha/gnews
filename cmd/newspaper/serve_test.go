@@ -97,9 +97,6 @@ func TestDBDefaultsToDataDir(t *testing.T) {
 }
 
 func TestTUIFlags(t *testing.T) {
-	if r := runCLI(t, "", "tui", "--server", "localhost:1", "--db", "x.db"); r.code != exitUsage || !strings.Contains(r.stderr, "not both") {
-		t.Errorf("--server and --db: %d %s", r.code, r.stderr)
-	}
 	t.Setenv("NEWSPAPER_CLIENT_CONFIG", filepath.Join(t.TempDir(), "client.yaml"))
 	sock := "unix:" + filepath.Join(t.TempDir(), "none.sock")
 	if r := runCLI(t, "", "tui", "--server", sock); r.code != exitRuntime || !strings.Contains(r.stderr, "server "+sock) {
@@ -107,5 +104,10 @@ func TestTUIFlags(t *testing.T) {
 	}
 	if r := runCLI(t, "", "tui", "--server", "nope"); r.code != exitUsage || !strings.Contains(r.stderr, `no server "nope"`) {
 		t.Errorf("unknown server: %d %s", r.code, r.stderr)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("RUNTIME_DIRECTORY", "")
+	if r := runCLI(t, "", "tui"); r.code != exitRuntime || !strings.Contains(r.stderr, "no newspaper server answers") {
+		t.Errorf("nothing running: %d %s", r.code, r.stderr)
 	}
 }

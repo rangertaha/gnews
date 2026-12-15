@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -13,93 +15,99 @@ import (
 	"github.com/rangertaha/newspaper/client"
 	"github.com/rangertaha/newspaper/internal/paths"
 	"github.com/rangertaha/newspaper/internal/tui"
-	"github.com/rangertaha/newspaper/store"
 )
 
 func tuiCommand() *cli.Command {
-	flags := []cli.Flag{
-		&cli.StringFlag{Name: "server", Aliases: []string{"s"}, Sources: cli.EnvVars(paths.EnvServer),
-			Usage: "read from the server `NAME` in client.yaml, or a URL or unix:PATH (default: the first server)"},
-		&cli.StringFlag{Name: "client-config", Sources: cli.EnvVars(client.EnvConfig),
-			Usage: "client configuration `FILE` (default: client.yaml in the user config directory, created if missing)"},
-		&cli.StringFlag{Name: "db", Sources: cli.EnvVars(paths.EnvDB),
-			Usage: "read the SQLite database at `PATH` directly, without a server"},
-	}
 	return &cli.Command{
 		Name:  "tui",
 		Usage: "read saved articles in the terminal",
-		Description: "Browse, search and read saved articles from a newspaper server: the\n" +
-			"servers are listed in client.yaml (created on first run), the first is\n" +
-			"the default, and --server picks another. When the default server does\n" +
-			"not answer, or with --db, the reader opens the database itself. Add\n" +
-			"articles by URL, refresh sites and search Google News from inside the\n" +
-			"reader. Press ? for the keys.",
-		Flags:  append(flags, networkFlags()...),
+		Description: "Browse, search and read the articles on newspaper servers. The servers are\n" +
+			"listed in client.yaml in the user config directory, created on first run\n" +
+			"with the service on this machine; the first is the default, --server picks\n" +
+			"another, and the Servers screen (3) switches between them or reads them\n" +
+			"all as one list. Press ? for the keys.",
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "server", Aliases: []string{"s"}, Sources: cli.EnvVars(paths.EnvServer),
+				Usage: "start on the server `NAME` in client.yaml, a URL, unix:PATH, or * for all of them"},
+			&cli.StringFlag{Name: "client-config", Sources: cli.EnvVars(client.EnvConfig),
+				Usage: "client configuration `FILE` (default: client.yaml in the user config directory)"},
+		},
 		Action: tuiAction,
 	}
 }
 
-// pingTimeout bounds how long the reader waits to find a server.
+// pingTimeout bounds how long the reader waits for the servers to answer.
 const pingTimeout = 3 * time.Second
 
-// connect returns a client for target ("unix:PATH", a URL or "local") once
-// the server answers.
-func connect(ctx context.Context, target string) (*client.Client, error) {
-	c, err := client.New(target)
+// openPool loads the client configuration and returns a pool on the server
+// named by name ("" for the default), with a reason when it moved to
+// another server because the default did not answer.
+func openPool(ctx context.Context, cmd *cli.Command, name string) (*client.Pool, string, error) {
+	cfg, err := client.LoadConfig(cmd.String("client-config"))
 	if err != nil {
-		return nil, err
+		return nil, "", cli.Exit(err.Error(), exitUsage)
+	}
+	if name != "" && name != tui.AllServers {
+		if _, err := cfg.Server(name); err != nil {
+			return nil, "", usagef("%s", err.Error())
+		}
+	}
+	p := client.NewPool(cfg)
+	if name != "" && name != tui.AllServers {
+		if _, err := p.Use(name); err != nil {
+			_ = p.Close()
+			return nil, "", usagef("%s", err.Error())
+		}
 	}
 	pctx, cancel := context.WithTimeout(ctx, pingTimeout)
 	defer cancel()
-	if err := c.Ping(pctx); err != nil {
-		_ = c.Close()
-		return nil, err
+	status := p.Status(pctx)
+	cur := p.Current().Name
+	var down []string
+	for _, st := range status {
+		if st.Up() {
+			if st.Name == cur {
+				return p, "", nil
+			}
+			continue
+		}
+		msg := fmt.Sprintf("%s (%s): %v", st.Name, st.URL, st.Err)
+		if st.Name == cur && name != "" && name != tui.AllServers {
+			_ = p.Close()
+			return nil, "", cli.Exit("server "+msg, exitRuntime)
+		}
+		down = append(down, msg)
 	}
-	return c, nil
+	for _, st := range status {
+		if st.Up() {
+			_, _ = p.Use(st.Name)
+			return p, fmt.Sprintf("%s does not answer: reading from %s", cur, st.Name), nil
+		}
+	}
+	_ = p.Close()
+	msg := "no newspaper server answers; start one with `newspaper serve`, or add servers to " + cfg.Path()
+	if len(down) > 0 {
+		msg += "\n  " + strings.Join(down, "\n  ")
+	}
+	return nil, "", cli.Exit(msg, exitRuntime)
 }
 
 func tuiAction(ctx context.Context, cmd *cli.Command) error {
-	if cmd.IsSet("server") && cmd.IsSet("db") {
-		return usagef("pass --server or --db, not both")
+	name := cmd.String("server")
+	p, note, err := openPool(ctx, cmd, name)
+	if err != nil {
+		return err
 	}
-	var b tui.Backend
-	if !cmd.IsSet("db") {
-		ccfg, err := client.LoadConfig(cmd.String("client-config"))
-		if err != nil {
-			return cli.Exit(err.Error(), exitUsage)
-		}
-		srv, err := ccfg.Server(cmd.String("server"))
-		if err != nil {
-			return usagef("%s", err.Error())
-		}
-		c, err := connect(ctx, srv.URL)
-		switch {
-		case err == nil:
-			b = tui.NewRemote(c, srv.Name)
-		case cmd.IsSet("server"):
-			return cli.Exit(fmt.Sprintf("server %s (%s): %v", srv.Name, srv.URL, err), exitRuntime)
-		}
-		// The default server is not running: read the database directly.
-	}
-	if b == nil {
-		netCfg, err := configFrom(cmd)
-		if err != nil {
-			return err
-		}
-		path := cmd.String("db")
-		if path == "" {
-			if path, err = paths.DefaultDB(); err != nil {
-				return usagef("cannot find a data directory: pass --db PATH")
-			}
-		}
-		st, err := store.Open(path)
-		if err != nil {
+	b := tui.NewPool(p)
+	defer func() { _ = b.Close() }()
+	if name == tui.AllServers {
+		if err := b.Use(tui.AllServers); err != nil {
 			return cli.Exit(err.Error(), exitRuntime)
 		}
-		defer func() { _ = st.Close() }()
-		b = tui.NewLocal(st, path, netCfg)
 	}
-	defer func() { _ = b.Close() }()
+	if note != "" {
+		_, _ = fmt.Fprintln(cmd.Root().ErrWriter, note)
+	}
 	in, out := cmd.Root().Reader, cmd.Root().Writer
 	if in == nil {
 		in = os.Stdin
@@ -107,7 +115,7 @@ func tuiAction(ctx context.Context, cmd *cli.Command) error {
 	if out == nil {
 		out = os.Stdout
 	}
-	if err := tui.Run(ctx, b, in, out); err != nil {
+	if err := tui.Run(ctx, b, in, out); err != nil && !errors.Is(err, context.Canceled) {
 		return cli.Exit(err.Error(), exitRuntime)
 	}
 	return nil

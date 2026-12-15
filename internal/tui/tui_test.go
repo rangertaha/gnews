@@ -31,6 +31,50 @@ func openStore(t *testing.T) *store.Store {
 	return st
 }
 
+// serveStore runs a service on st, on a local socket, and returns its
+// address.
+func serveStore(t *testing.T, st *store.Store) string {
+	t.Helper()
+	cfg, err := service.Parse("jobs: []\npoliteness: {delay: 1ms}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.New(cfg, st, nil, nil)
+	sock := filepath.Join(t.TempDir(), "newspaper.sock")
+	l, err := service.ListenSocket(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := svc.LocalServer(nil)
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+		_ = svc.Stop(ctx)
+	})
+	return "unix:" + sock
+}
+
+// backend serves each store and returns a reader on them, named s1, s2, …,
+// reading the first.
+func backend(t *testing.T, stores ...*store.Store) *Pool {
+	t.Helper()
+	var cfg strings.Builder
+	cfg.WriteString("servers:\n")
+	for i, st := range stores {
+		fmt.Fprintf(&cfg, "  - {name: s%d, url: %q}\n", i+1, serveStore(t, st))
+	}
+	c, err := client.ParseConfig([]byte(cfg.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NEWSPAPER_SERVER", "")
+	b := NewPool(client.NewPool(c))
+	t.Cleanup(func() { _ = b.Close() })
+	return b
+}
+
 // seed saves three articles from two sites, newest first: heat pumps,
 // harbor, transit.
 func seed(t *testing.T) *store.Store {
@@ -92,7 +136,7 @@ func (h *harness) run(cmd tea.Cmd) {
 		}
 	case tea.QuitMsg:
 		h.quit = true
-	case listMsg, sitesMsg, articleMsg, flagsMsg, deletedMsg, fetchedMsg, collectedMsg, statusMsg, slideMsg:
+	case listMsg, sitesMsg, serversMsg, articleMsg, flagsMsg, deletedMsg, fetchedMsg, collectedMsg, statusMsg, slideMsg:
 		h.send(msg)
 	}
 }
@@ -159,9 +203,9 @@ const (
 
 func TestTableAndPane(t *testing.T) {
 	st := seed(t)
-	h := newHarness(t, NewLocal(st, "news.db", nil), 130)
+	h := newHarness(t, backend(t, st), 130)
 	h.see("3 articles", "1/3", "Date", "Site", "Title", "Words",
-		"Heat pumps outsell gas boilers", "Harbor cleanup wins grant", "b.example", "news.db")
+		"Heat pumps outsell gas boilers", "Harbor cleanup wins grant", "b.example", "3 Servers")
 	if h.m.paneW != 0 {
 		t.Fatal("pane open at start")
 	}
@@ -244,7 +288,7 @@ func TestTableAndPane(t *testing.T) {
 
 func TestClickOpensAndNarrowPane(t *testing.T) {
 	st := seed(t)
-	h := newHarness(t, NewLocal(st, "news.db", nil), 80)
+	h := newHarness(t, backend(t, st), 80)
 	h.click(10, tableRowTop+2) // the third row
 	if h.m.paneW != 80 {
 		t.Fatalf("pane width %d, want the whole 80 columns", h.m.paneW)
@@ -278,7 +322,7 @@ func TestInfiniteScroll(t *testing.T) {
 	if err := st.SaveArticles(arts); err != nil {
 		t.Fatal(err)
 	}
-	h := newHarness(t, NewLocal(st, "news.db", nil), 120)
+	h := newHarness(t, backend(t, st), 120)
 	if len(h.m.items) != pageSize {
 		t.Fatalf("loaded %d rows, want %d", len(h.m.items), pageSize)
 	}
@@ -304,7 +348,7 @@ func TestInfiniteScroll(t *testing.T) {
 
 func TestSearchFilterSitesAndDelete(t *testing.T) {
 	st := seed(t)
-	h := newHarness(t, NewLocal(st, "news.db", nil), 120)
+	h := newHarness(t, backend(t, st), 120)
 
 	h.keys("/", "site:a.example harbor", "enter")
 	h.see("1 article · site:a.example harbor", "Harbor cleanup")
@@ -341,7 +385,7 @@ func TestSearchFilterSitesAndDelete(t *testing.T) {
 func TestAddByURL(t *testing.T) {
 	st := seed(t)
 	site := testsite.New(t, "../../testdata")
-	h := newHarness(t, NewLocal(st, "news.db", nil), 120)
+	h := newHarness(t, backend(t, st), 120)
 	h.keys("a", site.URL+testsite.TransitPath, "enter")
 	h.see("City Council Approves New Transit Plan", "Saved City Council")
 	if !h.m.pane {
@@ -351,76 +395,87 @@ func TestAddByURL(t *testing.T) {
 		t.Errorf("%d articles, want 4", n)
 	}
 	h.keys("a", "not a url", "enter")
-	h.see("Fetching: invalid request")
+	h.see("Fetching: invalid argument")
 }
 
 func TestEmptyDatabase(t *testing.T) {
-	h := newHarness(t, NewLocal(openStore(t), "news.db", nil), 120)
+	h := newHarness(t, backend(t, openStore(t)), 120)
 	h.see("No articles yet. Press a to add one by URL")
 	h.keys("j", "enter", "s", "d", "d", "space", "G", "2")
 	h.see("No sites yet.")
 	h.click(10, tableRowTop)
 }
 
-func TestRemoteBackend(t *testing.T) {
-	st := seed(t)
+func TestServers(t *testing.T) {
+	one, two := seed(t), openStore(t)
+	for _, a := range []struct{ url, title string }{
+		{heatURL, "Heat pumps outsell gas boilers"}, // also on the first server
+		{"https://c.example/2026/12/15/rail", "Rail line reopens after repairs"},
+	} {
+		art := newspaper.NewArticle(a.url)
+		art.Title, art.Text = a.title, "Text."
+		art.PublishDate = time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+		if _, err := two.SaveArticle(art); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := backend(t, one, two)
 	site := testsite.New(t, "../../testdata")
-	cfg, err := service.Parse("jobs: [{name: x, site: 'https://x.example', schedule: '@yearly'}]\npoliteness: {delay: 1ms}\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := service.New(cfg, st, nil, nil)
-	sock := filepath.Join(t.TempDir(), "newspaper.sock")
-	lis, err := service.ListenSocket(sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := svc.LocalServer(nil)
-	go func() { _ = srv.Serve(lis) }()
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
-		_ = svc.Stop(ctx)
-	}()
-	c, err := client.New("unix:" + sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := NewRemote(c, "test")
-	defer func() { _ = r.Close() }()
+	h := newHarness(t, b, 120)
+	h.see("3 articles", "Heat pumps", "s1")
 
-	h := newHarness(t, r, 120)
-	h.see("3 articles", "Heat pumps", "test · unix:"+sock)
+	h.keys("3")
+	h.see("All servers", "s1", "s2", "up ")
+	h.keys("j", "j", "enter")
+	h.see("Reading from s2", "2 articles", "Rail line reopens")
+	h.keys("3", "g", "enter")
+	h.see("Reading from all servers", "4 articles", "Rail line reopens", "Harbor", "all servers (2)")
+	if len(b.Skipped()) != 0 {
+		t.Errorf("skipped %v", b.Skipped())
+	}
+
+	// Reviewing in the combined view reaches both copies.
+	h.keys("g", "j", "s")
+	for _, st := range []*store.Store{one, two} {
+		if !get(t, st, heatURL).Starred {
+			t.Error("a copy is not starred")
+		}
+	}
 	h.keys("enter")
-	h.see("Heat pumps outsold gas boilers for the first time.", "Installers expect", "Ofgem")
-	if !get(t, st, heatURL).Read {
-		t.Error("not marked read over gRPC")
+	h.see("Heat pumps outsold gas boilers for the first time.")
+	if !get(t, one, heatURL).Read || !get(t, two, heatURL).Read {
+		t.Error("a copy is not read")
 	}
-	h.keys("s", "esc", "2")
-	h.see("a.example", "b.example")
-	h.keys("1", "u")
-	h.see("2 articles · unread")
-	h.keys("u", "d", "d")
-	h.see("2 articles")
+	h.keys("esc", "d", "d")
+	h.see("Deleted", "3 articles")
+	if n, _ := two.CountArticles(store.Query{}); n != 1 {
+		t.Errorf("second server has %d articles", n)
+	}
 
-	h.keys("a", site.URL+testsite.TransitPath, "enter")
-	h.see("City Council Approves New Transit Plan")
-
+	// New articles go to the current server.
 	ctx := context.Background()
-	run, err := r.Collect(ctx, service.CollectRequest{Site: site.URL, OnlyHomepage: true, NLP: new(bool)})
+	if _, err := b.Fetch(ctx, site.URL+testsite.TransitPath); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := one.CountArticles(store.Query{}); n != 3 {
+		t.Errorf("first server has %d articles", n)
+	}
+	run, err := b.Collect(ctx, service.CollectRequest{Site: site.URL, OnlyHomepage: true, NLP: new(bool)})
 	if err != nil || run.FinishedAt == nil || run.Found == 0 {
 		t.Errorf("collect: %+v, %v", run, err)
 	}
-	if _, err := r.Collect(ctx, service.CollectRequest{}); !errors.Is(err, client.ErrInvalidArgument) {
+	if _, err := b.Collect(ctx, service.CollectRequest{}); !errors.Is(err, client.ErrInvalidArgument) {
 		t.Errorf("empty collect: %v", err)
 	}
-	if _, err := r.Get(ctx, 9999); !errors.Is(err, client.ErrNotFound) {
+	if _, err := b.Get(ctx, 9999); !errors.Is(err, client.ErrNotFound) {
 		t.Errorf("missing article: %v", err)
+	}
+	if err := b.Use("nope"); err == nil {
+		t.Error("used an unknown server")
 	}
 }
 
-func TestRemotePaging(t *testing.T) {
+func TestPaging(t *testing.T) {
 	st := openStore(t)
 	for i := range 7 {
 		a := newspaper.NewArticle(fmt.Sprintf("https://p.example/%d", i))
@@ -430,19 +485,7 @@ func TestRemotePaging(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, _ := service.Parse("jobs: [{name: x, site: 'https://x.example', schedule: '@yearly'}]\n")
-	svc := service.New(cfg, st, nil, nil)
-	sock := filepath.Join(t.TempDir(), "newspaper.sock")
-	lis, err := service.ListenSocket(sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := svc.LocalServer(nil)
-	go func() { _ = srv.Serve(lis) }()
-	defer func() { _ = srv.Close() }()
-	c, _ := client.New("unix:" + sock)
-	r := NewRemote(c, "test")
-	defer func() { _ = r.Close() }()
+	r := backend(t, st)
 	ctx := context.Background()
 
 	titles := func(f Filter) []string {
@@ -457,7 +500,6 @@ func TestRemotePaging(t *testing.T) {
 		}
 		return out
 	}
-	// In order, as the reader scrolls: each page continues the last.
 	var all []string
 	for off := 0; off < 7; off += 3 {
 		all = append(all, titles(Filter{Limit: 3, Offset: off})...)
@@ -465,7 +507,6 @@ func TestRemotePaging(t *testing.T) {
 	if strings.Join(all, ",") != "Story 6,Story 5,Story 4,Story 3,Story 2,Story 1,Story 0" {
 		t.Errorf("scrolled: %v", all)
 	}
-	// A jump with no token to follow.
 	if got := titles(Filter{Limit: 2, Offset: 4}); strings.Join(got, ",") != "Story 2,Story 1" {
 		t.Errorf("jump: %v", got)
 	}

@@ -148,6 +148,10 @@ func (c *Client) Ping(ctx context.Context) error {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // "dial unix …: connect: …", without the made-up URL
+		}
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	_ = resp.Body.Close()
