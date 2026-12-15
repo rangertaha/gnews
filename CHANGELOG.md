@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
 ### Added
 - CLI with the same options and JSON output as newspaper4k, plus `jsonl` and `pretty` output
 - `build`, `gnews`, `fulltext`, `topics`, `languages`, `popular`, `hot` and `cache` commands
@@ -21,3 +23,6 @@
 - Article bodies split across sibling blocks were cut short
 - Authors picked up site names, URL slugs and related-story bylines
 - Sentence splitting on abbreviations (p.m., U.S., Jan.)
+
+[Unreleased]: https://github.com/rangertaha/newspaper/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/rangertaha/newspaper/releases/tag/v0.1.0
