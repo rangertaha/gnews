@@ -29,17 +29,22 @@ func cleanBody(sel *goquery.Selection, set *stopwords.Set, _ Options) {
 	// Remove obvious non-content elements outright.
 	sel.Find(junkSelector).Remove()
 
+	// A <br> separates words even when the markup has no whitespace around
+	// it ("Title A<br>Title B"); Text() would glue them together.
+	sel.Find("br").ReplaceWithHtml("\n")
+
 	// Remove link-dominated children (related-link boxes, tag clouds, menus
 	// that survived the structural pass).
-	sel.Find("ul, ol, p").Each(func(_ int, s *goquery.Selection) {
+	sel.Find("p").Each(func(_ int, s *goquery.Selection) {
 		if highLinkDensity(s, set) {
 			s.Remove()
 		}
 	})
-	// Containers are judged by the share of their words that are links: the
-	// goose formula above grows with the number of links, so it would throw
-	// away a long block of prose that merely has many inline links.
-	sel.Find("div, section").Each(func(_ int, s *goquery.Selection) {
+	// Lists and containers are judged by the share of their words that are
+	// links: the goose formula above grows with the number of links, so it
+	// would throw away a long block of prose, or a list of prose items (live
+	// blog posts, ranked list entries), that merely has many inline links.
+	sel.Find("ul, ol, div, section").Each(func(_ int, s *goquery.Selection) {
 		if linkWordShare(s) > 0.5 {
 			s.Remove()
 		}
