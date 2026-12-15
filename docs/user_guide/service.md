@@ -37,6 +37,7 @@ the usual locations on macOS and Windows.
 | Configuration | `--config FILE`; `$NEWSPAPER_CONFIG`; `$XDG_CONFIG_HOME/newspaper/config.yaml` (`~/.config/newspaper/config.yaml`); `/etc/newspaper/config.yaml`. macOS: `~/Library/Application Support/newspaper/config.yaml`; Windows: `%AppData%\newspaper\config.yaml` |
 | Database | `--db PATH`; `$NEWSPAPER_DB`; `database:` in the configuration; `$STATE_DIRECTORY/news.db` under systemd (`/var/lib/newspaper`); `$XDG_DATA_HOME/newspaper/news.db` (`~/.local/share/newspaper/news.db`). macOS: `~/Library/Application Support/newspaper/news.db`; Windows: `%LocalAppData%\newspaper\news.db` |
 | Download cache | `$XDG_CACHE_HOME/newspaper` (`~/.cache/newspaper`) |
+| gRPC socket | `grpc_listen` or `--grpc-listen`; `$RUNTIME_DIRECTORY/grpc.sock` under systemd (`/run/newspaper`); `$XDG_RUNTIME_DIR/newspaper/grpc.sock`; `grpc.sock` in the data directory |
 
 The `db` commands use the same default database, so `newspaper db list` reads
 what the service saved without `--db`.
@@ -55,7 +56,7 @@ $ newspaper serve --check
 
 ```yaml
 listen: localhost:8080            # HTTP API; leave out for none
-grpc_listen: localhost:9090       # gRPC API; leave out for none
+grpc_listen: unix:/run/newspaper/grpc.sock # local gRPC API; default socket if left out, "off" for none
 api_token: ${NEWSPAPER_API_TOKEN} # required as a Bearer token when set
 mcp: true                         # also serve MCP at /mcp
 timezone: UTC                     # for the schedules (default: local)
@@ -124,7 +125,7 @@ After `max_attempts` runs a URL is given up on.
 | `--config FILE`, `-c` | configuration file |
 | `--db PATH` | database, overriding the configuration |
 | `--listen ADDR` | HTTP API address, overriding the configuration |
-| `--grpc-listen ADDR` | gRPC API address, overriding the configuration |
+| `--grpc-listen ADDR` | gRPC address (`unix:PATH` or a loopback address), overriding the configuration |
 | `--check` | check the configuration and exit |
 | `--once` | run every job once and exit, without the scheduler or API (for cron or CI) |
 | `--log-format text\|json` | log format on stderr (default `text`) |
@@ -169,8 +170,7 @@ $ curl -s -X POST -H "Authorization: Bearer $NEWSPAPER_API_TOKEN" localhost:8080
 ```
 
 Request bodies are JSON (`Content-Type: application/json`); unknown fields are
-rejected. [`newspaper tui --api`](tui.md) reads and writes through these
-endpoints.
+rejected.
 
 Keep the API on `localhost`, or behind a reverse proxy with TLS, unless
 `api_token` is set.
@@ -194,13 +194,32 @@ succeeding shows up as
 
 ## gRPC API
 
-With `grpc_listen` set, the service also serves `newspaper.v1.NewspaperService`
-over gRPC: the same articles, sites, jobs, runs and failures as the HTTP API,
-plus `WatchRun`, which streams a run's counts as they change until it finishes.
-The definition is
-[`proto/newspaper/v1/newspaper.proto`](https://github.com/rangertaha/newspaper/blob/main/proto/newspaper/v1/newspaper.proto),
-and Go clients can import the generated package
-`github.com/rangertaha/newspaper/api/newspaper/v1`.
+The service also serves `newspaper.v1.NewspaperService` over gRPC, for
+clients on the same machine: [`newspaper tui`](tui.md) and programs using the
+[Go client](#go-client). It has the same articles, sites, jobs, runs and
+failures as the HTTP API, plus `WatchRun`, which streams a run's counts as
+they change until it finishes. The definition is
+[`proto/newspaper/v1/newspaper.proto`](https://github.com/rangertaha/newspaper/blob/main/proto/newspaper/v1/newspaper.proto).
+
+It has no authentication, so it is local only:
+
+- `grpc_listen` (or `--grpc-listen`) must be a Unix socket, `unix:PATH`, or a
+  loopback address such as `localhost:9090`; anything else is a configuration
+  error.
+- A Unix socket is created with mode `600`, so only the user the service runs
+  as (and root) can connect.
+- Calls from a non-loopback address are refused with `PERMISSION_DENIED`,
+  whatever the listener.
+
+By default it listens on a Unix socket, which is where clients look for it:
+
+| Running as | Socket |
+|---|---|
+| systemd unit (`RuntimeDirectory=`) | `/run/newspaper/grpc.sock` |
+| your user | `$XDG_RUNTIME_DIR/newspaper/grpc.sock` (`/run/user/1000/newspaper/grpc.sock`), else `grpc.sock` in the data directory |
+
+`grpc_listen: off` turns it off. `$NEWSPAPER_SERVER` tells clients a different
+address.
 
 | RPC | Does |
 |---|---|
@@ -212,29 +231,58 @@ and Go clients can import the generated package
 | `Collect`, `GetRun`, `WatchRun` | collect a site or a Google News search once, and follow the run |
 | `ListFailures` | failed URLs and their next attempt |
 
-When `api_token` is set, send it as the metadata `authorization: Bearer
-<token>`. The standard health service (`grpc.health.v1.Health`, for Kubernetes
-gRPC probes) and server reflection need no token, so tools such as
-[grpcurl](https://github.com/fullstorydev/grpcurl) and `buf curl` work without
-the `.proto` file:
+The standard health service (`grpc.health.v1.Health`) and server reflection
+are served too, so [grpcurl](https://github.com/fullstorydev/grpcurl) and
+`buf curl` work without the `.proto` file:
 
 ```console
-$ grpcurl -plaintext localhost:9090 list newspaper.v1.NewspaperService
-$ grpcurl -plaintext -H "authorization: Bearer $NEWSPAPER_API_TOKEN" \
-    -d '{"search": "heat pumps", "page_size": 5}' \
-    localhost:9090 newspaper.v1.NewspaperService/ListArticles
-$ grpcurl -plaintext -H "authorization: Bearer $NEWSPAPER_API_TOKEN" \
-    -d '{"site": "https://www.bbc.com/news", "limit": 20}' \
-    localhost:9090 newspaper.v1.NewspaperService/Collect
-$ grpcurl -plaintext -H "authorization: Bearer $NEWSPAPER_API_TOKEN" -d '{"id": 42}' \
-    localhost:9090 newspaper.v1.NewspaperService/WatchRun
+$ S=$XDG_RUNTIME_DIR/newspaper/grpc.sock
+$ grpcurl -plaintext -unix "$S" list newspaper.v1.NewspaperService
+$ grpcurl -plaintext -unix -d '{"search": "heat pumps", "page_size": 5}' \
+    "$S" newspaper.v1.NewspaperService/ListArticles
 ```
 
-Errors use the standard codes: `UNAUTHENTICATED`, `INVALID_ARGUMENT`,
-`NOT_FOUND`, `FAILED_PRECONDITION` (the job is already running), `UNAVAILABLE`
-(a site failed, or the service is shutting down). The server serves plaintext
-HTTP/2: keep it on localhost or put it behind a proxy that terminates TLS.
-On shutdown it reports `NOT_SERVING`, finishes the calls in flight, then stops.
+Errors use the standard codes: `INVALID_ARGUMENT`, `NOT_FOUND`,
+`FAILED_PRECONDITION` (the job is already running), `UNAVAILABLE` (a site
+failed, or the service is shutting down), `PERMISSION_DENIED` (not a local
+client). On shutdown the server reports `NOT_SERVING`, finishes the calls in
+flight, then stops and removes its socket.
+
+### Go client
+
+The package
+[`github.com/rangertaha/newspaper/client`](https://pkg.go.dev/github.com/rangertaha/newspaper/client)
+wraps the API in plain Go types, with paging and run watching built in:
+
+```go
+c, err := client.Dial("") // $NEWSPAPER_SERVER, else the default socket
+if err != nil {
+	return err
+}
+defer c.Close()
+
+// Every matching article, a page at a time.
+for a, err := range c.Articles(ctx, client.ListOptions{Search: "heat pumps", UnreadOnly: true}) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(a.Published.Format(time.DateOnly), a.Title)
+}
+
+// Collect a site and wait for it.
+run, err := c.Collect(ctx, client.CollectRequest{Site: "https://www.bbc.com/news", Limit: 20})
+if err != nil {
+	return err
+}
+run, err = c.Wait(ctx, run.ID)
+fmt.Printf("saved %d of %d new\n", run.Saved, run.New)
+```
+
+Errors from the server match `client.ErrNotFound`, `ErrInvalidArgument`,
+`ErrConflict` and `ErrUnavailable` with `errors.Is`. `c.RPC()` is the
+generated stub, from `github.com/rangertaha/newspaper/api/newspaper/v1`, for
+anything else. Clients in other languages can generate their own from the
+`.proto` file.
 
 ## Docker
 
@@ -244,16 +292,22 @@ database in the volume `/var/lib/newspaper`.
 
 ```console
 $ docker run -d --name newspaper \
-    -p 127.0.0.1:8080:8080 -p 127.0.0.1:9090:9090 \
+    -p 127.0.0.1:8080:8080 \
     -e NEWSPAPER_API_TOKEN=change-me \
     -v $PWD/config.yaml:/etc/newspaper/config.yaml:ro \
     -v newspaper-data:/var/lib/newspaper \
     rangertaha/newspaper
 ```
 
-The container serves HTTP on `0.0.0.0:8080` and gRPC on `0.0.0.0:9090`, and
-logs JSON. Use `/healthz` and `/readyz` (or the gRPC health service) for
-liveness and readiness probes. Read the database from the host
+The container serves HTTP on `0.0.0.0:8080` and logs JSON. Use `/healthz` and
+`/readyz` for liveness and readiness probes. The gRPC socket is
+`/var/lib/newspaper/grpc.sock`, in the volume, so the reader can run from the
+same image:
+
+```console
+$ docker run --rm -it -v newspaper-data:/var/lib/newspaper rangertaha/newspaper \
+    tui --server unix:/var/lib/newspaper/grpc.sock
+``` Read the database from the host
 with the same image:
 
 ```console

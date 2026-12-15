@@ -6,20 +6,28 @@ pane in from the right, with the text, summary, keywords and named entities.
 Star articles, mark them read, and add new ones without leaving the shell.
 
 ```console
-$ newspaper tui                      # news.db in the data directory
-$ newspaper tui --db ~/news.db
-$ newspaper tui --api http://localhost:8080 --token "$NEWSPAPER_API_TOKEN"
+$ newspaper tui                      # the running service, else news.db in the data directory
+$ newspaper tui --db ~/news.db       # a database, without the service
+$ newspaper tui --server unix:/run/newspaper/grpc.sock
 ```
 
 ![The article table](../_static/tui-table.svg)
 
 ![Reading an article in the pane beside the table](../_static/tui-pane.svg)
 
-Without `--db` it opens `news.db` in the data directory, the same database
-that [`newspaper serve`](service.md) and the `db` commands use (see
-[Files](service.md#files)), and creates it if it is missing. With `--api` it
-reads from a running `newspaper serve` over its HTTP API instead, so you can
-read on one machine what a server collects on another.
+When [`newspaper serve`](service.md) is running, the reader connects to it
+through the [gRPC client](service.md#go-client), on its default socket or the
+address in `--server` or `$NEWSPAPER_SERVER`. The service then does the
+reading, writing and downloading, so the reader and the scheduled jobs never
+contend for the database.
+
+When no service answers, or with `--db`, the reader opens the database itself:
+`news.db` in the data directory, the same one the service and the `db`
+commands use (see [Files](service.md#files)), created if it is missing. The
+status bar shows which: the socket address or the database path.
+
+The gRPC API is local only, so to read what a server collects on another
+machine, run the reader there, e.g. over SSH.
 
 ## Screens
 
@@ -69,7 +77,8 @@ filter.
 | `R` | build the current article's site (or, in Sites, the selected site) and save the articles not saved yet |
 
 Downloads follow the same rules as the service: robots.txt, retries and the
-per-site rate limit. With `--api`, the service does the downloading.
+per-site rate limit. Connected to the service, the service does the
+downloading.
 
 ## Keys
 

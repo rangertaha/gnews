@@ -3,19 +3,12 @@
 package tui
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strconv"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/client"
 	"github.com/rangertaha/newspaper/service"
 	"github.com/rangertaha/newspaper/store"
 )
@@ -108,153 +101,146 @@ func (l *Local) Collect(ctx context.Context, req service.CollectRequest) (*store
 func (l *Local) Location() string { return l.path }
 func (l *Local) Close() error     { return l.svc.Stop(context.Background()) }
 
-// Remote talks to a newspaper serve API.
+// Remote reads from a running newspaper serve through its gRPC client.
 type Remote struct {
-	base   string // e.g. http://localhost:8080
-	token  string
-	client *http.Client
-	poll   time.Duration
+	c *client.Client
+
+	// The API pages with tokens and the reader with offsets; the reader
+	// loads pages in order, so remember where the last one ended.
+	mu        sync.Mutex
+	lastQuery Filter
+	nextAt    int
+	nextToken string
 }
 
-// NewRemote reads from the service at baseURL, sending token as a bearer
-// token when it is set.
-func NewRemote(baseURL, token string) (*Remote, error) {
-	u, err := url.Parse(strings.TrimRight(baseURL, "/"))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("--api %q: want an http(s) URL such as http://localhost:8080", baseURL)
+// NewRemote reads from the server c is connected to. Close closes c.
+func NewRemote(c *client.Client) *Remote { return &Remote{c: c} }
+
+// id converts a reader ID to the API's.
+func id(v uint) uint64 { return uint64(v) }
+
+// localID converts an API ID to the reader's; article IDs fit in a uint.
+func localID(v uint64) uint {
+	if v > uint64(^uint(0)) {
+		return 0
 	}
-	return &Remote{base: u.String(), token: token, client: &http.Client{Timeout: 60 * time.Second}, poll: time.Second}, nil
+	return uint(v)
 }
 
-// apiError is an RFC 9457 problem from the service.
-type apiError struct {
-	Status int    `json:"status"`
-	Title  string `json:"title"`
-	Detail string `json:"detail"`
-}
-
-func (e *apiError) Error() string {
-	if e.Detail != "" {
-		return e.Detail
-	}
-	return fmt.Sprintf("%d %s", e.Status, e.Title)
-}
-
-func (r *Remote) do(ctx context.Context, method, path string, body, out any) error {
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		rd = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, r.base+path, rd)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if r.token != "" {
-		req.Header.Set("Authorization", "Bearer "+r.token)
-	}
-	res, err := r.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode >= 300 {
-		e := &apiError{Status: res.StatusCode, Title: http.StatusText(res.StatusCode)}
-		_ = json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(e)
-		if res.StatusCode == http.StatusNotFound && strings.Contains(e.Detail, "no article") {
-			return store.ErrNotFound
-		}
-		return e
-	}
-	if out == nil {
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
 		return nil
 	}
-	return json.NewDecoder(res.Body).Decode(out)
+	return &t
 }
 
 func (r *Remote) List(ctx context.Context, f Filter) ([]service.ArticleSummary, int64, error) {
-	v := url.Values{}
-	for k, s := range map[string]string{"site": f.Site, "language": f.Language, "search": f.Search} {
-		if s != "" {
-			v.Set(k, s)
+	o := client.ListOptions{Site: f.Site, Language: f.Language, Since: f.Since, Search: f.Search,
+		UnreadOnly: f.Unread, StarredOnly: f.Starred, PageSize: f.Limit}
+	query := f
+	query.Offset, query.Limit = 0, 0
+	r.mu.Lock()
+	if f.Offset > 0 && query == r.lastQuery && f.Offset == r.nextAt {
+		o.PageToken = r.nextToken
+	}
+	r.mu.Unlock()
+	if f.Offset > 0 && o.PageToken == "" {
+		// Jumped somewhere new: step over the pages before it.
+		skip := client.ListOptions{Site: o.Site, Language: o.Language, Since: o.Since, Search: o.Search,
+			UnreadOnly: o.UnreadOnly, StarredOnly: o.StarredOnly}
+		for left := f.Offset; left > 0; {
+			skip.PageSize = min(left, 500)
+			p, err := r.c.ListArticles(ctx, skip)
+			if err != nil {
+				return nil, 0, err
+			}
+			if p.NextPageToken == "" {
+				return nil, p.Total, nil
+			}
+			left -= len(p.Articles)
+			skip.PageToken = p.NextPageToken
 		}
+		o.PageToken = skip.PageToken
 	}
-	if !f.Since.IsZero() {
-		v.Set("since", f.Since.Format("2006-01-02"))
-	}
-	if f.Unread {
-		v.Set("unread", "true")
-	}
-	if f.Starred {
-		v.Set("starred", "true")
-	}
-	limit := f.Limit
-	if limit <= 0 || limit > 500 {
-		limit = 500
-	}
-	v.Set("limit", strconv.Itoa(limit))
-	v.Set("offset", strconv.Itoa(f.Offset))
-	var out service.ArticleList
-	if err := r.do(ctx, "GET", "/api/v1/articles?"+v.Encode(), nil, &out); err != nil {
+	p, err := r.c.ListArticles(ctx, o)
+	if err != nil {
 		return nil, 0, err
 	}
-	return out.Articles, out.Total, nil
+	r.mu.Lock()
+	r.lastQuery, r.nextAt, r.nextToken = query, f.Offset+len(p.Articles), p.NextPageToken
+	r.mu.Unlock()
+	out := make([]service.ArticleSummary, len(p.Articles))
+	for i, a := range p.Articles {
+		out[i] = service.ArticleSummary{ID: localID(a.ID), URL: a.URL, Title: a.Title, Site: a.Site, Authors: a.Authors,
+			PublishDate: timePtr(a.Published), Language: a.Language, Summary: a.Summary, Keywords: a.Keywords,
+			TopImage: a.TopImage, WordCount: a.WordCount, SavedAt: a.Saved, Read: a.Read, Starred: a.Starred}
+	}
+	return out, p.Total, nil
 }
 
-func (r *Remote) Get(ctx context.Context, id uint) (*store.Article, error) {
-	var a store.Article
-	return &a, r.do(ctx, "GET", fmt.Sprintf("/api/v1/articles/%d", id), nil, &a)
+func (r *Remote) Get(ctx context.Context, articleID uint) (*store.Article, error) {
+	a, err := r.c.Article(ctx, id(articleID))
+	if err != nil {
+		return nil, err
+	}
+	out := &store.Article{ID: localID(a.ID), URL: a.URL, CanonicalURL: a.CanonicalURL, Title: a.Title, Site: a.Site,
+		Authors: a.Authors, PublishDate: timePtr(a.Published), Language: a.Language, Description: a.Description,
+		Summary: a.Summary, Keywords: a.Keywords, TopImage: a.TopImage, WordCount: a.WordCount, Text: a.Text,
+		Read: a.Read, Starred: a.Starred}
+	out.UpdatedAt = a.Saved
+	for _, e := range a.Entities {
+		out.Entities = append(out.Entities, newspaper.Entity{Text: e.Text, Type: e.Type, Count: e.Count})
+	}
+	return out, nil
 }
 
 func (r *Remote) Sites(ctx context.Context) ([]store.SiteSummary, error) {
-	var out struct {
-		Sites []store.SiteSummary `json:"sites"`
+	sites, err := r.c.Sites(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return out.Sites, r.do(ctx, "GET", "/api/v1/sites", nil, &out)
+	out := make([]store.SiteSummary, len(sites))
+	for i, s := range sites {
+		out[i] = store.SiteSummary{Site: s.Site, Articles: s.Articles, Unread: s.Unread, Latest: s.Latest}
+	}
+	return out, nil
 }
 
-func (r *Remote) SetFlags(ctx context.Context, id uint, read, starred *bool) error {
-	return r.do(ctx, "PATCH", fmt.Sprintf("/api/v1/articles/%d", id), service.ArticlePatch{Read: read, Starred: starred}, nil)
+func (r *Remote) SetFlags(ctx context.Context, articleID uint, read, starred *bool) error {
+	_, err := r.c.SetFlags(ctx, id(articleID), read, starred)
+	return err
 }
 
-func (r *Remote) Delete(ctx context.Context, id uint) error {
-	return r.do(ctx, "DELETE", fmt.Sprintf("/api/v1/articles/%d", id), nil, nil)
+func (r *Remote) Delete(ctx context.Context, articleID uint) error {
+	return r.c.DeleteArticle(ctx, id(articleID))
 }
 
 func (r *Remote) Fetch(ctx context.Context, rawURL string) (*store.Article, error) {
-	var a store.Article
-	return &a, r.do(ctx, "POST", "/api/v1/articles", service.FetchRequest{URL: rawURL}, &a)
-}
-
-// Collect starts the collection on the service and polls the run until it
-// finishes.
-func (r *Remote) Collect(ctx context.Context, req service.CollectRequest) (*store.JobRun, error) {
-	var run store.JobRun
-	if err := r.do(ctx, "POST", "/api/v1/collect", req, &run); err != nil {
+	a, err := r.c.Fetch(ctx, rawURL, true)
+	if err != nil {
 		return nil, err
 	}
-	for run.FinishedAt == nil {
-		select {
-		case <-ctx.Done():
-			return &run, ctx.Err()
-		case <-time.After(r.poll):
-		}
-		if err := r.do(ctx, "GET", fmt.Sprintf("/api/v1/runs/%d", run.ID), nil, &run); err != nil {
-			return &run, err
-		}
-	}
-	if run.Error != "" {
-		return &run, errors.New(run.Error)
-	}
-	return &run, nil
+	return r.Get(ctx, localID(a.ID))
 }
 
-func (r *Remote) Location() string { return r.base }
-func (r *Remote) Close() error     { return nil }
+func (r *Remote) Collect(ctx context.Context, req service.CollectRequest) (*store.JobRun, error) {
+	in := client.CollectRequest{Site: req.Site, OnlyHomepage: req.OnlyHomepage, OnlyInPath: req.OnlyInPath,
+		Language: req.Language, NoNLP: req.NLP != nil && !*req.NLP, Limit: req.Limit}
+	if q := req.GNews; q != nil {
+		in.GNews = &client.GNewsQuery{Keyword: q.Keyword, Topic: q.Topic, Location: q.Location, Site: q.Site,
+			Country: q.Country, Language: q.Language, Period: q.Period, MaxResults: q.MaxResults, ExcludeWebsites: q.Exclude}
+	}
+	run, err := r.c.Collect(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if run, err = r.c.Wait(ctx, run.ID); err != nil {
+		return nil, err
+	}
+	return &store.JobRun{ID: localID(run.ID), Job: run.Job, Trigger: run.Trigger, StartedAt: run.Started,
+		FinishedAt: run.Finished, Found: run.Found, New: run.New, Saved: run.Saved, Failed: run.Failed,
+		Skipped: run.Skipped, Error: run.Error}, nil
+}
+
+func (r *Remote) Location() string { return r.c.Addr() }
+func (r *Remote) Close() error     { return r.c.Close() }

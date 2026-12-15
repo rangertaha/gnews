@@ -96,7 +96,7 @@ It has tools to extract articles, crawl a site, search Google News, find topics 
 
 ### Service
 
-`newspaper serve` crawls sites and Google News queries on cron schedules and saves new articles to SQLite, with retries, per-site rate limits and bot-protection backoff. It serves an HTTP API and a gRPC API, health checks, Prometheus metrics and, optionally, MCP:
+`newspaper serve` crawls sites and Google News queries on cron schedules and saves new articles to SQLite, with retries, per-site rate limits and bot-protection backoff. It serves an HTTP API, a local gRPC API with a Go client (`github.com/rangertaha/newspaper/client`), health checks, Prometheus metrics and, optionally, MCP:
 
 ```bash
 newspaper serve --config ~/.config/newspaper/config.yaml
@@ -107,7 +107,7 @@ See the [service guide](https://rangertaha.github.io/newspaper/user_guide/servic
 
 ### Terminal reader
 
-`newspaper tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or Google News search, and can read from a running `newspaper serve` with `--api`.
+`newspaper tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or Google News search, and reads through a running `newspaper serve` over its local gRPC API when there is one.
 
 ![newspaper tui](docs/_static/tui-pane.svg)
 

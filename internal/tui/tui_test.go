@@ -4,8 +4,8 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/client"
 	"github.com/rangertaha/newspaper/internal/testsite"
 	"github.com/rangertaha/newspaper/service"
 	"github.com/rangertaha/newspaper/store"
@@ -364,34 +365,37 @@ func TestEmptyDatabase(t *testing.T) {
 func TestRemoteBackend(t *testing.T) {
 	st := seed(t)
 	site := testsite.New(t, "../../testdata")
-	cfg, err := service.Parse("jobs: [{name: x, site: 'https://x.example', schedule: '@yearly'}]\napi_token: tok\npoliteness: {delay: 1ms}\n")
+	cfg, err := service.Parse("jobs: [{name: x, site: 'https://x.example', schedule: '@yearly'}]\npoliteness: {delay: 1ms}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	svc := service.New(cfg, st, nil, nil)
-	defer func() { _ = svc.Stop(context.Background()) }()
-	api := httptest.NewServer(svc.Handler(nil))
-	defer api.Close()
-
-	if _, err := NewRemote("localhost:8080", ""); err == nil {
-		t.Error("want an error for a URL without a scheme")
-	}
-	bad, _ := NewRemote(api.URL, "wrong")
-	if _, _, err := bad.List(context.Background(), Filter{}); err == nil {
-		t.Error("want an error for a bad token")
-	}
-
-	r, err := NewRemote(api.URL+"/", "tok")
+	sock := filepath.Join(t.TempDir(), "grpc.sock")
+	lis, err := service.ListenGRPC("unix:" + sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.poll = 10 * time.Millisecond
+	srv := svc.GRPCServer()
+	go func() { _ = srv.Serve(lis) }()
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		svc.StopGRPC(ctx, srv)
+		_ = svc.Stop(ctx)
+	}()
+	c, err := client.Dial("unix:" + sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRemote(c)
+	defer func() { _ = r.Close() }()
+
 	h := newHarness(t, r, 120)
-	h.see("3 articles", "Heat pumps", api.URL)
+	h.see("3 articles", "Heat pumps", "unix:"+sock)
 	h.keys("enter")
-	h.see("Heat pumps outsold gas boilers for the first time.", "Installers expect")
+	h.see("Heat pumps outsold gas boilers for the first time.", "Installers expect", "Ofgem")
 	if !get(t, st, heatURL).Read {
-		t.Error("not marked read over the API")
+		t.Error("not marked read over gRPC")
 	}
 	h.keys("s", "esc", "2")
 	h.see("a.example", "b.example")
@@ -408,10 +412,64 @@ func TestRemoteBackend(t *testing.T) {
 	if err != nil || run.FinishedAt == nil || run.Found == 0 {
 		t.Errorf("collect: %+v, %v", run, err)
 	}
-	if _, err := r.Collect(ctx, service.CollectRequest{}); err == nil {
-		t.Error("want an error for an empty collect request")
+	if _, err := r.Collect(ctx, service.CollectRequest{}); !errors.Is(err, client.ErrInvalidArgument) {
+		t.Errorf("empty collect: %v", err)
 	}
-	if _, err := r.Get(ctx, 9999); err == nil {
-		t.Error("want an error for a missing article")
+	if _, err := r.Get(ctx, 9999); !errors.Is(err, client.ErrNotFound) {
+		t.Errorf("missing article: %v", err)
+	}
+}
+
+func TestRemotePaging(t *testing.T) {
+	st := openStore(t)
+	for i := range 7 {
+		a := newspaper.NewArticle(fmt.Sprintf("https://p.example/%d", i))
+		a.Title, a.Text = fmt.Sprintf("Story %d", i), "Text."
+		a.PublishDate = time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC)
+		if _, err := st.SaveArticle(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, _ := service.Parse("jobs: [{name: x, site: 'https://x.example', schedule: '@yearly'}]\n")
+	svc := service.New(cfg, st, nil, nil)
+	sock := filepath.Join(t.TempDir(), "grpc.sock")
+	lis, err := service.ListenGRPC("unix:" + sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := svc.GRPCServer()
+	go func() { _ = srv.Serve(lis) }()
+	defer srv.Stop()
+	c, _ := client.Dial("unix:" + sock)
+	r := NewRemote(c)
+	defer func() { _ = r.Close() }()
+	ctx := context.Background()
+
+	titles := func(f Filter) []string {
+		t.Helper()
+		got, total, err := r.List(ctx, f)
+		if err != nil || total != 7 {
+			t.Fatalf("list %+v: total %d, %v", f, total, err)
+		}
+		var out []string
+		for _, a := range got {
+			out = append(out, a.Title)
+		}
+		return out
+	}
+	// In order, as the reader scrolls: each page continues the last.
+	var all []string
+	for off := 0; off < 7; off += 3 {
+		all = append(all, titles(Filter{Limit: 3, Offset: off})...)
+	}
+	if strings.Join(all, ",") != "Story 6,Story 5,Story 4,Story 3,Story 2,Story 1,Story 0" {
+		t.Errorf("scrolled: %v", all)
+	}
+	// A jump with no token to follow.
+	if got := titles(Filter{Limit: 2, Offset: 4}); strings.Join(got, ",") != "Story 2,Story 1" {
+		t.Errorf("jump: %v", got)
+	}
+	if got := titles(Filter{Limit: 2, Offset: 10}); len(got) != 0 {
+		t.Errorf("past the end: %v", got)
 	}
 }
