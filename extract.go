@@ -56,6 +56,9 @@ func (defaultMetadataExtractor) Extract(doc *goquery.Document, pageURL string) M
 		Favicon:      m.Favicon,
 		SiteName:     m.SiteName,
 		Tags:         m.Tags,
+		MetaImage:    m.MetaImage,
+		Type:         m.Type,
+		Data:         m.Data,
 	}
 }
 

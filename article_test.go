@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// loadFixture returns an Article seeded with offline fixture HTML — no network.
+// loadFixture returns an Article seeded with offline fixture HTML, with no network.
 func loadFixture(t *testing.T, name string) *Article {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", name))

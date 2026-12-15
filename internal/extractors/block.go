@@ -62,7 +62,7 @@ type Block struct {
 	LinkWords int
 }
 
-// StopwordRatio is the fraction of the block's words that are stopwords — the
+// StopwordRatio is the fraction of the block's words that are stopwords, the
 // primary "is this prose?" signal.
 func (b Block) StopwordRatio() float64 {
 	if b.WordCount == 0 {
@@ -71,7 +71,7 @@ func (b Block) StopwordRatio() float64 {
 	return float64(b.Stopwords) / float64(b.WordCount)
 }
 
-// LinkDensity is the fraction of the block's words that sit inside <a> tags —
+// LinkDensity is the fraction of the block's words that sit inside <a> tags,
 // high for navigation/link lists, low for prose.
 func (b Block) LinkDensity() float64 {
 	if b.WordCount == 0 {

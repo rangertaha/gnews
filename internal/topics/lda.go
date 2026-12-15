@@ -3,7 +3,7 @@
 // Package topics implements Latent Dirichlet Allocation (LDA) with collapsed
 // Gibbs sampling. LDA is unsupervised and corpus-level: it discovers latent
 // "topics" (distributions over words) by observing how words co-occur across
-// many documents. It is therefore meaningless on a single article — run it over
+// many documents. It is therefore meaningless on a single article; run it over
 // a collection (e.g. the articles a Source crawl produced). See docs/nlp.md and
 // docs/sources.md.
 //

@@ -13,9 +13,10 @@ import "time"
 type Config struct {
 	// --- Networking ---------------------------------------------------------
 
-	// UserAgent is sent on every HTTP request. Many news sites serve different
-	// (or no) markup to clients that look like bots, so we default to a
-	// realistic desktop browser string.
+	// UserAgent is sent on every HTTP request. The default names this library
+	// honestly ("newspaper/<version>"), as newspaper4k does. Bot-protection
+	// services often challenge a browser User-Agent that arrives without the
+	// rest of a browser's headers, so an honest one tends to fare better.
 	UserAgent string
 
 	// RequestTimeout bounds a single HTTP fetch end-to-end.
@@ -28,10 +29,35 @@ type Config struct {
 	// Headers are extra request headers merged into every fetch.
 	Headers map[string]string
 
-	// IgnoreRobotsTxt disables robots.txt compliance during crawling. It
-	// defaults to false (we respect robots.txt). Set true only for sites you
-	// own or are authorised to crawl.
+	// IgnoreRobotsTxt disables robots.txt compliance while crawling: Source
+	// builds and the articles they discover. It defaults to false (robots.txt
+	// is respected). An Article you create for a URL yourself is a single
+	// request, not a crawl, and is fetched regardless, as in newspaper4k.
 	IgnoreRobotsTxt bool
+
+	// Proxy routes every request through an HTTP(S) or SOCKS5 proxy, e.g.
+	// "http://10.10.1.1:8080". Empty means a direct connection (or whatever
+	// HTTP_PROXY/HTTPS_PROXY say).
+	Proxy string
+
+	// Cookies are sent with every request as a Cookie header.
+	Cookies map[string]string
+
+	// InsecureSkipVerify disables TLS certificate verification. Only for
+	// testing or sites with broken certificates you trust anyway.
+	InsecureSkipVerify bool
+
+	// FollowMetaRefresh follows one <meta http-equiv="refresh"> redirect after
+	// downloading a page.
+	FollowMetaRefresh bool
+
+	// HTTPSuccessOnly makes a response with status >= 400 a download error.
+	// When false the error page's HTML is kept and parsed.
+	HTTPSuccessOnly bool
+
+	// AllowBinaryContent accepts responses that are not text (PDFs, images,
+	// archives). By default they fail the download with ErrBinaryContent.
+	AllowBinaryContent bool
 
 	// --- Language / extraction ---------------------------------------------
 
@@ -49,6 +75,23 @@ type Config struct {
 	// caption/label rather than prose during cleaning.
 	MinSentenceLength int
 
+	// MinBodyWords and MinBodySentences are the thresholds Article.IsValidBody
+	// (and therefore Source.ParseArticles) uses to drop pages that are too short
+	// to be articles.
+	MinBodyWords     int
+	MinBodySentences int
+
+	// Truncation limits applied by Parse and NLP. Zero means no limit.
+	MaxTitle   int // characters of Title
+	MaxText    int // characters of Text
+	MaxAuthors int // entries in Authors
+	MaxSummary int // characters of Summary
+
+	// CleanArticleHTML strips ArticleHTML down to a small set of structural
+	// tags (p, a, lists, headings, emphasis, …). When false ArticleHTML is the
+	// top node's markup as found on the page.
+	CleanArticleHTML bool
+
 	// --- NLP -----------------------------------------------------------------
 
 	// MaxKeywords is how many keywords NLP() keeps.
@@ -64,6 +107,18 @@ type Config struct {
 
 	// FetchImages toggles whether Parse() bothers locating the top image.
 	FetchImages bool
+
+	// MemoizeArticles remembers the article URLs each Source has returned, so
+	// that a later Build of the same site returns only new ones. The memo lives
+	// under CacheDir.
+	MemoizeArticles bool
+
+	// MaxFileMemo caps the URLs remembered per domain.
+	MaxFileMemo int
+
+	// CacheDir is where memoized URLs are kept. Empty means
+	// os.UserCacheDir()/newspaper.
+	CacheDir string
 
 	// --- Swappable components (the extension seams) -------------------------
 	//
@@ -103,19 +158,47 @@ const (
 //	a := newspaper.NewArticleWithConfig(url, cfg)
 func DefaultConfig() *Config {
 	return &Config{
-		UserAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
-			"(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+		UserAgent:         "newspaper/" + Version(),
 		RequestTimeout:    20 * time.Second,
 		MaxBytes:          15 << 20, // 15 MiB
 		Headers:           map[string]string{},
 		Language:          "", // auto-detect, fall back to English
 		MinWordCount:      30,
 		MinSentenceLength: 3,
+		MinBodyWords:      300,
+		MinBodySentences:  7,
+		MaxTitle:          200,
+		MaxText:           100000,
+		MaxAuthors:        10,
+		MaxSummary:        5000,
+		CleanArticleHTML:  true,
+		HTTPSuccessOnly:   true,
 		MaxKeywords:       10,
 		SummarySentences:  5,
 		MaxConcurrency:    10,
 		FetchImages:       true,
+		MemoizeArticles:   true,
+		MaxFileMemo:       20000,
 	}
+}
+
+// Clone returns a copy of c whose maps can be changed without affecting c.
+func (c *Config) Clone() *Config {
+	cp := *c
+	cp.Headers = cloneMap(c.Headers)
+	cp.Cookies = cloneMap(c.Cookies)
+	return &cp
+}
+
+func cloneMap(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }
 
 // LanguageOrDefault returns the configured language, or "en" when unset.
@@ -130,13 +213,6 @@ func (c *Config) LanguageOrDefault() string {
 // The methods below resolve each pluggable component, returning the caller's
 // override when set or the built-in default otherwise. The pipeline always goes
 // through these so a nil Config field transparently means "use the default".
-
-func (c *Config) downloader() Downloader {
-	if c.Downloader != nil {
-		return c.Downloader
-	}
-	return newFetcher(c)
-}
 
 func (c *Config) contentExtractor() ContentExtractor {
 	if c.ContentExtractor != nil {

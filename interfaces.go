@@ -11,7 +11,7 @@ import (
 // This file defines the library's extension seams. Every stage of the pipeline
 // is an interface; each is held on Config and defaults to a built-in
 // implementation when left nil. Implement any of these with your own type and
-// assign it to the matching Config field to swap that stage out — nothing else
+// assign it to the matching Config field to swap that stage out; nothing else
 // has to change.
 //
 // All interfaces use only exported types (goquery, Config, time, strings) so
@@ -35,7 +35,7 @@ type ContentResult struct {
 }
 
 // ContentExtractor finds the article body within a parsed document. Two
-// built-ins ship — the newspaper3k-faithful density heuristic and a train-free
+// built-ins ship: the newspaper3k-faithful density heuristic and a train-free
 // HMM (see Config.Extractor). Assign Config.ContentExtractor to supply a custom
 // one, e.g. a trained CRF. lang is the resolved ISO-639-1 language code.
 type ContentExtractor interface {
@@ -57,6 +57,9 @@ type Metadata struct {
 	Favicon      string
 	SiteName     string
 	Tags         []string
+	MetaImage    string            // og:image / twitter:image
+	Type         string            // og:type, e.g. "article"
+	Data         map[string]string // every named <meta> tag
 }
 
 // MetadataExtractor recovers structured fields from the document. pageURL is the
@@ -83,6 +86,12 @@ type Keyworder interface {
 	Keywords(title, text, lang string, max int) []string
 }
 
+// KeywordScorer may additionally be implemented by a Keyworder to report the
+// score of each keyword. Article.KeywordScores is filled from it when present.
+type KeywordScorer interface {
+	KeywordScores(title, text, lang string, max int) map[string]float64
+}
+
 // Summarizer produces an extractive summary (a selection of the text's own
 // sentences) of at most the requested number of sentences.
 type Summarizer interface {
@@ -91,9 +100,9 @@ type Summarizer interface {
 
 // Entity is a named entity with a coarse type and how often it occurred.
 type Entity struct {
-	Text  string
-	Type  string // PERSON, ORG, LOCATION, or MISC
-	Count int
+	Text  string `json:"text"`
+	Type  string `json:"type"` // PERSON, ORG, LOCATION, or MISC
+	Count int    `json:"count"`
 }
 
 // EntityRecognizer extracts named entities (people, organizations, places) from
@@ -104,8 +113,8 @@ type EntityRecognizer interface {
 
 // Topic is one latent topic: its top terms, highest-weight first, with weights.
 type Topic struct {
-	Words   []string
-	Weights []float64
+	Words   []string  `json:"words"`
+	Weights []float64 `json:"weights"`
 }
 
 // TopicModeler discovers latent topics across a corpus of documents (LDA). It is

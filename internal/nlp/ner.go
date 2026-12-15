@@ -26,14 +26,15 @@ const (
 	TypeMisc     = "MISC"
 )
 
-// wordToken matches a single word, allowing an internal apostrophe (O'Brien).
-var wordToken = regexp.MustCompile(`[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*`)
+// wordToken matches a dotted abbreviation (U.S., U.N.) or a single word,
+// allowing an internal apostrophe (O'Brien).
+var wordToken = regexp.MustCompile(`(?:\p{Lu}\.){2,}|[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*`)
 
 // Entities performs heuristic, train-free named-entity recognition.
 //
 // The method: within each sentence, find maximal runs of Capitalized words
 // (optionally joined by small connectors like "of"/"de"), treat each run as a
-// candidate proper-noun phrase, and classify it by surface cues — organisation
+// candidate proper-noun phrase, and classify it by surface cues: organisation
 // suffixes (Inc, University), personal titles (Mr, President), and a small
 // location gazetteer. It will not match lowercase entities and may miss or
 // over-merge at sentence starts; it is a pragmatic baseline, not a statistical
@@ -74,7 +75,15 @@ func Entities(text, lang string) []Entity {
 				break
 			}
 
+			before := len(phrase)
 			phrase = trimLeadingDeterminers(phrase)
+			start += before - len(phrase) // keep start at phrase[0]
+			// "Mr Jones" is the entity "Jones"; classify sees the title
+			// just before it and calls it a person.
+			for len(phrase) > 1 && isPersonTitle(phrase[0]) {
+				phrase = phrase[1:]
+				start++
+			}
 
 			if acceptEntity(phrase, start, set) {
 				name := strings.Join(phrase, " ")
@@ -241,6 +250,14 @@ var calendarWords = map[string]struct{}{
 	"saturday": {}, "sunday": {}, "january": {}, "february": {}, "march": {},
 	"april": {}, "may": {}, "june": {}, "july": {}, "august": {},
 	"september": {}, "october": {}, "november": {}, "december": {},
+	"jan": {}, "feb": {}, "apr": {}, "jun": {}, "jul": {}, "aug": {},
+	"sep": {}, "sept": {}, "oct": {}, "nov": {}, "dec": {},
+	"mon": {}, "tue": {}, "tues": {}, "wed": {}, "thu": {}, "thurs": {}, "fri": {},
+}
+
+func isPersonTitle(w string) bool {
+	_, ok := personTitles[strings.ToLower(strings.Trim(w, "."))]
+	return ok
 }
 
 // personTitles are honorifics/titles that precede a person's name.
@@ -255,9 +272,9 @@ var personTitles = map[string]struct{}{
 }
 
 // locationCues is a tiny gazetteer of common place names. It is intentionally
-// small — extend it (or supply a custom EntityRecognizer) for better coverage.
+// small; extend it (or supply a custom EntityRecognizer) for better coverage.
 var locationCues = map[string]struct{}{
-	"america": {}, "united states": {}, "usa": {}, "u.s.": {}, "uk": {},
+	"america": {}, "united states": {}, "usa": {}, "u.s.": {}, "uk": {}, "u.k.": {},
 	"united kingdom": {}, "england": {}, "scotland": {}, "wales": {},
 	"ireland": {}, "france": {}, "germany": {}, "spain": {}, "italy": {},
 	"portugal": {}, "russia": {}, "china": {}, "japan": {}, "india": {},

@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+
+package extractors
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/PuerkitoBio/goquery"
+)
+
+// ldArticle is what we use from a schema.org Article in JSON-LD.
+type ldArticle struct {
+	Headline      string
+	DatePublished string
+	Authors       []string
+	Image         string
+	Description   string
+}
+
+// articleTypes are the schema.org types treated as an article.
+var articleTypes = map[string]bool{
+	"article": true, "newsarticle": true, "blogposting": true, "reportagenewsarticle": true,
+	"analysisnewsarticle": true, "opinionnewsarticle": true, "reviewnewsarticle": true,
+	"backgroundnewsarticle": true, "liveblogposting": true, "scholarlyarticle": true,
+	"techarticle": true, "report": true, "webpage": false,
+}
+
+// jsonLDArticle returns the first schema.org Article found in the page's
+// JSON-LD blocks, including inside @graph arrays.
+func jsonLDArticle(doc *goquery.Document) (ldArticle, bool) {
+	var found ldArticle
+	ok := false
+	doc.Find(`script[type="application/ld+json"]`).EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		var v any
+		if json.Unmarshal([]byte(strings.TrimSpace(s.Text())), &v) != nil {
+			return true
+		}
+		if obj := findArticle(v, 0); obj != nil {
+			found, ok = toLDArticle(obj), true
+			return false
+		}
+		return true
+	})
+	return found, ok
+}
+
+func findArticle(v any, depth int) map[string]any {
+	if depth > 4 {
+		return nil
+	}
+	switch x := v.(type) {
+	case []any:
+		for _, it := range x {
+			if a := findArticle(it, depth+1); a != nil {
+				return a
+			}
+		}
+	case map[string]any:
+		if isArticleType(x["@type"]) {
+			return x
+		}
+		if g, ok := x["@graph"]; ok {
+			return findArticle(g, depth+1)
+		}
+		if m, ok := x["mainEntity"]; ok {
+			return findArticle(m, depth+1)
+		}
+	}
+	return nil
+}
+
+func isArticleType(t any) bool {
+	switch x := t.(type) {
+	case string:
+		return articleTypes[strings.ToLower(x)]
+	case []any:
+		for _, it := range x {
+			if isArticleType(it) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func toLDArticle(m map[string]any) ldArticle {
+	a := ldArticle{
+		Headline:      ldString(m["headline"]),
+		DatePublished: ldString(m["datePublished"]),
+		Description:   ldString(m["description"]),
+		Image:         ldURL(m["image"]),
+	}
+	if a.Headline == "" {
+		a.Headline = ldString(m["name"])
+	}
+	a.Authors = ldNames(m["author"])
+	return a
+}
+
+func ldString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case []any:
+		if len(x) > 0 {
+			return ldString(x[0])
+		}
+	}
+	return ""
+}
+
+// ldURL reads an image given as a URL, an ImageObject, or a list of either.
+func ldURL(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case map[string]any:
+		if u := ldString(x["url"]); u != "" {
+			return u
+		}
+		return ldString(x["contentUrl"])
+	case []any:
+		for _, it := range x {
+			if u := ldURL(it); u != "" {
+				return u
+			}
+		}
+	}
+	return ""
+}
+
+// ldNames reads author names given as strings, Person objects, or lists.
+// Organisations are skipped: they are publishers, not bylines.
+func ldNames(v any) []string {
+	var out []string
+	switch x := v.(type) {
+	case string:
+		if s := strings.TrimSpace(x); s != "" {
+			out = append(out, s)
+		}
+	case map[string]any:
+		if t := strings.ToLower(ldString(x["@type"])); t == "organization" || t == "newsmediaorganization" {
+			return nil
+		}
+		if n := ldString(x["name"]); n != "" {
+			out = append(out, n)
+		}
+	case []any:
+		for _, it := range x {
+			out = append(out, ldNames(it)...)
+		}
+	}
+	return out
+}

@@ -29,8 +29,13 @@ func ExtractMedia(doc *goquery.Document, body *goquery.Selection, pageURL string
 		m.TopImage = urls.Resolve(pageURL, v)
 	} else if v := attrOf(doc, `[itemprop="image"]`, "content"); v != "" {
 		m.TopImage = urls.Resolve(pageURL, v)
+	} else if img := largestImage(body, pageURL); img != "" {
+		m.TopImage = img
 	} else {
-		m.TopImage = largestImage(body, pageURL)
+		// The body cleaner drops <figure>s, so the lead image is often not
+		// in body any more: take the largest clearly sized, non-decorative
+		// image on the page (newspaper4k's minimum is 300x200).
+		m.TopImage = largestSizedImage(doc.Selection, pageURL, 300, 200)
 	}
 
 	m.Images = collectImages(doc, pageURL)
@@ -143,4 +148,38 @@ func isVideoEmbed(src string) bool {
 		strings.Contains(src, "youtu.be") ||
 		strings.Contains(src, "player.vimeo.com") ||
 		strings.Contains(src, "dailymotion.com")
+}
+
+// largestSizedImage returns the largest image in scope that declares at least
+// minW x minH pixels and does not look like a logo, icon, or avatar.
+func largestSizedImage(scope *goquery.Selection, pageURL string, minW, minH int) string {
+	var best string
+	bestArea := 0
+	scope.Find("img").Each(func(_ int, s *goquery.Selection) {
+		src := imageSrc(s)
+		if src == "" || isDecorative(s, src) {
+			return
+		}
+		w, h := dimAttr(s, "width"), dimAttr(s, "height")
+		if w < minW || h < minH {
+			return
+		}
+		if area := w * h; area > bestArea {
+			bestArea, best = area, src
+		}
+	})
+	if best == "" {
+		return ""
+	}
+	return urls.Resolve(pageURL, best)
+}
+
+func isDecorative(s *goquery.Selection, src string) bool {
+	hint := strings.ToLower(src + " " + s.AttrOr("class", "") + " " + s.AttrOr("id", "") + " " + s.AttrOr("alt", ""))
+	for _, w := range []string{"logo", "icon", "avatar", "sprite", "badge", "pixel", "spacer", "author"} {
+		if strings.Contains(hint, w) {
+			return true
+		}
+	}
+	return false
 }

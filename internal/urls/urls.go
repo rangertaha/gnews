@@ -6,7 +6,7 @@
 //
 // The article heuristic is deliberately a per-URL classifier (not a sequence
 // model): the links discovered on a page have no meaningful order, so we judge
-// each on its own shape — a date in the path, a long hyphenated slug, and the
+// each on its own shape: a date in the path, a long hyphenated slug, and the
 // absence of section/tag/pagination markers.
 package urls
 
@@ -51,7 +51,7 @@ func SameHost(a, b string) bool {
 	return ha != "" && ha == hb
 }
 
-// datePathRe matches a /YYYY/MM/ or /YYYY/MM/DD/ segment — a strong article cue.
+// datePathRe matches a /YYYY/MM/ or /YYYY/MM/DD/ segment, a strong article cue.
 var datePathRe = regexp.MustCompile(`/(19|20)\d{2}/\d{1,2}(/\d{1,2})?/`)
 
 // nonArticleSegments are path segments that indicate a listing/section page

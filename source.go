@@ -3,33 +3,69 @@
 package newspaper
 
 import (
+	"encoding/json"
+	"net/url"
+	"path"
 	"sort"
 	"strings"
 	"sync"
 
-	"github.com/gocolly/colly/v2"
+	"github.com/PuerkitoBio/goquery"
 	"github.com/mmcdole/gofeed"
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/rangertaha/newspaper/internal/urls"
 )
 
 // Source represents a news *site* (as opposed to a single Article) and discovers
 // what to read on it: its sections, its RSS/Atom feeds, and candidate article
-// URLs. This mirrors newspaper3k's Source / newspaper.build. See docs/sources.md.
+// URLs. This mirrors newspaper4k's Source / newspaper.build. See docs/sources.md.
 //
-// Build crawls one level into the site using Colly (which gives concurrency,
-// same-domain scoping, and optional robots.txt compliance), then enriches the
-// article list from any feeds it finds.
+// The usual flow is:
+//
+//	s := newspaper.NewSource("https://example.com")
+//	s.Build()             // homepage → categories, feeds, article URLs
+//	s.DownloadArticles()  // fetch every article (concurrently)
+//	s.ParseArticles()     // parse, drop non-articles and duplicates
+//	for _, a := range s.Articles { fmt.Println(a.Title) }
 type Source struct {
 	// URL is the site's base/home URL.
-	URL string `json:"url"`
+	URL string
+
+	// Facts about the site, from its URL and homepage.
+	Domain      string // e.g. "www.cnn.com"
+	Scheme      string // "https"
+	Brand       string // e.g. "cnn"
+	Description string // homepage meta description
+	Favicon     string
+	LogoURL     string
 
 	// Discovered during Build (sorted, de-duplicated).
-	Categories []string `json:"categories"`
-	Feeds      []string `json:"feeds"`
-	Articles   []string `json:"articles"`
+	Categories []string
+	Feeds      []string
+
+	// Articles holds one Article per discovered URL. After Build they are not
+	// downloaded yet; DownloadArticles and ParseArticles fill them in.
+	Articles []*Article
+
+	// HTML is the homepage markup.
+	HTML string
 
 	cfg *Config
+}
+
+// BuildOptions tunes Source.BuildWith.
+type BuildOptions struct {
+	// OnlyHomepage takes links from the homepage only, without visiting the
+	// category pages.
+	OnlyHomepage bool
+	// OnlyInPath keeps only articles under the source URL's path, so that
+	// building "https://example.com/sport/" yields sport articles only.
+	OnlyInPath bool
+	// InputHTML is the homepage HTML to use instead of downloading it.
+	InputHTML string
+	// Limit caps the number of articles (default 5000).
+	Limit int
 }
 
 // NewSource creates a Source with the default configuration.
@@ -39,107 +75,331 @@ func NewSource(url string) *Source {
 
 // NewSourceWithConfig creates a Source with a custom configuration. A nil cfg
 // uses the defaults.
-func NewSourceWithConfig(url string, cfg *Config) *Source {
+func NewSourceWithConfig(rawURL string, cfg *Config) *Source {
 	if cfg == nil {
 		cfg = DefaultConfig()
 	}
-	return &Source{URL: url, cfg: cfg}
+	s := &Source{URL: rawURL, cfg: cfg}
+	if u, err := url.Parse(rawURL); err == nil {
+		s.Domain = u.Hostname()
+		s.Scheme = u.Scheme
+		s.Brand = brand(u.Hostname())
+	}
+	return s
 }
 
-// Build discovers categories, feeds, and article URLs for the site. It crawls
-// the homepage and one level into each discovered section, classifying links
-// with the configured URLClassifier, then parses any feeds for more articles.
-func (s *Source) Build() error {
-	host := strings.TrimPrefix(urls.Host(s.URL), "www.")
+// Config returns the source's configuration.
+func (s *Source) Config() *Config { return s.cfg }
 
-	c := colly.NewCollector(
-		colly.UserAgent(s.cfg.UserAgent),
-		colly.AllowedDomains(host, "www."+host),
-		colly.MaxDepth(2),
-		colly.Async(true),
-	)
-	c.SetRequestTimeout(s.cfg.RequestTimeout)
-	c.IgnoreRobotsTxt = s.cfg.IgnoreRobotsTxt
-	_ = c.Limit(&colly.LimitRule{DomainGlob: "*", Parallelism: max(1, s.cfg.MaxConcurrency)})
+// brand is the registrable name of a host: "www.bbc.co.uk" → "bbc".
+func brand(host string) string {
+	etld1, err := publicsuffix.EffectiveTLDPlusOne(host)
+	if err != nil {
+		return strings.TrimPrefix(host, "www.")
+	}
+	suffix, _ := publicsuffix.PublicSuffix(host)
+	return strings.TrimSuffix(etld1, "."+suffix)
+}
 
-	var (
-		mu       sync.Mutex
-		feeds    = map[string]struct{}{}
-		cats     = map[string]struct{}{}
-		articles = map[string]struct{}{}
-	)
-	classifier := s.cfg.urlClassifier()
+// Build discovers categories, feeds, and article URLs with default options.
+func (s *Source) Build() error { return s.BuildWith(BuildOptions{}) }
 
-	// RSS/Atom feed declarations in the page head.
-	c.OnHTML(`link[rel="alternate"]`, func(e *colly.HTMLElement) {
-		typ := strings.ToLower(e.Attr("type"))
-		if strings.Contains(typ, "rss") || strings.Contains(typ, "atom") || strings.Contains(typ, "xml") {
-			if href := e.Request.AbsoluteURL(e.Attr("href")); href != "" {
-				mu.Lock()
-				feeds[href] = struct{}{}
-				mu.Unlock()
-			}
+// BuildWith discovers the site's categories, feeds, and article URLs. It reads
+// the homepage, visits each category page (unless OnlyHomepage), probes the
+// usual feed locations, reads every feed, and turns the article-shaped links it
+// found into Articles. Articles are not downloaded. With
+// Config.MemoizeArticles, URLs returned by an earlier build of the same site
+// are left out.
+func (s *Source) BuildWith(opts BuildOptions) error {
+	html := opts.InputHTML
+	homeURL := s.URL
+	if html == "" {
+		r, err := newFetcher(s.cfg).fetch(s.URL)
+		if err != nil {
+			return err
 		}
-	})
+		html, homeURL = r.HTML, r.FinalURL
+	}
+	html = toUTF8(html)
+	s.HTML = html
 
-	// Anchor links: classify as article, section (crawl into), or ignore.
-	c.OnHTML("a[href]", func(e *colly.HTMLElement) {
-		href := e.Request.AbsoluteURL(e.Attr("href"))
-		if href == "" || !urls.SameHost(href, s.URL) {
-			return
-		}
-		href = urls.StripFragment(href)
-
-		switch {
-		case classifier.IsArticle(href):
-			mu.Lock()
-			articles[href] = struct{}{}
-			mu.Unlock()
-		case urls.IsSection(href):
-			mu.Lock()
-			_, seen := cats[href]
-			if !seen {
-				cats[href] = struct{}{}
-			}
-			mu.Unlock()
-			if !seen {
-				_ = e.Request.Visit(href) // crawl one level into the section
-			}
-		}
-	})
-
-	if err := c.Visit(s.URL); err != nil {
+	home, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
 		return err
 	}
-	c.Wait()
+	s.Description = firstMetaContent(home, "og:description", "description")
+	s.Favicon, s.LogoURL = siteIcons(home, homeURL)
 
-	// Enrich the article list from discovered feeds.
-	s.Feeds = sortedKeys(feeds)
-	parser := gofeed.NewParser()
-	for _, f := range s.Feeds {
-		feed, err := parser.ParseURL(f)
-		if err != nil {
-			continue // a broken feed should not fail the whole crawl
+	var (
+		mu    sync.Mutex
+		cats  = map[string]struct{}{}
+		feeds = map[string]struct{}{}
+		found = map[string]string{} // article URL → page it was found on
+	)
+	classifier := s.cfg.urlClassifier()
+	scan := func(doc *goquery.Document, pageURL string, collectCats bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, f := range feedLinks(doc, pageURL) {
+			feeds[f] = struct{}{}
 		}
-		for _, item := range feed.Items {
-			if item.Link != "" {
-				articles[urls.StripFragment(item.Link)] = struct{}{}
+		doc.Find("a[href]").Each(func(_ int, e *goquery.Selection) {
+			href := urls.Resolve(pageURL, e.AttrOr("href", ""))
+			if href == "" || !urls.SameHost(href, s.URL) {
+				return
 			}
-		}
+			href = urls.StripFragment(href)
+			switch {
+			case classifier.IsArticle(href):
+				if _, ok := found[href]; !ok {
+					found[href] = pageURL
+				}
+			case collectCats && urls.IsSection(href):
+				cats[href] = struct{}{}
+			}
+		})
+	}
+	scan(home, homeURL, true)
+	s.Categories = sortedKeys(cats)
+
+	if !opts.OnlyHomepage {
+		parallel(s.cfg.MaxConcurrency, s.Categories, func(cat string) {
+			r, err := newFetcher(s.cfg).fetch(cat)
+			if err != nil {
+				return
+			}
+			if doc, err := goquery.NewDocumentFromReader(strings.NewReader(r.HTML)); err == nil {
+				scan(doc, r.FinalURL, false)
+			}
+		})
 	}
 
-	s.Categories = sortedKeys(cats)
-	s.Articles = sortedKeys(articles)
+	// Feeds: the declared ones plus whatever answers at the usual paths.
+	for _, p := range []string{"/feed", "/feeds", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"} {
+		feeds[urls.Resolve(homeURL, p)] = struct{}{}
+	}
+	var good []string
+	parallel(s.cfg.MaxConcurrency, sortedKeys(feeds), func(f string) {
+		items, ok := s.readFeed(f)
+		if !ok {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		good = append(good, f)
+		for _, link := range items {
+			link = urls.StripFragment(link)
+			if _, seen := found[link]; !seen {
+				found[link] = f
+			}
+		}
+	})
+	sort.Strings(good)
+	s.Feeds = good
+
+	list := make([]string, 0, len(found))
+	for u := range found {
+		if opts.OnlyInPath && !inPath(u, s.URL) {
+			continue
+		}
+		list = append(list, u)
+	}
+	sort.Strings(list)
+	limit := opts.Limit
+	if limit <= 0 {
+		limit = 5000
+	}
+	if s.cfg.MemoizeArticles {
+		list = memoize(s.cfg, s.Domain, list, limit)
+	}
+	if len(list) > limit {
+		list = list[:limit]
+	}
+
+	s.Articles = make([]*Article, len(list))
+	for i, u := range list {
+		a := NewArticleWithConfig(u, s.cfg)
+		a.SourceURL = found[u]
+		s.Articles[i] = a
+	}
 	return nil
 }
 
-// ArticleList returns up to limit discovered article URLs (all of them when
-// limit <= 0).
-func (s *Source) ArticleList(limit int) []string {
-	if limit <= 0 || limit >= len(s.Articles) {
-		return s.Articles
+// readFeed downloads and parses one RSS/Atom feed, returning its item links.
+func (s *Source) readFeed(feedURL string) ([]string, bool) {
+	r, err := newFetcher(s.cfg).fetch(feedURL)
+	if err != nil {
+		return nil, false
 	}
-	return s.Articles[:limit]
+	feed, err := gofeed.NewParser().ParseString(r.HTML)
+	if err != nil {
+		return nil, false
+	}
+	var links []string
+	for _, item := range feed.Items {
+		if item.Link != "" && strings.HasPrefix(item.Link, "http") {
+			links = append(links, item.Link)
+		}
+	}
+	return links, true
+}
+
+// DownloadArticles downloads every article concurrently (at most
+// Config.MaxConcurrency at a time). Failures are recorded on each Article's
+// DownloadState and DownloadError rather than returned.
+func (s *Source) DownloadArticles() []*Article {
+	parallel(s.cfg.MaxConcurrency, s.Articles, func(a *Article) { _ = a.Download() })
+	return s.Articles
+}
+
+// ParseArticles parses every downloaded article, then keeps only those that
+// pass IsValidBody, dropping duplicates (same title and text under different
+// URLs).
+func (s *Source) ParseArticles() {
+	parallel(s.cfg.MaxConcurrency, s.Articles, func(a *Article) {
+		if a.DownloadState == Success {
+			_ = a.Parse()
+		}
+	})
+	seen := map[string]struct{}{}
+	// A new slice: callers may still hold the one DownloadArticles returned.
+	kept := make([]*Article, 0, len(s.Articles))
+	for _, a := range s.Articles {
+		if !a.IsValidBody() {
+			continue
+		}
+		fp := a.Fingerprint()
+		if _, dup := seen[fp]; dup {
+			continue
+		}
+		seen[fp] = struct{}{}
+		kept = append(kept, a)
+	}
+	s.Articles = kept
+}
+
+// Size returns the number of articles.
+func (s *Source) Size() int { return len(s.Articles) }
+
+// ArticleURLs returns the URL of every article.
+func (s *Source) ArticleURLs() []string {
+	out := make([]string, len(s.Articles))
+	for i, a := range s.Articles {
+		out[i] = a.URL
+	}
+	return out
+}
+
+// ArticleList returns up to limit article URLs (all of them when limit <= 0).
+func (s *Source) ArticleList(limit int) []string {
+	all := s.ArticleURLs()
+	if limit <= 0 || limit >= len(all) {
+		return all
+	}
+	return all[:limit]
+}
+
+// CleanMemoCache forgets the article URLs remembered for this site, so the
+// next Build returns all of them again.
+func (s *Source) CleanMemoCache() error { return clearMemo(s.cfg, s.Domain) }
+
+// MarshalJSON emits the site facts plus the categories, feeds, and article
+// URLs.
+func (s *Source) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		URL         string   `json:"url"`
+		Domain      string   `json:"domain"`
+		Brand       string   `json:"brand"`
+		Description string   `json:"description"`
+		Favicon     string   `json:"favicon"`
+		LogoURL     string   `json:"logo_url"`
+		Categories  []string `json:"categories"`
+		Feeds       []string `json:"feeds"`
+		Articles    []string `json:"articles"`
+	}{s.URL, s.Domain, s.Brand, s.Description, s.Favicon, s.LogoURL,
+		nonNil(s.Categories), nonNil(s.Feeds), s.ArticleURLs()})
+}
+
+// feedLinks returns the RSS/Atom feeds a page declares in <link rel=alternate>.
+func feedLinks(doc *goquery.Document, pageURL string) []string {
+	var out []string
+	doc.Find(`link[rel="alternate"]`).Each(func(_ int, e *goquery.Selection) {
+		typ := strings.ToLower(e.AttrOr("type", ""))
+		if strings.Contains(typ, "rss") || strings.Contains(typ, "atom") || strings.Contains(typ, "xml") {
+			if href := urls.Resolve(pageURL, e.AttrOr("href", "")); href != "" {
+				out = append(out, href)
+			}
+		}
+	})
+	return out
+}
+
+func firstMetaContent(doc *goquery.Document, names ...string) string {
+	for _, n := range names {
+		sel := doc.Find(`meta[property="` + n + `"], meta[name="` + n + `"]`).First()
+		if v := strings.TrimSpace(sel.AttrOr("content", "")); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// siteIcons returns the homepage's favicon and its best logo-like image.
+func siteIcons(doc *goquery.Document, pageURL string) (favicon, logo string) {
+	if h := doc.Find(`link[rel~="icon"]`).First().AttrOr("href", ""); h != "" {
+		favicon = urls.Resolve(pageURL, h)
+	}
+	for _, sel := range []string{`link[rel="apple-touch-icon"]`, `meta[property="og:logo"]`, `meta[itemprop="logo"]`} {
+		e := doc.Find(sel).First()
+		if v := e.AttrOr("href", e.AttrOr("content", "")); v != "" {
+			return favicon, urls.Resolve(pageURL, v)
+		}
+	}
+	doc.Find("img").EachWithBreak(func(_ int, e *goquery.Selection) bool {
+		hint := strings.ToLower(e.AttrOr("class", "") + " " + e.AttrOr("id", "") + " " + e.AttrOr("alt", "") + " " + e.AttrOr("src", ""))
+		if strings.Contains(hint, "logo") {
+			if src := e.AttrOr("src", ""); src != "" {
+				logo = urls.Resolve(pageURL, src)
+				return false
+			}
+		}
+		return true
+	})
+	return favicon, logo
+}
+
+// inPath reports whether article lives on base's host under base's path.
+func inPath(article, base string) bool {
+	a, err1 := url.Parse(article)
+	b, err2 := url.Parse(base)
+	if err1 != nil || err2 != nil || !urls.SameHost(article, base) {
+		return false
+	}
+	dir := b.Path
+	if ext := path.Ext(dir); ext == ".html" || ext == ".php" {
+		dir = path.Dir(dir)
+	}
+	dir = strings.Trim(dir, "/")
+	if dir == "" {
+		return true
+	}
+	return strings.HasPrefix(strings.Trim(a.Path, "/")+"/", dir+"/")
+}
+
+// parallel runs fn over items with at most n goroutines.
+func parallel[T any](n int, items []T, fn func(T)) {
+	n = max(1, n)
+	sem := make(chan struct{}, n)
+	var wg sync.WaitGroup
+	for _, it := range items {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(it T) {
+			defer func() { <-sem; wg.Done() }()
+			fn(it)
+		}(it)
+	}
+	wg.Wait()
 }
 
 func sortedKeys(set map[string]struct{}) []string {

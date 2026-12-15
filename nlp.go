@@ -31,6 +31,14 @@ func (defaultKeyworder) Keywords(title, text, lang string, max int) []string {
 	return nlp.Keywords(title, text, lang, max)
 }
 
+func (defaultKeyworder) KeywordScores(title, text, lang string, max int) map[string]float64 {
+	out := map[string]float64{}
+	for _, s := range nlp.ScoredKeywords(title, text, lang, max) {
+		out[s.Word] = s.Score
+	}
+	return out
+}
+
 // defaultSummarizer scores sentences (Luhn + title overlap + position).
 type defaultSummarizer struct{}
 

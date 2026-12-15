@@ -7,9 +7,9 @@
 // Why this package is central: "stopwords" are the ultra-common words of a
 // language (the, is, and). Two very different stages depend on counting them:
 //
-//   - Content extraction scores DOM nodes by stopword density — prose is dense
+//   - Content extraction scores DOM nodes by stopword density: prose is dense
 //     with stopwords, boilerplate is not.
-//   - NLP keyword extraction does the inverse — it removes stopwords so that
+//   - NLP keyword extraction does the inverse: it removes stopwords so that
 //     only content-bearing words remain to be ranked.
 //
 // Because the word list is per-language, swapping the language swaps the
@@ -24,6 +24,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 )
 
 // dataFS holds the stopword word lists, one file per language, named
@@ -40,6 +41,9 @@ const defaultLang = "en"
 type Set struct {
 	lang  string
 	words map[string]struct{}
+	// maxRunes is the longest stopword in runes, bounding the greedy
+	// longest-match segmenter used for scripts written without spaces.
+	maxRunes int
 }
 
 // WordStats summarizes a tokenized text. The content extractor scores nodes on
@@ -140,16 +144,75 @@ func (s *Set) Has(word string) bool {
 // tokenization is used for counting, keywords, and summaries so the notion of a
 // "word" is consistent across the library.
 //
-// Note: this assumes space/punctuation-delimited scripts. Languages without word
-// boundaries (Chinese, Japanese, Thai) need a dedicated segmenter; see the
-// Tokenizer seam in the root package.
+// Scripts written without spaces (Chinese, Japanese, Thai, ...) have no word
+// boundaries to split on. Runs of those characters are segmented greedily: at
+// each position the longest stopword that matches is taken as one token,
+// otherwise a single character is. That is far cruder than a dictionary
+// segmenter, but it is enough for stopword density, which is all extraction
+// needs.
 func (s *Set) Tokenize(text string) []string {
-	return tokenize(text)
+	var out []string
+	for _, tok := range tokenize(text) {
+		if !hasUnspaced(tok) {
+			out = append(out, tok)
+			continue
+		}
+		out = append(out, s.segment(tok)...)
+	}
+	return out
+}
+
+// segment splits a token that contains unspaced-script characters.
+func (s *Set) segment(tok string) []string {
+	rs := []rune(tok)
+	var out []string
+	var latin []rune
+	flush := func() {
+		if len(latin) > 0 {
+			out = append(out, string(latin))
+			latin = latin[:0]
+		}
+	}
+	for i := 0; i < len(rs); {
+		if !isUnspaced(rs[i]) {
+			latin = append(latin, rs[i])
+			i++
+			continue
+		}
+		flush()
+		n := 1
+		for l := min(s.maxRunes, len(rs)-i); l > 1; l-- {
+			if _, ok := s.words[string(rs[i:i+l])]; ok {
+				n = l
+				break
+			}
+		}
+		out = append(out, string(rs[i:i+n]))
+		i += n
+	}
+	flush()
+	return out
+}
+
+func hasUnspaced(tok string) bool {
+	for _, r := range tok {
+		if isUnspaced(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// isUnspaced reports whether r belongs to a script normally written without
+// spaces between words.
+func isUnspaced(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana,
+		unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
 }
 
 // Stats tokenizes text and counts how many tokens are stopwords.
 func (s *Set) Stats(text string) WordStats {
-	tokens := tokenize(text)
+	tokens := s.Tokenize(text)
 	stats := WordStats{WordCount: len(tokens)}
 	for _, t := range tokens {
 		if _, ok := s.words[t]; ok {
@@ -169,18 +232,23 @@ func load(code string) *Set {
 	defer func() { _ = f.Close() }()
 
 	words := make(map[string]struct{})
+	maxRunes := 1
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		words[strings.ToLower(line)] = struct{}{}
+		w := strings.ToLower(line)
+		words[w] = struct{}{}
+		if n := len([]rune(w)); n > maxRunes && hasUnspaced(w) {
+			maxRunes = n
+		}
 	}
 	if scanner.Err() != nil {
 		return nil
 	}
-	return &Set{lang: code, words: words}
+	return &Set{lang: code, words: words, maxRunes: maxRunes}
 }
 
 // normalizeLang lowercases and strips any region subtag: "EN" → "en",
@@ -202,3 +270,71 @@ func tokenize(text string) []string {
 		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
 	})
 }
+
+// Detect guesses the language of text from which stopword list covers most of
+// its words, and returns "" when the text is too short or matches no list
+// well. It is used when a page does not declare its language: extraction is
+// driven by stopword density, so scoring a French page with English stopwords
+// would find no article at all.
+func Detect(text string) string {
+	if len(text) > detectSample {
+		cut := detectSample
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = text[:cut]
+	}
+	tokens := tokenize(text)
+	unspaced := false
+	for _, t := range tokens {
+		if hasUnspaced(t) {
+			unspaced = true
+			break
+		}
+	}
+
+	counts := func(toks []string) map[string]int {
+		freq := make(map[string]int, len(toks)/2)
+		for _, t := range toks {
+			freq[t]++
+		}
+		return freq
+	}
+	shared := counts(tokens)
+
+	best, bestScore := "", 0.0
+	for _, code := range Available() {
+		set := For(code)
+		toks, freq := tokens, shared
+		if unspaced {
+			// Segmentation depends on the list, so tokenize per language.
+			toks = set.Tokenize(text)
+			freq = counts(toks)
+		}
+		if len(toks) < detectMinWords {
+			continue
+		}
+		// Count each distinct stopword at most 10 times: big lists that
+		// happen to contain a few common foreign words should not win on
+		// those words alone.
+		hits := 0
+		for w, n := range freq {
+			if _, ok := set.words[w]; ok {
+				hits += min(n, 10)
+			}
+		}
+		if score := float64(hits) / float64(len(toks)); score > bestScore {
+			best, bestScore = code, score
+		}
+	}
+	if bestScore < detectMinScore {
+		return ""
+	}
+	return best
+}
+
+const (
+	detectSample   = 8000 // bytes of text examined
+	detectMinWords = 15
+	detectMinScore = 0.15
+)

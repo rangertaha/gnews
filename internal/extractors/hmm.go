@@ -15,7 +15,7 @@ import (
 // We model the page's blocks (in document order) as a sequence of observations
 // emitted by a 2-state hidden process: each block is either Content or
 // Boilerplate. The transition probabilities make "content" sticky, encoding the
-// fact that an article body is a single contiguous run — a prior the per-block
+// fact that an article body is a single contiguous run, a prior the per-block
 // density heuristic lacks. We decode the most likely state sequence with
 // Viterbi and join the Content blocks.
 //

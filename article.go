@@ -3,13 +3,48 @@
 package newspaper
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/antchfx/htmlquery"
+
+	"github.com/rangertaha/newspaper/internal/extractors"
+	"github.com/rangertaha/newspaper/internal/nlp"
+	"github.com/rangertaha/newspaper/internal/stopwords"
+	"github.com/rangertaha/newspaper/internal/urls"
 )
+
+// DownloadState records how an Article's download went.
+type DownloadState int
+
+const (
+	// NotStarted means Download (or SetHTML) has not run yet.
+	NotStarted DownloadState = iota
+	// Success means HTML is available.
+	Success
+	// Failed means the last Download attempt failed; see DownloadError.
+	Failed
+)
+
+func (s DownloadState) String() string {
+	switch s {
+	case Success:
+		return "success"
+	case Failed:
+		return "failed"
+	default:
+		return "not_started"
+	}
+}
 
 // Article is the central type: it represents one web article and walks it
 // through the pipeline. The three stages mirror newspaper3k and are meant to be
@@ -24,44 +59,64 @@ import (
 // and call SetHTML before Parse.
 //
 // The struct's exported fields are the result of parsing; they are populated as
-// each stage runs. Fields are JSON-tagged so the whole Article serialises
-// cleanly (the raw HTML and internal DOM are excluded).
+// each stage runs. An Article marshals to the same JSON object newspaper4k's
+// Article.to_json produces (see MarshalJSON).
 type Article struct {
-	// URL is the address requested.
-	URL string `json:"url"`
+	// URL is the address of the article. It changes when a read-more link is
+	// followed.
+	URL string
+	// OriginalURL is the URL the Article was created with.
+	OriginalURL string
+	// SourceURL is the site or section page the article was found on, when it
+	// came from a Source.
+	SourceURL string
+	// ReadMoreLink is an XPath expression selecting a "read more" link. When
+	// set, Download follows the first match and parses that page instead.
+	// Use it for sites whose article URL shows only a teaser.
+	ReadMoreLink string
 
 	// Metadata (filled by Parse).
-	Title        string    `json:"title"`
-	Authors      []string  `json:"authors"`
-	PublishDate  time.Time `json:"publish_date"`
-	Description  string    `json:"description"`
-	MetaKeywords []string  `json:"meta_keywords"`
-	Language     string    `json:"language"`
-	CanonicalURL string    `json:"canonical_url"`
-	Favicon      string    `json:"favicon"`
-	SiteName     string    `json:"site_name"`
-	Tags         []string  `json:"tags"`
+	Title        string
+	Authors      []string
+	PublishDate  time.Time // zero when unknown
+	Description  string
+	MetaKeywords []string
+	Language     string // language used for extraction and NLP
+	MetaLang     string // language the page declares, if any
+	CanonicalURL string
+	Favicon      string
+	SiteName     string
+	Tags         []string
+	MetaImg      string            // og:image / twitter:image
+	MetaData     map[string]string // every named <meta> tag
 
 	// Body and media (filled by Parse).
-	Text     string   `json:"text"`
-	TopImage string   `json:"top_image"`
-	Images   []string `json:"images"`
-	Movies   []string `json:"movies"`
+	Text        string
+	ArticleHTML string // the body as HTML (cleaned when Config.CleanArticleHTML)
+	TopImage    string
+	Images      []string
+	Movies      []string
 
 	// NLP results (filled by NLP).
-	Keywords []string `json:"keywords"`
-	Summary  string   `json:"summary"`
-	Entities []Entity `json:"entities"`
+	Keywords      []string
+	KeywordScores map[string]float64
+	Summary       string
+	Entities      []Entity
 
-	// HTML is the downloaded markup, kept for re-parsing but excluded from JSON.
-	HTML string `json:"-"`
+	// HTML is the downloaded markup.
+	HTML string
 
-	cfg          *Config
-	finalURL     string
-	doc          *goquery.Document
-	topNode      *goquery.Selection
-	isDownloaded bool
-	isParsed     bool
+	// Download bookkeeping.
+	DownloadState DownloadState
+	DownloadError string   // message of the last failed Download
+	History       []string // redirect chain that led to URL
+
+	cfg      *Config
+	finalURL string
+	doc      *goquery.Document
+	topNode  *goquery.Selection
+	metaType string
+	isParsed bool
 }
 
 // NewArticle creates an Article for url using the default configuration.
@@ -75,37 +130,96 @@ func NewArticleWithConfig(url string, cfg *Config) *Article {
 	if cfg == nil {
 		cfg = DefaultConfig()
 	}
-	return &Article{URL: url, cfg: cfg}
+	return &Article{URL: url, OriginalURL: url, cfg: cfg}
 }
 
 // Download fetches the page via the configured Downloader and stores its HTML.
+// If ReadMoreLink is set, the first link it selects is followed and that page
+// replaces the original.
 func (a *Article) Download() error {
-	html, finalURL, err := a.cfg.downloader().Download(a.URL)
+	html, finalURL, history, err := a.fetch(a.URL)
 	if err != nil {
+		a.DownloadState = Failed
+		a.DownloadError = err.Error()
+		a.isParsed = false
 		return err
 	}
-	a.HTML = html
-	a.finalURL = finalURL
-	a.isDownloaded = true
+	html = toUTF8(html)
+	a.HTML, a.finalURL, a.History = html, finalURL, history
+
+	if a.ReadMoreLink != "" {
+		if next := readMoreURL(html, a.ReadMoreLink, finalURL); next != "" && canFollow(finalURL, next) {
+			// A broken read-more link keeps the teaser rather than failing.
+			if h, f, hist, err := a.fetch(next); err == nil {
+				a.HTML, a.finalURL, a.URL = toUTF8(h), f, next
+				a.History = append(a.History, hist...)
+			}
+		}
+	}
+
+	a.DownloadState = Success
+	a.DownloadError = ""
+	a.isParsed = false
 	return nil
+}
+
+// fetch downloads one URL, keeping the redirect history when the default
+// downloader is in use.
+func (a *Article) fetch(rawURL string) (html, finalURL string, history []string, err error) {
+	if a.cfg.Downloader == nil {
+		cfg := a.cfg
+		if a.SourceURL == "" && !cfg.IgnoreRobotsTxt {
+			// Requested directly, not discovered by a crawl: robots.txt
+			// does not apply (see Config.IgnoreRobotsTxt).
+			cfg = cfg.Clone()
+			cfg.IgnoreRobotsTxt = true
+		}
+		r, err := newFetcher(cfg).fetch(rawURL)
+		if err != nil {
+			return "", "", nil, err
+		}
+		return r.HTML, r.FinalURL, r.History, nil
+	}
+	html, finalURL, err = a.cfg.Downloader.Download(rawURL)
+	return html, finalURL, nil, err
+}
+
+// readMoreURL evaluates xpath against html and returns the first matching
+// element's href, resolved against base.
+func readMoreURL(html, xpath, base string) string {
+	doc, err := htmlquery.Parse(strings.NewReader(html))
+	if err != nil {
+		return ""
+	}
+	nodes, err := htmlquery.QueryAll(doc, xpath)
+	if err != nil {
+		return ""
+	}
+	for _, n := range nodes {
+		if href := htmlquery.SelectAttr(n, "href"); href != "" {
+			return urls.Resolve(base, href)
+		}
+	}
+	return ""
 }
 
 // SetHTML supplies HTML directly, bypassing the network. Use it to parse cached
 // or fixture markup. The article's URL (if set) is used to resolve relative
 // links.
 func (a *Article) SetHTML(html string) {
-	a.HTML = html
+	a.HTML = toUTF8(html)
 	if a.finalURL == "" {
 		a.finalURL = a.URL
 	}
-	a.isDownloaded = true
+	a.DownloadState = Success
+	a.isParsed = false
 }
 
 // Parse turns the downloaded HTML into structured fields: metadata, body text,
 // and media. Call Download or SetHTML first.
 func (a *Article) Parse() error {
-	if !a.isDownloaded {
-		return errors.New("newspaper: Parse called before Download/SetHTML")
+	if a.DownloadState != Success {
+		return errors.New("newspaper: Parse called before a successful Download/SetHTML")
 	}
 
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(a.HTML))
@@ -119,10 +233,13 @@ func (a *Article) Parse() error {
 		pageURL = a.URL
 	}
 
-	// Metadata first — it also yields the page language we feed to extraction.
+	// Metadata first, since it also yields the page language we feed to extraction.
 	md := a.cfg.metadataExtractor().Extract(doc, pageURL)
-	a.Title = md.Title
+	a.Title = truncate(md.Title, a.cfg.MaxTitle)
 	a.Authors = md.Authors
+	if a.cfg.MaxAuthors > 0 && len(a.Authors) > a.cfg.MaxAuthors {
+		a.Authors = a.Authors[:a.cfg.MaxAuthors]
+	}
 	a.PublishDate = md.PublishDate
 	a.Description = md.Description
 	a.MetaKeywords = md.MetaKeywords
@@ -130,12 +247,21 @@ func (a *Article) Parse() error {
 	a.Favicon = md.Favicon
 	a.SiteName = md.SiteName
 	a.Tags = md.Tags
+	a.MetaImg = md.MetaImage
+	a.MetaData = md.Data
+	a.MetaLang = md.Language
+	a.metaType = md.Type
 
 	// Resolve the working language: explicit config wins, then the page's own
 	// declaration, then English.
 	a.Language = a.cfg.Language
 	if a.Language == "" {
 		a.Language = md.Language
+	}
+	if a.Language == "" {
+		// Undeclared: guess from the paragraphs, so a French page is not
+		// scored against English stopwords (which would find no article).
+		a.Language = stopwords.Detect(doc.Find("p").Text())
 	}
 	if a.Language == "" {
 		a.Language = "en"
@@ -146,15 +272,23 @@ func (a *Article) Parse() error {
 	if err != nil {
 		return fmt.Errorf("newspaper: extract content: %w", err)
 	}
-	a.Text = content.Text
+	a.Text = truncate(trimHeadMatter(content.Text, a.Title, a.Authors), a.cfg.MaxText)
 	a.topNode = content.TopNode
+	if a.topNode != nil && a.topNode.Length() > 0 {
+		a.ArticleHTML = extractors.ArticleHTML(a.topNode, pageURL, a.cfg.CleanArticleHTML)
+	} else {
+		a.ArticleHTML = extractors.ParagraphsHTML(a.Text)
+	}
 
 	// Media.
+	a.TopImage, a.Images, a.Movies = "", nil, nil
 	if a.cfg.FetchImages {
 		media := a.cfg.mediaExtractor().Extract(doc, a.topNode, pageURL)
 		a.TopImage = media.TopImage
 		a.Images = media.Images
 		a.Movies = media.Movies
+	} else {
+		a.TopImage = a.MetaImg
 	}
 
 	a.isParsed = true
@@ -167,8 +301,13 @@ func (a *Article) NLP() error {
 	if !a.isParsed {
 		return errors.New("newspaper: NLP called before Parse")
 	}
-	a.Keywords = a.cfg.keyworder().Keywords(a.Title, a.Text, a.Language, a.cfg.MaxKeywords)
-	a.Summary = a.cfg.summarizer().Summarize(a.Title, a.Text, a.Language, a.cfg.SummarySentences)
+	kw := a.cfg.keyworder()
+	a.Keywords = kw.Keywords(a.Title, a.Text, a.Language, a.cfg.MaxKeywords)
+	a.KeywordScores = nil
+	if ks, ok := kw.(KeywordScorer); ok {
+		a.KeywordScores = ks.KeywordScores(a.Title, a.Text, a.Language, a.cfg.MaxKeywords)
+	}
+	a.Summary = truncate(a.cfg.summarizer().Summarize(a.Title, a.Text, a.Language, a.cfg.SummarySentences), a.cfg.MaxSummary)
 	a.Entities = a.cfg.entityRecognizer().Entities(a.Text, a.Language)
 	return nil
 }
@@ -187,3 +326,230 @@ func (a *Article) Build() error {
 // Config returns the article's configuration, allowing callers to inspect or
 // adjust it before running stages.
 func (a *Article) Config() *Config { return a.cfg }
+
+// ErrNoContent is returned by HasContent's callers when a parsed page has
+// neither a title nor any text, typically a JavaScript-only page or a bot
+// check served instead of the article.
+var ErrNoContent = errors.New("newspaper: no article content found (the page may need JavaScript, or the site served a bot check)")
+
+// HasContent reports whether parsing found a title or some text.
+func (a *Article) HasContent() bool {
+	return strings.TrimSpace(a.Title) != "" || strings.TrimSpace(a.Text) != ""
+}
+
+// IsParsed reports whether Parse has completed since the last download.
+func (a *Article) IsParsed() bool { return a.isParsed }
+
+// IsValidURL reports whether the URL has the shape of a news article (a date in
+// the path, a long slug, or a numeric story id) rather than a section, tag, or
+// utility page.
+func (a *Article) IsValidURL() bool { return a.cfg.urlClassifier().IsArticle(a.URL) }
+
+// IsMediaNews reports whether the URL points at media-centred content (video,
+// gallery, slideshow, …), which is allowed to have little text.
+func (a *Article) IsMediaNews() bool {
+	for _, s := range []string{"/video", "/slide", "/gallery", "/powerpoint", "/fashion", "/glamour", "/cloth"} {
+		if strings.Contains(a.URL, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsValidBody reports whether the parsed article is substantial enough to be a
+// real article: an og:type of "article" with enough words, or else a two-word
+// title, at least Config.MinBodyWords words and Config.MinBodySentences
+// sentences. Media pages (IsMediaNews) may have no text.
+func (a *Article) IsValidBody() bool {
+	if !a.isParsed {
+		return false
+	}
+	words := len(strings.Fields(a.Text))
+	if a.metaType == "article" && words > a.cfg.MinBodyWords {
+		return true
+	}
+	if a.Text == "" && !a.IsMediaNews() {
+		return false
+	}
+	if len(strings.Fields(a.Title)) < 2 {
+		return false
+	}
+	if words < a.cfg.MinBodyWords {
+		return false
+	}
+	if len(nlp.SplitSentences(a.Text)) < a.cfg.MinBodySentences {
+		return false
+	}
+	return a.HTML != ""
+}
+
+// Fingerprint is a hash of the title and text, used to spot the same story
+// published under different URLs.
+func (a *Article) Fingerprint() string {
+	h := sha256.Sum256([]byte(strings.TrimSpace(a.Title) + "\x00" + strings.TrimSpace(a.Text)))
+	return hex.EncodeToString(h[:])
+}
+
+// JSONFields are the keys of an Article's JSON object, in order. They match
+// newspaper4k's Article.to_json, so output from either tool can be consumed by
+// the same code. Extra keys this library adds come after them.
+var JSONFields = []string{
+	"url", "read_more_link", "language", "title", "top_image", "meta_img",
+	"images", "movies", "keywords", "meta_keywords", "tags", "authors",
+	"publish_date", "summary", "meta_description", "meta_lang",
+	"meta_favicon", "meta_site_name", "canonical_link", "text",
+}
+
+// Field returns the value of one JSONFields key. Lists are never nil, and
+// publish_date is an RFC 3339 string or nil.
+func (a *Article) Field(name string) any {
+	switch name {
+	case "url":
+		return a.URL
+	case "read_more_link":
+		return a.ReadMoreLink
+	case "language":
+		return a.Language
+	case "title":
+		return a.Title
+	case "top_image":
+		return a.TopImage
+	case "meta_img":
+		return a.MetaImg
+	case "images":
+		return nonNil(a.Images)
+	case "movies":
+		return nonNil(a.Movies)
+	case "keywords":
+		return nonNil(a.Keywords)
+	case "meta_keywords":
+		return nonNil(a.MetaKeywords)
+	case "tags":
+		return nonNil(a.Tags)
+	case "authors":
+		return nonNil(a.Authors)
+	case "publish_date":
+		if a.PublishDate.IsZero() {
+			return nil
+		}
+		return a.PublishDate.Format(time.RFC3339)
+	case "summary":
+		return a.Summary
+	case "meta_description":
+		return a.Description
+	case "meta_lang":
+		return a.MetaLang
+	case "meta_favicon":
+		return a.Favicon
+	case "meta_site_name":
+		return a.SiteName
+	case "canonical_link":
+		return a.CanonicalURL
+	case "text":
+		return a.Text
+	}
+	return nil
+}
+
+// MarshalJSON emits the JSONFields in order, then this library's extras:
+// keyword_scores and entities.
+func (a *Article) MarshalJSON() ([]byte, error) {
+	var b strings.Builder
+	b.WriteByte('{')
+	write := func(key string, v any) error {
+		if b.Len() > 1 {
+			b.WriteByte(',')
+		}
+		k, _ := json.Marshal(key)
+		var val bytes.Buffer
+		enc := json.NewEncoder(&val)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(v); err != nil {
+			return err
+		}
+		b.Write(k)
+		b.WriteByte(':')
+		b.Write(bytes.TrimRight(val.Bytes(), "\n"))
+		return nil
+	}
+	for _, f := range JSONFields {
+		if err := write(f, a.Field(f)); err != nil {
+			return nil, err
+		}
+	}
+	scores := a.KeywordScores
+	if scores == nil {
+		scores = map[string]float64{}
+	}
+	if err := write("keyword_scores", scores); err != nil {
+		return nil, err
+	}
+	ents := a.Entities
+	if ents == nil {
+		ents = []Entity{}
+	}
+	if err := write("entities", ents); err != nil {
+		return nil, err
+	}
+	b.WriteByte('}')
+	return []byte(b.String()), nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// truncate cuts s to at most n characters (runes); n <= 0 means no limit.
+func truncate(s string, n int) string {
+	if n <= 0 || utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
+}
+
+// trimHeadMatter drops leading paragraphs that repeat the headline or are the
+// byline ("By Jane Reporter", "Por Lucía Ferrer | 21 oct 2026"): extractors
+// that take the whole article container pick them up, but they are metadata,
+// already in Title and Authors, not body text.
+func trimHeadMatter(text, title string, authors []string) string {
+	paras := strings.Split(text, "\n\n")
+	normTitle := normText(title)
+	drop := 0
+	for drop < len(paras) && drop < 3 {
+		p := strings.TrimSpace(paras[drop])
+		np := normText(p)
+		switch {
+		case np == "":
+		case normTitle != "" && np == normTitle:
+		case len(strings.Fields(p)) <= 12 && mentionsAll(np, authors):
+		default:
+			return strings.Join(paras[drop:], "\n\n")
+		}
+		drop++
+	}
+	return strings.Join(paras[drop:], "\n\n")
+}
+
+// mentionsAll reports whether the normalised text names every author (and
+// there is at least one).
+func mentionsAll(norm string, authors []string) bool {
+	if len(authors) == 0 {
+		return false
+	}
+	for _, a := range authors {
+		if na := normText(a); na == "" || !strings.Contains(norm, na) {
+			return false
+		}
+	}
+	return true
+}
+
+// normText lowercases s and keeps only letters and digits, single-spaced.
+func normText(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	}), " ")
+}

@@ -31,11 +31,32 @@ func cleanBody(sel *goquery.Selection, set *stopwords.Set, _ Options) {
 
 	// Remove link-dominated children (related-link boxes, tag clouds, menus
 	// that survived the structural pass).
-	sel.Find("ul, ol, div, section, p").Each(func(_ int, s *goquery.Selection) {
+	sel.Find("ul, ol, p").Each(func(_ int, s *goquery.Selection) {
 		if highLinkDensity(s, set) {
 			s.Remove()
 		}
 	})
+	// Containers are judged by the share of their words that are links: the
+	// goose formula above grows with the number of links, so it would throw
+	// away a long block of prose that merely has many inline links.
+	sel.Find("div, section").Each(func(_ int, s *goquery.Selection) {
+		if linkWordShare(s) > 0.5 {
+			s.Remove()
+		}
+	})
+}
+
+// linkWordShare is the fraction of sel's words that sit inside links.
+func linkWordShare(sel *goquery.Selection) float64 {
+	words := wordCount(sel.Text())
+	if words == 0 {
+		return 0
+	}
+	linkWords := 0
+	sel.Find("a").Each(func(_ int, a *goquery.Selection) {
+		linkWords += wordCount(a.Text())
+	})
+	return float64(linkWords) / float64(words)
 }
 
 // nodeText emits the article text from a cleaned subtree by joining its block

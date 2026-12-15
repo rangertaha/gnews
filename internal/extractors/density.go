@@ -102,9 +102,92 @@ func Density(doc *goquery.Document, set *stopwords.Set, opts Options) Result {
 		return Result{}
 	}
 
-	topSel := selByNode[top]
+	topSel := complementSiblings(selByNode[top], set)
 	cleanBody(topSel, set, opts)
 	return Result{Text: nodeText(topSel, opts), TopNode: topSel}
+}
+
+// complementSiblings handles bodies split across sibling containers (a common
+// layout: <div class="group"> after <div class="group">). Like newspaper's
+// sibling step, it measures the top node's paragraphs and then takes the
+// paragraphs of the top node's siblings that are at least 30% as dense in
+// stopwords, before and after it. When any are found it returns a detached
+// container holding copies of them and the top node, in document order;
+// otherwise it returns a copy of top. Either way the result is detached from
+// the document, so it can be cleaned without side effects.
+func complementSiblings(top *goquery.Selection, set *stopwords.Set) *goquery.Selection {
+	var total, count int
+	top.Find("p").Each(func(_ int, p *goquery.Selection) {
+		if st := set.Stats(p.Text()); st.StopwordCount > 2 && !highLinkDensity(p, set) {
+			total += st.StopwordCount
+			count++
+		}
+	})
+	if count == 0 {
+		return detached(top)
+	}
+	baseline := float64(total) / float64(count) * 0.3
+
+	qualifying := func(sib *goquery.Selection) []*html.Node {
+		// Only the paragraphs are judged on link density: goose's formula
+		// scales with the number of links, so a whole block of ordinary
+		// prose with inline links would look like a link list.
+		if sib.Is(junkSelector) {
+			return nil
+		}
+		var out []*html.Node
+		check := func(p *goquery.Selection) {
+			if p.Closest(junkSelector).Length() > 0 {
+				return
+			}
+			if float64(set.Stats(p.Text()).StopwordCount) > baseline && !highLinkDensity(p, set) {
+				out = append(out, p.Get(0))
+			}
+		}
+		if goquery.NodeName(sib) == "p" {
+			check(sib)
+		} else {
+			sib.Find("p").Each(func(_ int, p *goquery.Selection) { check(p) })
+		}
+		return out
+	}
+
+	var before, after []*html.Node
+	top.PrevAll().Each(func(_ int, sib *goquery.Selection) {
+		before = append(qualifying(sib), before...) // PrevAll walks backwards
+	})
+	top.NextAll().Each(func(_ int, sib *goquery.Selection) {
+		after = append(after, qualifying(sib)...)
+	})
+	if len(before) == 0 && len(after) == 0 {
+		return detached(top)
+	}
+
+	wrap := &html.Node{Type: html.ElementNode, Data: "div"}
+	for _, n := range before {
+		wrap.AppendChild(cloneNode(n))
+	}
+	wrap.AppendChild(cloneNode(top.Get(0)))
+	for _, n := range after {
+		wrap.AppendChild(cloneNode(n))
+	}
+	return goquery.NewDocumentFromNode(wrap).Selection
+}
+
+// detached returns a deep copy of sel's node, so that cleaning it does not
+// alter the page document (later stages still need its images and links).
+func detached(sel *goquery.Selection) *goquery.Selection {
+	return goquery.NewDocumentFromNode(cloneNode(sel.Get(0))).Selection
+}
+
+// cloneNode deep-copies n, detached from its tree.
+func cloneNode(n *html.Node) *html.Node {
+	c := &html.Node{Type: n.Type, DataAtom: n.DataAtom, Data: n.Data, Namespace: n.Namespace}
+	c.Attr = append([]html.Attribute(nil), n.Attr...)
+	for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
+		c.AppendChild(cloneNode(ch))
+	}
+	return c
 }
 
 // highLinkDensity reports whether sel is dominated by link text, using the

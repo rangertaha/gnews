@@ -3,8 +3,10 @@
 package extractors
 
 import (
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/araddon/dateparse"
@@ -25,16 +27,20 @@ type Meta struct {
 	Favicon      string
 	SiteName     string
 	Tags         []string
+	MetaImage    string            // og:image / twitter:image, resolved
+	Type         string            // og:type, e.g. "article"
+	Data         map[string]string // every <meta name|property=…> on the page
 }
 
 // ExtractMetadata recovers structured fields from doc. For each field it tries
-// sources from most reliable to least and takes the first hit — see
+// sources from most reliable to least and takes the first hit; see
 // docs/metadata.md. pageURL resolves relative links.
 func ExtractMetadata(doc *goquery.Document, pageURL string) Meta {
+	ld, _ := jsonLDArticle(doc)
 	m := Meta{
-		Title:        extractTitle(doc),
-		Authors:      extractAuthors(doc),
-		PublishDate:  extractDate(doc, pageURL),
+		Title:        extractTitle(doc, ld),
+		Authors:      extractAuthors(doc, ld),
+		PublishDate:  extractDate(doc, pageURL, ld),
 		Description:  firstMeta(doc, "og:description", "twitter:description", "description"),
 		MetaKeywords: splitCSV(firstMeta(doc, "keywords", "news_keywords")),
 		Language:     extractLanguage(doc),
@@ -42,14 +48,28 @@ func ExtractMetadata(doc *goquery.Document, pageURL string) Meta {
 		Favicon:      extractFavicon(doc, pageURL),
 		SiteName:     firstMeta(doc, "og:site_name", "application-name"),
 		Tags:         extractTags(doc),
+		Type:         strings.ToLower(firstMeta(doc, "og:type")),
+		Data:         allMeta(doc),
+	}
+	if v := firstMeta(doc, "og:image", "og:image:url", "twitter:image", "twitter:image:src"); v != "" {
+		m.MetaImage = urls.Resolve(pageURL, v)
+	} else if ld.Image != "" {
+		m.MetaImage = urls.Resolve(pageURL, ld.Image)
+	}
+	if m.Description == "" {
+		m.Description = ld.Description
 	}
 	return m
 }
 
-// extractTitle: og:title → twitter:title → cleaned <title> → first <h1>.
-func extractTitle(doc *goquery.Document) string {
+// extractTitle: og:title → twitter:title → JSON-LD headline → cleaned
+// <title> → first <h1>.
+func extractTitle(doc *goquery.Document, ld ldArticle) string {
 	if t := firstMeta(doc, "og:title", "twitter:title"); t != "" {
 		return NormalizeWS(t)
+	}
+	if ld.Headline != "" {
+		return NormalizeWS(ld.Headline)
 	}
 	if t := strings.TrimSpace(doc.Find("title").First().Text()); t != "" {
 		return cleanTitle(t)
@@ -67,7 +87,7 @@ func cleanTitle(title string) string {
 		if i := strings.LastIndex(title, sep); i > 0 {
 			left := strings.TrimSpace(title[:i])
 			right := strings.TrimSpace(title[i+len(sep):])
-			// Keep the longer side — the headline is usually longer than the
+			// Keep the longer side: the headline is usually longer than the
 			// site name.
 			if len(left) >= len(right) {
 				return left
@@ -78,12 +98,21 @@ func cleanTitle(title string) string {
 	return title
 }
 
-// extractAuthors: meta author tags → rel/byline elements. Deduplicated.
-func extractAuthors(doc *goquery.Document) []string {
+// extractAuthors: JSON-LD authors and meta author tags first; only when the
+// page declares none are byline elements read, and then strictly, because
+// they often sit next to author bios and "more from" boxes. Deduplicated.
+func extractAuthors(doc *goquery.Document, ld ldArticle) []string {
 	seen := map[string]struct{}{}
 	var authors []string
-	add := func(name string) {
+	add := func(name string, strict bool) {
 		for _, a := range splitAuthors(name) {
+			if strict {
+				// Byline text: drop trailing role/date words, which
+				// declared author fields never carry.
+				if a = trimNoise(a); !looksLikeName(a) {
+					continue
+				}
+			}
 			key := strings.ToLower(a)
 			if _, ok := seen[key]; ok || a == "" {
 				continue
@@ -93,13 +122,53 @@ func extractAuthors(doc *goquery.Document) []string {
 		}
 	}
 
-	if v := firstMeta(doc, "author", "article:author", "parsely-author", "sailthru.author"); v != "" {
-		add(v)
+	for _, name := range ld.Authors {
+		add(name, false)
 	}
-	doc.Find(`[rel="author"], .author, .byline, [itemprop="author"]`).Each(func(_ int, s *goquery.Selection) {
-		add(s.Text())
+	doc.Find(`meta[name="author"], meta[property="author"], meta[property="article:author"], meta[name="article:author"], meta[name="parsely-author"], meta[property="parsely-author"], meta[name="sailthru.author"], meta[property="sailthru.author"]`).Each(func(_ int, s *goquery.Selection) {
+		if v := strings.TrimSpace(s.AttrOr("content", "")); v != "" && !strings.Contains(v, "://") {
+			add(v, false)
+		}
+	})
+	if len(authors) > 0 {
+		return authors
+	}
+
+	doc.Find(`[itemprop="author"] [itemprop="name"], [rel="author"], [itemprop="author"], .byline .author, .author-name, .byline-name, .byline, .author`).Each(func(_ int, s *goquery.Selection) {
+		if text := NormalizeWS(s.Text()); len(text) <= 80 {
+			add(text, true)
+		}
 	})
 	return authors
+}
+
+// bylineNoise are words that follow a name in a byline but are not part of it.
+var bylineNoise = map[string]bool{
+	"mon": true, "tue": true, "wed": true, "thu": true, "fri": true, "sat": true, "sun": true,
+	"monday": true, "tuesday": true, "wednesday": true, "thursday": true, "friday": true,
+	"saturday": true, "sunday": true, "updated": true, "published": true, "posted": true,
+	"staff": true, "writer": true, "reporter": true, "editor": true, "correspondent": true,
+}
+
+// looksLikeName accepts 1–4 words that do not start lowercase, with no digits, after dropping
+// trailing byline noise ("Jane Doe Staff Writer", "Jane Doe Mon").
+func looksLikeName(s string) bool {
+	words := strings.Fields(s)
+	for len(words) > 0 && bylineNoise[strings.ToLower(strings.Trim(words[len(words)-1], ".,"))] {
+		words = words[:len(words)-1]
+	}
+	if len(words) == 0 || len(words) > 4 {
+		return false
+	}
+	for _, w := range words {
+		r := []rune(w)
+		// Reject lowercase starts; scripts without case (CJK, Arabic, …)
+		// have no capital letters to look for.
+		if unicode.IsLower(r[0]) || strings.ContainsAny(w, "0123456789@|:") {
+			return false
+		}
+	}
+	return true
 }
 
 // splitAuthors normalizes a byline into individual names.
@@ -111,7 +180,7 @@ func splitAuthors(s string) []string {
 	}
 	// Split on common conjunctions/separators.
 	fields := strings.FieldsFunc(s, func(r rune) bool {
-		return r == ',' || r == ';' || r == '/'
+		return r == ',' || r == ';' || r == '/' || r == '|' || r == '·'
 	})
 	var out []string
 	for _, f := range fields {
@@ -127,12 +196,22 @@ func splitAuthors(s string) []string {
 	return out
 }
 
-// extractDate: article:published_time → <time datetime> → itemprop datePublished
-// → date in URL. Permissively parsed.
-func extractDate(doc *goquery.Document, pageURL string) time.Time {
+// trimNoise drops trailing byline noise words from a name.
+func trimNoise(name string) string {
+	words := strings.Fields(name)
+	for len(words) > 1 && bylineNoise[strings.ToLower(strings.Trim(words[len(words)-1], ".,"))] {
+		words = words[:len(words)-1]
+	}
+	return strings.Join(words, " ")
+}
+
+// extractDate: article:published_time → JSON-LD datePublished → <time
+// datetime> → itemprop datePublished → date in URL. Permissively parsed.
+func extractDate(doc *goquery.Document, pageURL string, ld ldArticle) time.Time {
 	candidates := []string{
 		firstMeta(doc, "article:published_time", "datePublished", "og:published_time",
 			"parsely-pub-date", "sailthru.date", "date"),
+		ld.DatePublished,
 		attrOf(doc, "time[datetime]", "datetime"),
 		attrOf(doc, `[itemprop="datePublished"]`, "content"),
 		doc.Find(`[itemprop="datePublished"]`).First().Text(),
@@ -142,23 +221,103 @@ func extractDate(doc *goquery.Document, pageURL string) time.Time {
 			return t
 		}
 	}
-	// Last resort: a date embedded in the URL path.
+	// A date embedded in the URL path.
 	if t, ok := parseTime(dateFromURL(pageURL)); ok {
 		return t
 	}
-	return time.Time{}
+	// Last resort: a date written out in a visible dateline or byline.
+	found := time.Time{}
+	doc.Find(datelineSelector).EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		if t, ok := dateInText(s.Text()); ok {
+			found = t
+			return false
+		}
+		return true
+	})
+	return found
 }
 
+// datelineSelector matches the elements that usually carry a visible date.
+const datelineSelector = `time, [class*="date"], [class*="Date"], [id*="date"], [class*="dateline"], ` +
+	`[class*="published"], [class*="timestamp"], [class*="byline"], [class*="meta"] span`
+
+// parseTime parses a date in any of the common formats. Times without a zone
+// are taken as UTC, so results do not depend on the machine's time zone, and
+// dates outside a plausible range for a news article are rejected.
 func parseTime(s string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return time.Time{}, false
 	}
-	t, err := dateparse.ParseAny(s)
+	// dd.mm.yyyy is day-first wherever it is used (most of Europe), but
+	// dateparse reads it month-first.
+	if m := dottedDateRe.FindStringSubmatch(s); m != nil {
+		s = m[3] + "-" + pad2(m[2]) + "-" + pad2(m[1]) + m[4]
+	}
+	t, err := dateparse.ParseIn(s, time.UTC)
 	if err != nil {
 		return time.Time{}, false
 	}
+	if isDigits(s) {
+		t = t.UTC() // a Unix timestamp
+	}
+	if t.Before(minDate) || t.After(time.Now().Add(maxFuture)) {
+		return time.Time{}, false
+	}
 	return t, true
+}
+
+var (
+	// minDate is older than any web news article.
+	minDate = time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC)
+	// maxFuture allows for scheduled publication and time-zone slack, but not
+	// for placeholder dates such as 2099-01-01.
+	maxFuture = 48 * time.Hour
+
+	dottedDateRe = regexp.MustCompile(`^(\d{1,2})\.(\d{1,2})\.(\d{4})(.*)$`)
+	monthNames   = `(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`
+	textDateRes  = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\b` + monthNames + `\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b`), // December 14, 2026
+		regexp.MustCompile(`(?i)\b\d{1,2}(?:st|nd|rd|th)?\s+` + monthNames + `\.?,?\s+\d{4}\b`), // 14 December 2026
+		regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}\b`),                                             // 2026-12-14
+		regexp.MustCompile(`\b\d{1,2}\.\d{1,2}\.\d{4}\b`),                                       // 14.12.2026
+	}
+	ordinalRe = regexp.MustCompile(`(?i)(\d)(st|nd|rd|th)\b`)
+)
+
+// dateInText finds a written-out date in a dateline such as "Published
+// December 14, 2026 at 3:45 pm ET". Only the day is kept: times in prose
+// come with zones ("ET", "BST") that cannot be resolved reliably.
+func dateInText(text string) (time.Time, bool) {
+	text = strings.Join(strings.Fields(text), " ")
+	if len(text) > 200 {
+		return time.Time{}, false // a paragraph, not a dateline
+	}
+	for _, re := range textDateRes {
+		if m := re.FindString(text); m != "" {
+			m = ordinalRe.ReplaceAllString(m, "$1")
+			if t, ok := parseTime(strings.ReplaceAll(m, ".,", ",")); ok {
+				return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC), true
+			}
+		}
+	}
+	return time.Time{}, false
+}
+
+func pad2(s string) string {
+	if len(s) == 1 {
+		return "0" + s
+	}
+	return s
+}
+
+func isDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 func dateFromURL(pageURL string) string {
@@ -193,7 +352,7 @@ func extractCanonical(doc *goquery.Document, pageURL string) string {
 	if v := firstMeta(doc, "og:url"); v != "" {
 		return urls.Resolve(pageURL, v)
 	}
-	return pageURL
+	return "" // not declared (newspaper4k reports none, too)
 }
 
 func extractFavicon(doc *goquery.Document, pageURL string) string {
@@ -225,4 +384,26 @@ func extractTags(doc *goquery.Document) []string {
 		}
 	})
 	return tags
+}
+
+// allMeta collects every named <meta> tag. The first occurrence of a name wins.
+func allMeta(doc *goquery.Document) map[string]string {
+	out := map[string]string{}
+	doc.Find("meta").Each(func(_ int, s *goquery.Selection) {
+		name := s.AttrOr("property", "")
+		if name == "" {
+			name = s.AttrOr("name", "")
+		}
+		if name == "" {
+			name = s.AttrOr("itemprop", "")
+		}
+		content := strings.TrimSpace(s.AttrOr("content", ""))
+		if name == "" || content == "" {
+			return
+		}
+		if _, dup := out[name]; !dup {
+			out[name] = content
+		}
+	})
+	return out
 }
