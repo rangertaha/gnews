@@ -25,6 +25,9 @@ type Config struct {
 	// Listen is the HTTP address of the API, e.g. "localhost:8080". Empty
 	// disables the API.
 	Listen string `yaml:"listen"`
+	// GRPCListen is the address of the gRPC API, e.g. "localhost:9090".
+	// Empty disables it.
+	GRPCListen string `yaml:"grpc_listen"`
 	// Database is the SQLite file articles are saved in. The --db flag and
 	// NEWSPAPER_DB override it.
 	Database string `yaml:"database"`

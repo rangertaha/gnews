@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/urfave/cli/v3"
+	"google.golang.org/grpc"
 
 	"github.com/rangertaha/newspaper/internal/paths"
 	"github.com/rangertaha/newspaper/service"
@@ -31,6 +33,7 @@ func serveCommand() *cli.Command {
 		&cli.StringFlag{Name: "db", Sources: cli.EnvVars(paths.EnvDB),
 			Usage: "SQLite database `PATH` (default: the config's database, then news.db in the data directory)"},
 		&cli.StringFlag{Name: "listen", Usage: "serve the HTTP API on `ADDR`, overriding the config's listen"},
+		&cli.StringFlag{Name: "grpc-listen", Usage: "serve the gRPC API on `ADDR`, overriding the config's grpc_listen"},
 		&cli.BoolFlag{Name: "check", Usage: "check the configuration and exit"},
 		&cli.BoolFlag{Name: "once", Usage: "run every job once, then exit (no scheduler, no API)"},
 		&cli.StringFlag{Name: "log-format", Value: "text", Usage: "text or json"},
@@ -69,6 +72,9 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 	if l := cmd.String("listen"); l != "" {
 		cfg.Listen = l
 	}
+	if l := cmd.String("grpc-listen"); l != "" {
+		cfg.GRPCListen = l
+	}
 	netCfg, err := configFrom(cmd)
 	if err != nil {
 		return err
@@ -96,7 +102,7 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	var srv *http.Server
-	errc := make(chan error, 1)
+	errc := make(chan error, 2) // one per server
 	if cfg.Listen != "" {
 		var mcpHandler http.Handler
 		if cfg.MCP {
@@ -111,6 +117,20 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 			}
 		}()
 	}
+	var gsrv *grpc.Server
+	if cfg.GRPCListen != "" {
+		lis, err := net.Listen("tcp", cfg.GRPCListen)
+		if err != nil {
+			return cli.Exit("grpc_listen: "+err.Error(), exitRuntime)
+		}
+		gsrv = svc.GRPCServer()
+		go func() {
+			log.Info("gRPC listening", "addr", lis.Addr().String(), "auth", cfg.APIToken != "")
+			if err := gsrv.Serve(lis); err != nil {
+				errc <- err
+			}
+		}()
+	}
 	if err := svc.Start(); err != nil {
 		return cli.Exit(err.Error(), exitRuntime)
 	}
@@ -120,6 +140,9 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 		log.Info("shutting down")
 	case err := <-errc:
 		log.Error("API server failed", "err", err)
+		if gsrv != nil {
+			gsrv.Stop()
+		}
 		ctx = context.Background()
 		defer func() { _ = svc.Stop(ctx) }()
 		return cli.Exit(err.Error(), exitRuntime)
@@ -130,6 +153,9 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 		if err := srv.Shutdown(sctx); err != nil {
 			log.Warn("API shutdown", "err", err)
 		}
+	}
+	if gsrv != nil {
+		svc.StopGRPC(sctx, gsrv)
 	}
 	if err := svc.Stop(sctx); err != nil {
 		log.Warn("jobs did not finish in time", "err", err)

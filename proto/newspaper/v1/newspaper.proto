@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: MIT
+
+syntax = "proto3";
+
+package newspaper.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/rangertaha/newspaper/api/newspaper/v1;newspaperv1";
+
+// NewspaperService is the gRPC API of newspaper serve: the saved articles,
+// the scheduled jobs and their runs, and one-off collections. It mirrors the
+// HTTP API under /api/v1.
+//
+// When the service has an API token, every call needs the metadata
+// "authorization: Bearer <token>". The standard health service
+// (grpc.health.v1.Health) and server reflection need none.
+service NewspaperService {
+  // ListArticles lists saved articles, newest first by default, without
+  // their text unless view is ARTICLE_VIEW_FULL.
+  rpc ListArticles(ListArticlesRequest) returns (ListArticlesResponse);
+  // GetArticle returns one article in full.
+  rpc GetArticle(GetArticleRequest) returns (GetArticleResponse);
+  // UpdateArticle sets an article's read and starred flags.
+  rpc UpdateArticle(UpdateArticleRequest) returns (UpdateArticleResponse);
+  // DeleteArticle deletes an article.
+  rpc DeleteArticle(DeleteArticleRequest) returns (DeleteArticleResponse);
+  // FetchArticle downloads, parses and saves one article by URL.
+  rpc FetchArticle(FetchArticleRequest) returns (FetchArticleResponse);
+  // ListSites counts the saved articles per site.
+  rpc ListSites(ListSitesRequest) returns (ListSitesResponse);
+
+  // ListJobs returns the configured jobs with their schedule, next run and
+  // last run.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
+  // RunJob starts a configured job now.
+  rpc RunJob(RunJobRequest) returns (RunJobResponse);
+  // ListRuns returns a job's recent runs, newest first.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+  // Collect starts a one-off collection of a site or a Google News search
+  // and returns its run at once; follow it with GetRun or WatchRun.
+  rpc Collect(CollectRequest) returns (CollectResponse);
+  // GetRun returns one run.
+  rpc GetRun(GetRunRequest) returns (GetRunResponse);
+  // WatchRun streams a run each time its counts change, until it finishes.
+  rpc WatchRun(WatchRunRequest) returns (stream WatchRunResponse);
+  // ListFailures returns URLs that failed and when they are retried.
+  rpc ListFailures(ListFailuresRequest) returns (ListFailuresResponse);
+}
+
+// Article is a saved article.
+message Article {
+  uint64 id = 1;
+  string url = 2;
+  string canonical_url = 3;
+  string title = 4;
+  // Host, without "www.".
+  string site = 5;
+  repeated string authors = 6;
+  google.protobuf.Timestamp publish_time = 7;
+  // ISO 639-1 code.
+  string language = 8;
+  string description = 9;
+  string summary = 10;
+  repeated string keywords = 11;
+  repeated Entity entities = 12;
+  string top_image = 13;
+  int32 word_count = 14;
+  // Set only in ARTICLE_VIEW_FULL.
+  string text = 15;
+  google.protobuf.Timestamp save_time = 16;
+  bool read = 17;
+  bool starred = 18;
+}
+
+// Entity is a named entity found in an article.
+message Entity {
+  string text = 1;
+  // PERSON, ORG, LOCATION or MISC.
+  string type = 2;
+  int32 count = 3;
+}
+
+// ArticleView is how much of each article a list returns.
+enum ArticleView {
+  ARTICLE_VIEW_UNSPECIFIED = 0;
+  // Everything but the text.
+  ARTICLE_VIEW_BASIC = 1;
+  // With the text.
+  ARTICLE_VIEW_FULL = 2;
+}
+
+// ArticleOrder sorts a list of articles.
+enum ArticleOrder {
+  ARTICLE_ORDER_UNSPECIFIED = 0;
+  // Newest publish date first (the default).
+  ARTICLE_ORDER_PUBLISHED = 1;
+  // Most recently saved first.
+  ARTICLE_ORDER_SAVED = 2;
+  ARTICLE_ORDER_TITLE = 3;
+}
+
+message ListArticlesRequest {
+  // Host, e.g. "example.com".
+  string site = 1;
+  string language = 2;
+  // Words that must all appear in the title or text.
+  string search = 3;
+  // Published at or after.
+  google.protobuf.Timestamp since = 4;
+  // Published before.
+  google.protobuf.Timestamp until = 5;
+  bool unread_only = 6;
+  bool starred_only = 7;
+  ArticleOrder order = 8;
+  ArticleView view = 9;
+  // 1 to 500; default 50.
+  int32 page_size = 10;
+  // From a previous response's next_page_token.
+  string page_token = 11;
+}
+
+message ListArticlesResponse {
+  repeated Article articles = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+  // Articles matching the filters, on every page.
+  int64 total_size = 3;
+}
+
+message GetArticleRequest {
+  uint64 id = 1;
+}
+
+message GetArticleResponse {
+  Article article = 1;
+}
+
+message UpdateArticleRequest {
+  uint64 id = 1;
+  // Unset leaves the flag as it is.
+  optional bool read = 2;
+  optional bool starred = 3;
+}
+
+message UpdateArticleResponse {
+  Article article = 1;
+}
+
+message DeleteArticleRequest {
+  uint64 id = 1;
+}
+
+message DeleteArticleResponse {}
+
+message FetchArticleRequest {
+  string url = 1;
+  // Keywords, summary and entities; default true.
+  optional bool nlp = 2;
+}
+
+message FetchArticleResponse {
+  Article article = 1;
+}
+
+message ListSitesRequest {}
+
+message ListSitesResponse {
+  repeated Site sites = 1;
+}
+
+// Site counts the saved articles from one host.
+message Site {
+  string site = 1;
+  int64 articles = 2;
+  int64 unread = 3;
+  // Newest publish or save time.
+  google.protobuf.Timestamp latest_time = 4;
+}
+
+// Job is a configured, scheduled job.
+message Job {
+  string name = 1;
+  // "site" or "gnews".
+  string kind = 2;
+  // The site URL or a description of the query.
+  string target = 3;
+  string schedule = 4;
+  bool running = 5;
+  google.protobuf.Timestamp running_since_time = 6;
+  google.protobuf.Timestamp next_run_time = 7;
+  Run last_run = 8;
+}
+
+// Run is one run of a job or collection.
+message Run {
+  uint64 id = 1;
+  string job = 2;
+  // "schedule", "api" or "once".
+  string trigger = 3;
+  google.protobuf.Timestamp start_time = 4;
+  // Unset while it runs.
+  google.protobuf.Timestamp finish_time = 5;
+  // URLs discovered.
+  int32 found = 6;
+  // Of those, not saved before.
+  int32 new = 7;
+  int32 saved = 8;
+  int32 failed = 9;
+  // Left for later: retry not due, host blocked, or run stopped.
+  int32 skipped = 10;
+  string error = 11;
+}
+
+message ListJobsRequest {}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+}
+
+message RunJobRequest {
+  string name = 1;
+}
+
+message RunJobResponse {}
+
+message ListRunsRequest {
+  string job = 1;
+  // 1 to 500; default 20.
+  int32 page_size = 2;
+}
+
+message ListRunsResponse {
+  repeated Run runs = 1;
+}
+
+// GNewsQuery selects Google News results, as the gnews command does.
+message GNewsQuery {
+  string keyword = 1;
+  string topic = 2;
+  string location = 3;
+  string site = 4;
+  string country = 5;
+  string language = 6;
+  // e.g. "1d", "7d".
+  string period = 7;
+  int32 max_results = 8;
+  repeated string exclude_websites = 9;
+}
+
+message CollectRequest {
+  // Exactly one of site and gnews.
+  oneof source {
+    // A news site to build: homepage, sections and feeds.
+    string site = 1;
+    GNewsQuery gnews = 2;
+  }
+  bool only_homepage = 3;
+  bool only_in_path = 4;
+  string language = 5;
+  // Default true.
+  optional bool nlp = 6;
+  // New articles to save, 1 to 500; default 50.
+  int32 limit = 7;
+}
+
+message CollectResponse {
+  Run run = 1;
+}
+
+message GetRunRequest {
+  uint64 id = 1;
+}
+
+message GetRunResponse {
+  Run run = 1;
+}
+
+message WatchRunRequest {
+  uint64 id = 1;
+}
+
+message WatchRunResponse {
+  Run run = 1;
+}
+
+message ListFailuresRequest {
+  // 1 to 1000; default 100.
+  int32 page_size = 1;
+}
+
+message ListFailuresResponse {
+  repeated Failure failures = 1;
+}
+
+// Failure is a URL that could not be saved.
+message Failure {
+  string url = 1;
+  string host = 2;
+  string job = 3;
+  int32 attempts = 4;
+  // blocked, http_404, not_article, timeout, …
+  string cause = 5;
+  string last_error = 6;
+  google.protobuf.Timestamp next_attempt_time = 7;
+  bool gave_up = 8;
+}

@@ -7,7 +7,9 @@
 
 # HTTP API, metrics and health checks. Keep it on localhost, or set api_token.
 listen: localhost:8080
-# Required as "Authorization: Bearer <token>" for /api/v1 and /mcp.
+# gRPC API (newspaper.v1.NewspaperService, health and reflection).
+grpc_listen: localhost:9090
+# Required as "Authorization: Bearer <token>" for /api/v1, /mcp and gRPC.
 api_token: ${NEWSPAPER_API_TOKEN}
 # Also serve MCP (streamable HTTP) at /mcp.
 mcp: true

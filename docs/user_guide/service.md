@@ -2,8 +2,9 @@
 
 `newspaper serve` runs as a long-lived service. It builds news sites and runs
 Google News queries on cron schedules, downloads the articles it has not saved
-yet, and stores them in SQLite. An HTTP API serves the results, job status,
-health checks and Prometheus metrics, and optionally the MCP endpoint.
+yet, and stores them in SQLite. An HTTP API and a gRPC API serve the results
+and job status, with health checks and Prometheus metrics, and optionally the
+MCP endpoint.
 
 ```console
 $ newspaper serve --config config.yaml
@@ -54,6 +55,7 @@ $ newspaper serve --check
 
 ```yaml
 listen: localhost:8080            # HTTP API; leave out for none
+grpc_listen: localhost:9090       # gRPC API; leave out for none
 api_token: ${NEWSPAPER_API_TOKEN} # required as a Bearer token when set
 mcp: true                         # also serve MCP at /mcp
 timezone: UTC                     # for the schedules (default: local)
@@ -121,7 +123,8 @@ After `max_attempts` runs a URL is given up on.
 |---|---|
 | `--config FILE`, `-c` | configuration file |
 | `--db PATH` | database, overriding the configuration |
-| `--listen ADDR` | API address, overriding the configuration |
+| `--listen ADDR` | HTTP API address, overriding the configuration |
+| `--grpc-listen ADDR` | gRPC API address, overriding the configuration |
 | `--check` | check the configuration and exit |
 | `--once` | run every job once and exit, without the scheduler or API (for cron or CI) |
 | `--log-format text\|json` | log format on stderr (default `text`) |
@@ -189,6 +192,50 @@ plus the standard `go_*` and `process_*` metrics. A job that has stopped
 succeeding shows up as
 `time() - newspaper_job_last_success_timestamp_seconds > 3 * <interval>`.
 
+## gRPC API
+
+With `grpc_listen` set, the service also serves `newspaper.v1.NewspaperService`
+over gRPC: the same articles, sites, jobs, runs and failures as the HTTP API,
+plus `WatchRun`, which streams a run's counts as they change until it finishes.
+The definition is
+[`proto/newspaper/v1/newspaper.proto`](https://github.com/rangertaha/newspaper/blob/main/proto/newspaper/v1/newspaper.proto),
+and Go clients can import the generated package
+`github.com/rangertaha/newspaper/api/newspaper/v1`.
+
+| RPC | Does |
+|---|---|
+| `ListArticles` | saved articles with the same filters as the HTTP list; `page_size` (1–500) and `page_token` for paging, `view: ARTICLE_VIEW_FULL` for the text |
+| `GetArticle`, `UpdateArticle`, `DeleteArticle` | one article; set `read` and `starred` |
+| `FetchArticle` | download and save one URL |
+| `ListSites` | articles and unread articles per site |
+| `ListJobs`, `RunJob`, `ListRuns` | the configured jobs, start one now, its recent runs |
+| `Collect`, `GetRun`, `WatchRun` | collect a site or a Google News search once, and follow the run |
+| `ListFailures` | failed URLs and their next attempt |
+
+When `api_token` is set, send it as the metadata `authorization: Bearer
+<token>`. The standard health service (`grpc.health.v1.Health`, for Kubernetes
+gRPC probes) and server reflection need no token, so tools such as
+[grpcurl](https://github.com/fullstorydev/grpcurl) and `buf curl` work without
+the `.proto` file:
+
+```console
+$ grpcurl -plaintext localhost:9090 list newspaper.v1.NewspaperService
+$ grpcurl -plaintext -H "authorization: Bearer $NEWSPAPER_API_TOKEN" \
+    -d '{"search": "heat pumps", "page_size": 5}' \
+    localhost:9090 newspaper.v1.NewspaperService/ListArticles
+$ grpcurl -plaintext -H "authorization: Bearer $NEWSPAPER_API_TOKEN" \
+    -d '{"site": "https://www.bbc.com/news", "limit": 20}' \
+    localhost:9090 newspaper.v1.NewspaperService/Collect
+$ grpcurl -plaintext -H "authorization: Bearer $NEWSPAPER_API_TOKEN" -d '{"id": 42}' \
+    localhost:9090 newspaper.v1.NewspaperService/WatchRun
+```
+
+Errors use the standard codes: `UNAUTHENTICATED`, `INVALID_ARGUMENT`,
+`NOT_FOUND`, `FAILED_PRECONDITION` (the job is already running), `UNAVAILABLE`
+(a site failed, or the service is shutting down). The server serves plaintext
+HTTP/2: keep it on localhost or put it behind a proxy that terminates TLS.
+On shutdown it reports `NOT_SERVING`, finishes the calls in flight, then stops.
+
 ## Docker
 
 The image `rangertaha/newspaper` is built for `linux/amd64` and `linux/arm64`
@@ -197,15 +244,16 @@ database in the volume `/var/lib/newspaper`.
 
 ```console
 $ docker run -d --name newspaper \
-    -p 127.0.0.1:8080:8080 \
+    -p 127.0.0.1:8080:8080 -p 127.0.0.1:9090:9090 \
     -e NEWSPAPER_API_TOKEN=change-me \
     -v $PWD/config.yaml:/etc/newspaper/config.yaml:ro \
     -v newspaper-data:/var/lib/newspaper \
     rangertaha/newspaper
 ```
 
-The container listens on `0.0.0.0:8080` and logs JSON. Use `/healthz` and
-`/readyz` for liveness and readiness probes. Read the database from the host
+The container serves HTTP on `0.0.0.0:8080` and gRPC on `0.0.0.0:9090`, and
+logs JSON. Use `/healthz` and `/readyz` (or the gRPC health service) for
+liveness and readiness probes. Read the database from the host
 with the same image:
 
 ```console

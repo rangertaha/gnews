@@ -36,7 +36,7 @@ ENV NEWSPAPER_CONFIG=/etc/newspaper/config.yaml \
     NEWSPAPER_DB=/var/lib/newspaper/news.db \
     XDG_CACHE_HOME=/var/cache
 VOLUME ["/var/lib/newspaper"]
-EXPOSE 8080
+EXPOSE 8080 9090
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/bin/newspaper"]
-CMD ["serve", "--listen", "0.0.0.0:8080", "--log-format", "json"]
+CMD ["serve", "--listen", "0.0.0.0:8080", "--grpc-listen", "0.0.0.0:9090", "--log-format", "json"]

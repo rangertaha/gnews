@@ -96,7 +96,7 @@ It has tools to extract articles, crawl a site, search Google News, find topics 
 
 ### Service
 
-`newspaper serve` crawls sites and Google News queries on cron schedules and saves new articles to SQLite, with retries, per-site rate limits and bot-protection backoff. It serves an HTTP API, health checks, Prometheus metrics and, optionally, MCP:
+`newspaper serve` crawls sites and Google News queries on cron schedules and saves new articles to SQLite, with retries, per-site rate limits and bot-protection backoff. It serves an HTTP API and a gRPC API, health checks, Prometheus metrics and, optionally, MCP:
 
 ```bash
 newspaper serve --config ~/.config/newspaper/config.yaml
