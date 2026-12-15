@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: MIT
+
+// Package store keeps extracted articles and crawled sources in a SQLite
+// database through GORM, so results can be queried, searched and exported
+// later.
+//
+//	st, err := store.Open("news.db")
+//	defer st.Close()
+//	a, _ := newspaper.FetchArticle(url, nil)
+//	st.SaveArticle(a)
+//	recent, _ := st.ListArticles(store.Query{Site: "example.com", Limit: 20})
+//
+// The driver is pure Go (no CGO), and the file is an ordinary SQLite 3
+// database that any SQLite tool can open.
+package store
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
+
+	"github.com/rangertaha/newspaper"
+)
+
+// ErrNotFound is returned when no record matches.
+var ErrNotFound = errors.New("store: not found")
+
+// Article is one stored article. List fields are kept as JSON.
+type Article struct {
+	ID            uint               `gorm:"primaryKey" json:"id"`
+	URL           string             `gorm:"uniqueIndex;not null" json:"url"`
+	CanonicalURL  string             `gorm:"index" json:"canonical_link"`
+	SourceURL     string             `json:"source_url"`
+	Site          string             `gorm:"index" json:"site"` // host, without www.
+	Title         string             `json:"title"`
+	Authors       []string           `gorm:"serializer:json" json:"authors"`
+	PublishDate   *time.Time         `gorm:"index" json:"publish_date"`
+	Language      string             `gorm:"index" json:"language"`
+	MetaLang      string             `json:"meta_lang"`
+	Description   string             `json:"meta_description"`
+	SiteName      string             `json:"meta_site_name"`
+	Favicon       string             `json:"meta_favicon"`
+	TopImage      string             `json:"top_image"`
+	MetaImg       string             `json:"meta_img"`
+	ReadMoreLink  string             `json:"read_more_link"`
+	Images        []string           `gorm:"serializer:json" json:"images"`
+	Movies        []string           `gorm:"serializer:json" json:"movies"`
+	Tags          []string           `gorm:"serializer:json" json:"tags"`
+	MetaKeywords  []string           `gorm:"serializer:json" json:"meta_keywords"`
+	Keywords      []string           `gorm:"serializer:json" json:"keywords"`
+	KeywordScores map[string]float64 `gorm:"serializer:json" json:"keyword_scores"`
+	Entities      []newspaper.Entity `gorm:"serializer:json" json:"entities"`
+	Summary       string             `json:"summary"`
+	Text          string             `json:"text"`
+	ArticleHTML   string             `json:"article_html"`
+	WordCount     int                `json:"word_count"`
+	Fingerprint   string             `gorm:"index" json:"fingerprint"`
+	CreatedAt     time.Time          `json:"created_at"`
+	UpdatedAt     time.Time          `gorm:"index" json:"updated_at"`
+}
+
+// Source is one crawled news site.
+type Source struct {
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	URL          string    `gorm:"uniqueIndex;not null" json:"url"`
+	Domain       string    `gorm:"index" json:"domain"`
+	Brand        string    `json:"brand"`
+	Description  string    `json:"description"`
+	Favicon      string    `json:"favicon"`
+	LogoURL      string    `json:"logo_url"`
+	Categories   []string  `gorm:"serializer:json" json:"categories"`
+	Feeds        []string  `gorm:"serializer:json" json:"feeds"`
+	ArticleURLs  []string  `gorm:"serializer:json" json:"articles"`
+	ArticleCount int       `json:"article_count"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// Store is an open database.
+type Store struct {
+	db *gorm.DB
+}
+
+// Open opens (creating if needed) the SQLite database at path and brings its
+// schema up to date. Use ":memory:" for a throwaway database.
+func Open(path string) (*Store, error) {
+	if path == "" {
+		return nil, errors.New("store: empty database path")
+	}
+	dsn := path
+	if path != ":memory:" {
+		if dir := filepath.Dir(path); dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return nil, fmt.Errorf("store: %w", err)
+			}
+		}
+		dsn = path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	}
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		return nil, fmt.Errorf("store: open %s: %w", path, err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	// SQLite has one writer; a single connection serialises writes from
+	// concurrent downloads instead of failing them with SQLITE_BUSY.
+	sqlDB.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("store: migrate: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+// migrate brings the schema up to date. Several processes opening a new
+// database at once race to create the tables, and the losers fail with
+// "already exists" (or find the database locked); once the winner is done the
+// migration is a no-op, so those errors are retried.
+func migrate(db *gorm.DB) error {
+	var err error
+	for attempt := 1; attempt <= 20; attempt++ {
+		if err = db.AutoMigrate(&Article{}, &Source{}); err == nil || !transient(err) {
+			return err
+		}
+		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+	}
+	return err
+}
+
+// transient reports whether err comes from another connection using the
+// database at the same moment.
+func transient(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "already exists") ||
+		strings.Contains(msg, "database is locked") ||
+		strings.Contains(msg, "busy")
+}
+
+// DB exposes the GORM handle for queries this package does not cover.
+func (s *Store) DB() *gorm.DB { return s.db }
+
+// Close closes the database.
+func (s *Store) Close() error {
+	sqlDB, err := s.db.DB()
+	if err != nil {
+		return err
+	}
+	return sqlDB.Close()
+}
+
+// FromArticle converts a parsed newspaper.Article into a record.
+func FromArticle(a *newspaper.Article) *Article {
+	r := &Article{
+		URL: a.URL, CanonicalURL: a.CanonicalURL, SourceURL: a.SourceURL, Site: site(a.URL),
+		Title: a.Title, Authors: a.Authors, Language: a.Language, MetaLang: a.MetaLang,
+		Description: a.Description, SiteName: a.SiteName, Favicon: a.Favicon,
+		TopImage: a.TopImage, MetaImg: a.MetaImg, ReadMoreLink: a.ReadMoreLink,
+		Images: a.Images, Movies: a.Movies, Tags: a.Tags, MetaKeywords: a.MetaKeywords,
+		Keywords: a.Keywords, KeywordScores: a.KeywordScores, Entities: a.Entities,
+		Summary: a.Summary, Text: a.Text, ArticleHTML: a.ArticleHTML,
+		WordCount: len(strings.Fields(a.Text)), Fingerprint: a.Fingerprint(),
+	}
+	if !a.PublishDate.IsZero() {
+		t := a.PublishDate.UTC()
+		r.PublishDate = &t
+	}
+	return r
+}
+
+// Newspaper converts the record back into a newspaper.Article, e.g. to render
+// it with the same JSON or CSV output as a fresh extraction.
+func (r *Article) Newspaper() *newspaper.Article {
+	a := newspaper.NewArticle(r.URL)
+	a.CanonicalURL, a.SourceURL, a.ReadMoreLink = r.CanonicalURL, r.SourceURL, r.ReadMoreLink
+	a.Title, a.Authors, a.Language, a.MetaLang = r.Title, r.Authors, r.Language, r.MetaLang
+	a.Description, a.SiteName, a.Favicon = r.Description, r.SiteName, r.Favicon
+	a.TopImage, a.MetaImg, a.Images, a.Movies = r.TopImage, r.MetaImg, r.Images, r.Movies
+	a.Tags, a.MetaKeywords, a.Keywords, a.KeywordScores = r.Tags, r.MetaKeywords, r.Keywords, r.KeywordScores
+	a.Entities, a.Summary, a.Text, a.ArticleHTML = r.Entities, r.Summary, r.Text, r.ArticleHTML
+	if r.PublishDate != nil {
+		a.PublishDate = *r.PublishDate
+	}
+	return a
+}
+
+// SaveArticle inserts the article, or updates the stored one with the same URL.
+func (s *Store) SaveArticle(a *newspaper.Article) (*Article, error) {
+	r := FromArticle(a)
+	if err := s.upsertArticles([]*Article{r}); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// SaveArticles saves several articles in one transaction.
+func (s *Store) SaveArticles(arts []*newspaper.Article) error {
+	if len(arts) == 0 {
+		return nil
+	}
+	recs := make([]*Article, len(arts))
+	for i, a := range arts {
+		recs[i] = FromArticle(a)
+	}
+	return s.upsertArticles(recs)
+}
+
+func (s *Store) upsertArticles(recs []*Article) error {
+	return s.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "url"}},
+		DoUpdates: clause.AssignmentColumns(articleColumns),
+	}).Create(recs).Error
+}
+
+// articleColumns are updated when an article is saved again.
+var articleColumns = []string{
+	"canonical_url", "source_url", "site", "title", "authors", "publish_date", "language",
+	"meta_lang", "description", "site_name", "favicon", "top_image", "meta_img",
+	"read_more_link", "images", "movies", "tags", "meta_keywords", "keywords",
+	"keyword_scores", "entities", "summary", "text", "article_html", "word_count",
+	"fingerprint", "updated_at",
+}
+
+// SaveSource inserts or updates a crawled site.
+func (s *Store) SaveSource(src *newspaper.Source) (*Source, error) {
+	r := &Source{
+		URL: src.URL, Domain: src.Domain, Brand: src.Brand, Description: src.Description,
+		Favicon: src.Favicon, LogoURL: src.LogoURL, Categories: src.Categories,
+		Feeds: src.Feeds, ArticleURLs: src.ArticleURLs(), ArticleCount: src.Size(),
+	}
+	err := s.db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "url"}},
+		DoUpdates: clause.AssignmentColumns([]string{"domain", "brand", "description", "favicon",
+			"logo_url", "categories", "feeds", "article_urls", "article_count", "updated_at"}),
+	}).Create(r).Error
+	return r, err
+}
+
+// GetArticle finds an article by URL or canonical URL.
+func (s *Store) GetArticle(rawURL string) (*Article, error) {
+	if strings.TrimSpace(rawURL) == "" {
+		return nil, ErrNotFound
+	}
+	var r Article
+	err := s.db.Where("url = ? OR canonical_url = ?", rawURL, rawURL).Order("updated_at DESC").First(&r).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &r, err
+}
+
+// Query filters ListArticles. Zero fields do not filter.
+type Query struct {
+	Site     string    // host, e.g. "example.com" (www. is ignored)
+	Language string    // ISO-639-1 code
+	Since    time.Time // published at or after
+	Until    time.Time // published before
+	Search   string    // words that must all appear in the title or text
+	Limit    int       // default 100; negative for no limit
+	Offset   int
+	// Order is "published" (newest first, the default), "saved" (most
+	// recently saved first), or "title".
+	Order string
+}
+
+// ListArticles returns the articles matching q.
+func (s *Store) ListArticles(q Query) ([]Article, error) {
+	tx := s.filter(q)
+	switch q.Order {
+	case "", "published":
+		tx = tx.Order("publish_date IS NULL, publish_date DESC, updated_at DESC")
+	case "saved":
+		tx = tx.Order("updated_at DESC")
+	case "title":
+		tx = tx.Order("title COLLATE NOCASE")
+	default:
+		return nil, fmt.Errorf("store: unknown order %q", q.Order)
+	}
+	limit := q.Limit
+	if limit == 0 {
+		limit = 100
+	}
+	if limit > 0 {
+		tx = tx.Limit(limit)
+	}
+	if q.Offset > 0 {
+		tx = tx.Offset(q.Offset)
+	}
+	var out []Article
+	return out, tx.Find(&out).Error
+}
+
+// CountArticles counts the articles matching q (Limit and Offset ignored).
+func (s *Store) CountArticles(q Query) (int64, error) {
+	var n int64
+	return n, s.filter(q).Model(&Article{}).Count(&n).Error
+}
+
+func (s *Store) filter(q Query) *gorm.DB {
+	tx := s.db.Model(&Article{})
+	if q.Site != "" {
+		tx = tx.Where("site = ?", strings.TrimPrefix(strings.ToLower(q.Site), "www."))
+	}
+	if q.Language != "" {
+		tx = tx.Where("language = ?", strings.ToLower(q.Language))
+	}
+	if !q.Since.IsZero() {
+		tx = tx.Where("publish_date >= ?", q.Since.UTC())
+	}
+	if !q.Until.IsZero() {
+		tx = tx.Where("publish_date < ?", q.Until.UTC())
+	}
+	for _, w := range strings.Fields(q.Search) {
+		like := "%" + escapeLike(w) + "%"
+		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR text LIKE ? ESCAPE '\')`, like, like)
+	}
+	return tx
+}
+
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
+// DeleteArticle removes the article with this URL. It reports whether one was
+// deleted.
+func (s *Store) DeleteArticle(rawURL string) (bool, error) {
+	res := s.db.Where("url = ?", rawURL).Delete(&Article{})
+	return res.RowsAffected > 0, res.Error
+}
+
+// ListSources returns the crawled sites, most recently updated first.
+func (s *Store) ListSources() ([]Source, error) {
+	var out []Source
+	return out, s.db.Order("updated_at DESC").Find(&out).Error
+}
+
+// SiteCount is the number of stored articles from one site.
+type SiteCount struct {
+	Site     string `json:"site"`
+	Articles int64  `json:"articles"`
+}
+
+// Stats summarises the database.
+type Stats struct {
+	Articles int64       `json:"articles"`
+	Sources  int64       `json:"sources"`
+	Sites    []SiteCount `json:"sites"`
+}
+
+// Stats counts articles overall and per site.
+func (s *Store) Stats() (Stats, error) {
+	var st Stats
+	if err := s.db.Model(&Article{}).Count(&st.Articles).Error; err != nil {
+		return st, err
+	}
+	if err := s.db.Model(&Source{}).Count(&st.Sources).Error; err != nil {
+		return st, err
+	}
+	err := s.db.Model(&Article{}).Select("site, COUNT(*) AS articles").
+		Group("site").Order("articles DESC, site").Scan(&st.Sites).Error
+	return st, err
+}
+
+func site(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+}
