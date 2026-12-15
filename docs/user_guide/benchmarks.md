@@ -52,7 +52,7 @@ Google News across eight topics.
 
 | | newspaper (Go) | newspaper4k |
 |---|---|---|
-| text precision / recall / F1 | 0.990 / 1.000 / **0.995** | 0.987 / 1.000 / 0.994 |
+| text precision / recall / F1 | 0.992 / 1.000 / **0.996** | 0.987 / 1.000 / 0.994 |
 | title correct | 7/7 | 7/7 |
 | authors correct | **7/7** | 6/7 |
 | publish date correct | 7/7 | 7/7 |
@@ -64,32 +64,34 @@ newspaper4k missed the byline of a page whose author appears only in a
 
 | | newspaper (Go) | newspaper4k |
 |---|---|---|
-| succeeded | **25 (78%)** | 24 (75%) |
-| blocked by bot protection | 7 (5 PerimeterX, 2 Cloudflare) | 7 (the same pages) |
-| other failures | 0 | 1 (HTTP 402) |
-| article text found | **25/25** | 23/24 |
+| succeeded | **23 (72%)** | 21 (66%) |
+| blocked by bot protection | 6 (PerimeterX) | 6 (the same pages) |
+| other failures | 3 (HTTP 403 ×2, HTTP 402) | 5 (the same 3, plus 2 timeouts) |
+| article text found | 23/23 | 21/21 |
 
-Neither tool gets past PerimeterX (nytimes.com, reuters.com) or Cloudflare
-(apnews.com, politico.com) challenges; that needs a real browser. newspaper (Go) names the
-protection in its error message.
+Neither tool gets past PerimeterX (nytimes.com, reuters.com) challenges or
+the 402/403 responses from usatoday.com, cnn.com and wsj.com; that needs a real
+browser. newspaper4k also timed out on both washingtonpost.com pages, which
+newspaper (Go) extracted. newspaper (Go) names the protection in its error
+message.
 
 ### Speed and resources
 
 | | newspaper (Go) | newspaper4k | |
 |---|---|---|---|
-| offline, per page (mean) | **44 ms** | 2912 ms | 65× faster |
-| offline, CPU per page | **18 ms** | 1233 ms | 68× less |
-| live, per page (mean / median / p95) | **421 / 392 / 870 ms** | 5166 / 4965 / 8270 ms | 12× faster |
-| live, CPU per page | **73 ms** | 1541 ms | 21× less |
-| peak memory per process | **37 MiB** | 81 MiB | 2.2× less |
+| offline, per page (mean) | **12 ms** | 813 ms | 68× faster |
+| offline, CPU per page | **13 ms** | 812 ms | 62× less |
+| live, per page (mean / median / p95) | **237 / 158 / 491 ms** | 2828 / 1453 / 10900 ms | 12× faster |
+| live, CPU per page | **53 ms** | 1059 ms | 20× less |
+| peak memory per process | **37 MiB** | 84 MiB | 2.3× less |
 
 ### Batch: the 32-URL list in one invocation
 
 | | newspaper (Go) | newspaper4k |
 |---|---|---|
-| articles returned | **25 of 32** | 1 of 32 |
-| wall time | 2.3 s | 5.7 s |
-| throughput | **10.6 articles/s** | 0.2 articles/s |
+| articles returned | **23 of 32** | 7 of 32 |
+| wall time | 1.7 s | 12.6 s |
+| throughput | **13.4 articles/s** | 0.6 articles/s |
 
 newspaper4k's CLI stops at the first URL in a list that fails to download, so
 one blocked site loses the rest of the batch. newspaper (Go) downloads four
@@ -100,16 +102,20 @@ and exits with status 1.
 
 | title | text | authors | date | top image | description | language | canonical | site name | keywords | summary |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 0.95 | 0.88 | 0.76 | 0.97 | 1.00 | 0.83 | 1.00 | 1.00 | 1.00 | 0.45 | 0.56 |
+| 0.99 | 0.90 | 0.82 | 1.00 | 1.00 | 0.78 | 1.00 | 1.00 | 1.00 | 0.42 | 0.54 |
 
-Most text differences are the Go extractor keeping paragraphs that newspaper4k
-drops when a body is split across sibling blocks (NBC News, CNBC). Author
-differences are mostly newspaper4k adding things that are not authors: the
-site's domain and URL slugs (`"www.theguardian.com"`, `"maya-yang"` on every
-Guardian and Space.com page), `"www.facebook.com"`, and the bylines of related
-stories (ten names on an ESPN article written by one). newspaper (Go) takes
-authors from the article's own metadata first, so it returns the actual byline. Keywords
-and summaries come from different algorithms and are not expected to match.
+The articles average 1109 words from newspaper (Go) and 1022 from newspaper4k.
+Most text differences are newspaper (Go) keeping paragraphs that newspaper4k
+drops (NBC News, NPR, The Guardian, the editor's note on a Hollywood Reporter
+list) and newspaper4k keeping trailing credits and "Recommended Stories" links
+(Variety, Yahoo Finance). On one Verge article newspaper4k returned the
+newsletter sign-up form instead of the story. Author differences are mostly
+newspaper4k adding things that are not authors: the site's domain and URL slugs
+(`"www.theguardian.com"`, `"robert-reich"` on Guardian and Space.com pages),
+`"www.facebook.com"`, and the bylines of related stories (ten names on an ESPN
+article written by one). newspaper (Go) takes authors from the article's own
+metadata first, so it returns the actual byline. Keywords and summaries come
+from different algorithms and are not expected to match.
 
 The numbers depend on the network and on the pages of the day; run the harness
 yourself for current figures.

@@ -6,7 +6,7 @@ It does the same job with the same CLI options and JSON output, and adds the
 following (see [Benchmarks](benchmarks.md) for measurements):
 
 - a single static binary, with no Python, lxml or NLTK data;
-- 12–65× faster per article, with about half the memory;
+- 12–68× faster per article, with about half the memory;
 - batches keep going past failed URLs;
 - JSON-LD metadata, bodies split across sibling blocks, stricter authors;
 - Chinese, Japanese and Thai segmentation without extra packages;
