@@ -38,7 +38,7 @@ The top right corner shows the server in use.
 
 ## Servers
 
-**Servers** (`3`) lists the servers in `client.yaml` with their address and
+**Servers** (`3`, or `:servers`) lists the servers in `client.yaml` with their address and
 whether they answer, and how fast. `enter` (or a click) reads from the
 selected one. The first row, **All servers**, reads them all as one list:
 
@@ -54,7 +54,7 @@ selected one. The first row, **All servers**, reads them all as one list:
   words, is the one shown.
 - Starring, marking read and deleting act on every copy. An article is
   shown read, or starred, when any copy is.
-- Articles added with `a`, `N` or `R` are saved on the first server in
+- Articles added with `a`, `:gnews` or `R` are saved on the first server in
   `client.yaml`.
 - Totals are estimates (the servers' totals less the duplicates found so
   far) until the end of the list has loaded.
@@ -76,9 +76,9 @@ wrapped to the pane, then the summary, keywords, named entities and the link
 fifths of the screen and the table stays beside it with fewer columns; on a
 narrower one the pane covers the table. Opening an article marks it read.
 
-`tab` moves between the table and the pane. With the table focused and the
+`^w w` (or `tab`) moves between the table and the pane, `l` and `h` into and out of it. With the table focused and the
 pane open, moving through the rows previews each article in the pane without
-marking it read; `n` and `p` in the pane go to the next or previous article
+marking it read; `n` and `N` in the pane go to the next or previous article
 and mark it read. `esc` slides the pane away.
 
 **Sites** lists each site with its number of articles, how many are unread,
@@ -105,7 +105,7 @@ filter.
 | Key | Action |
 |---|---|
 | `a` | download an article by URL, save it and open it |
-| `N` | search Google News and save the first 30 results |
+| `:gnews WORDS` | search Google News and save the first 30 results |
 | `R` | build the current article's site (or, in Sites, the selected site) and save the articles not saved yet |
 
 The server does the downloading, under its own rules: robots.txt, retries
@@ -113,28 +113,58 @@ and the per-site rate limit.
 
 ## Keys
 
+The keys follow Vim and Neovim: `hjkl` to move, two-key sequences such as
+`gg`, `dd` and `yy`, `ctrl+w` to move between the table and the pane, and a
+`:` command line. A pending first key shows at the bottom right, as with
+Vim's `showcmd`; an unknown sequence does nothing. `^d` means `ctrl+d`.
+
 | Key | Action |
 |---|---|
-| `1` `2` `3` | articles / sites / servers |
-| `j` `k` `↑` `↓` | move in the table (the open pane follows), or scroll the pane |
-| `space` `b` | page down / up |
-| `g` `G` | first / last |
-| `enter`, click | read in the pane |
-| `tab` | between the table and the pane |
-| `n` `p` | next / previous article, in the pane |
+| `1` `2` `3`, `gt` `gT` | articles / sites / servers; next / previous screen |
+| `j` `k` `↓` `↑` | move in the table (the open pane follows), or scroll the pane |
+| `^d` `^u` | half a page down / up |
+| `^f` `^b`, `space` `b` | a page down / up |
+| `^e` `^y` | scroll a line, keeping the selection on screen |
+| `gg` `G` | first / last row, or top / bottom of the pane |
+| `H` `M` `L` | top / middle / bottom row on the screen |
+| `n` `N` | next / previous article (in the pane, read it) |
+| `l`, `enter`, click | read in the pane |
+| `h` | from the pane back to the table; on Sites and Servers, back to the articles |
+| `^w h` `^w l` `^w w`, `^h` `^l` | to the table / to the pane / to the other one |
 | `i` | show or hide the summary, keywords and entities in the pane |
 | `s` | star or unstar |
 | `m` | mark read or unread |
 | `o` | open in the browser |
-| `y` | copy the link (OSC 52: works over SSH in most terminals) |
-| `d` `d` | delete |
+| `yy` | copy the link (OSC 52: works over SSH in most terminals) |
+| `dd` | delete |
+| `R` | refresh the article's site (on Sites, the selected site) |
+| `a` | add an article by URL |
 | `/` | search |
 | `u` `*` | only unread / only starred |
 | `r` | reload |
 | `z` | summary mode |
 | `esc` | close the pane, then clear the filters |
-| `?` | help |
+| `:` | command line (below) |
+| `?`, `F1` | help; on a narrow screen it scrolls with `j` `k` `^d` `^u` |
 | `q` | close the pane, or quit |
-| `ctrl+c` | quit |
+| `^c` | quit |
 
 The mouse wheel scrolls whichever side it is over.
+
+### Commands
+
+| Command | Action |
+|---|---|
+| `:q`, `:qa`, `:x` | quit |
+| `:42` | go to row 42 |
+| `:e URL`, `:open URL` | download an article, save it and open it |
+| `:gnews WORDS` | search Google News and save the first 30 results |
+| `:s WORDS`, `:search WORDS` | search, as `/` |
+| `:noh`, `:clear` | clear the search and filters |
+| `:unread`, `:starred` | only unread / only starred, toggled |
+| `:server NAME`, `:server all` | read from a server, or from all of them; `:server` alone opens Servers |
+| `:articles`, `:sites`, `:servers` | show a screen |
+| `:set summary`, `:set nosummary` | summary mode on / off |
+| `:set info`, `:set noinfo` | the pane's summary, keywords and entities on / off |
+| `:r`, `:e!` | reload |
+| `:h`, `:help` | help |

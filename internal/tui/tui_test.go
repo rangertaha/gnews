@@ -150,6 +150,11 @@ func (h *harness) keys(keys ...string) {
 		"tab":    {Code: tea.KeyTab},
 		"space":  {Code: tea.KeySpace, Text: " "},
 		"ctrl+c": {Code: 'c', Mod: tea.ModCtrl},
+		"ctrl+d": {Code: 'd', Mod: tea.ModCtrl},
+		"ctrl+u": {Code: 'u', Mod: tea.ModCtrl},
+		"ctrl+e": {Code: 'e', Mod: tea.ModCtrl},
+		"ctrl+y": {Code: 'y', Mod: tea.ModCtrl},
+		"ctrl+w": {Code: 'w', Mod: tea.ModCtrl},
 	}
 	for _, k := range keys {
 		if msg, ok := special[k]; ok {
@@ -276,13 +281,117 @@ func TestTableAndPane(t *testing.T) {
 	h.keys("z")
 	h.see("Heat pumps outsold boilers.", "(no summary)")
 	h.keys("z", "?")
-	h.see("Everywhere", "search Google News", "Pane")
+	h.see("Everywhere", "command line", "Pane")
 	h.keys("x")
 	h.notSee("Everywhere")
 
 	h.keys("q")
 	if !h.quit {
 		t.Error("q did not quit")
+	}
+}
+
+func TestVimKeys(t *testing.T) {
+	st := openStore(t)
+	for i := range 30 {
+		a := newspaper.NewArticle(fmt.Sprintf("https://v.example/%02d", i))
+		a.Title, a.Text = fmt.Sprintf("Story %02d", i), "Text of the story."
+		a.PublishDate = time.Date(2026, 11, 1+i, 0, 0, 0, 0, time.UTC)
+		if _, err := st.SaveArticle(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newHarness(t, backend(t, st), 120)
+	h.see("1/30")
+	h.keys("G")
+	h.see("30/30")
+	h.keys("g", "g")
+	h.see("1/30")
+	h.keys("g") // pending, shown like Vim's showcmd
+	if lines := strings.Split(h.screen(), "\n"); strings.TrimSpace(lines[len(lines)-2]) != "g" {
+		t.Errorf("pending key not shown: %q", lines[len(lines)-2])
+	}
+	h.keys("x") // unknown sequence: nothing happens
+	h.see("1/30")
+	h.keys("L")
+	rows := h.m.tableRows()
+	h.see(fmt.Sprintf("%d/30", rows))
+	h.keys("M")
+	h.see(fmt.Sprintf("%d/30", (rows-1)/2+1))
+	h.keys("H")
+	h.see("1/30")
+	h.keys("ctrl+d")
+	h.see(fmt.Sprintf("%d/30", rows/2+1))
+	h.keys("ctrl+u", "n", "n", "N")
+	h.see("2/30")
+	h.keys("ctrl+e", "ctrl+e")
+	if h.m.top != 2 || h.m.cursor != 2 {
+		t.Errorf("^e: top %d cursor %d", h.m.top, h.m.cursor)
+	}
+	h.keys("ctrl+y", "ctrl+y")
+	if h.m.top != 0 {
+		t.Errorf("^y: top %d", h.m.top)
+	}
+
+	// Windows: l opens the pane, ^w moves between table and pane.
+	h.keys("l")
+	h.see("Story 27", "Text of the story.")
+	if !h.m.paneFocus {
+		t.Error("l did not focus the pane")
+	}
+	h.keys("ctrl+w", "h")
+	if h.m.paneFocus {
+		t.Error("^w h did not focus the table")
+	}
+	h.keys("ctrl+w", "w")
+	if !h.m.paneFocus {
+		t.Error("^w w did not focus the pane")
+	}
+	h.keys("n")
+	h.see("Story 26")
+	h.keys("N")
+	h.see("Story 27")
+	h.keys("y", "y")
+	h.see("Copied https://v.example/27")
+	h.keys("h", "esc")
+
+	// Screens.
+	h.keys("g", "t")
+	h.see("1 sites", "v.example")
+	h.keys("g", "t")
+	h.see("All servers")
+	h.keys("g", "T", "g", "T")
+	h.see("Story 29")
+
+	// The command line.
+	h.keys(":", "1", "5", "enter")
+	h.see("15/30")
+	h.keys(":", "set summary", "enter")
+	if !h.m.summary {
+		t.Error(":set summary")
+	}
+	h.keys(":", "set nosummary", "enter", ":", "s Story 03", "enter")
+	h.see("1 article", "Story 03")
+	h.keys(":", "noh", "enter")
+	h.see("30 articles")
+	h.keys(":", "servers", "enter")
+	h.see("All servers")
+	h.keys(":", "server s1", "enter")
+	h.see("Reading from s1")
+	h.keys(":", "frobnicate", "enter")
+	h.see("Not a command: frobnicate")
+	// A help too long for a narrow screen scrolls.
+	h.send(tea.WindowSizeMsg{Width: 80, Height: 24})
+	h.keys("?")
+	h.see("Everywhere", "of 4", "j/k ^d/^u scroll")
+	h.notSee("Sites and servers")
+	h.keys("G")
+	h.see("Sites and servers")
+	h.keys("q")
+	h.notSee("Everywhere")
+	h.keys(":", "q", "enter")
+	if !h.quit {
+		t.Error(":q did not quit")
 	}
 }
 
@@ -340,7 +449,7 @@ func TestInfiniteScroll(t *testing.T) {
 		t.Fatalf("%d rows loaded, want 250", len(h.m.items))
 	}
 	h.see("250/250", "Story 249")
-	h.keys("g")
+	h.keys("g", "g")
 	h.see("1/250", "Story 000")
 	h.send(tea.MouseWheelMsg{X: 10, Y: 10, Button: tea.MouseWheelDown})
 	h.see("4/250")
@@ -428,14 +537,14 @@ func TestServers(t *testing.T) {
 	h.see("All servers", "s1", "s2", "up ")
 	h.keys("j", "j", "enter")
 	h.see("Reading from s2", "2 articles", "Rail line reopens")
-	h.keys("3", "g", "enter")
+	h.keys("3", "g", "g", "enter")
 	h.see("Reading from all servers", "4 articles", "Rail line reopens", "Harbor", "all servers (2)")
 	if len(b.Skipped()) != 0 {
 		t.Errorf("skipped %v", b.Skipped())
 	}
 
 	// Reviewing in the combined view reaches both copies.
-	h.keys("g", "j", "s")
+	h.keys("g", "g", "j", "s")
 	for _, st := range []*store.Store{one, two} {
 		if !get(t, st, heatURL).Starred {
 			t.Error("a copy is not starred")

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,15 +52,46 @@ const (
 	tabArticles tab = iota
 	tabSites
 	tabServers
+	tabCount // the number of screens
 )
+
+// prefixKeys start a two-key sequence, as in Vim.
+var prefixKeys = map[string]bool{"g": true, "y": true, "ctrl+w": true}
+
+// sequences maps "first second" to the key it acts as.
+var sequences = map[string]string{
+	"g g":           "home",
+	"g t":           "next-tab",
+	"g T":           "prev-tab",
+	"y y":           "yank",
+	"ctrl+w h":      "window-left",
+	"ctrl+w left":   "window-left",
+	"ctrl+w l":      "window-right",
+	"ctrl+w right":  "window-right",
+	"ctrl+w w":      "window-next",
+	"ctrl+w ctrl+w": "window-next",
+}
+
+// switchTab shows screen t, loading what it lists.
+func (m *Model) switchTab(t tab) tea.Cmd {
+	m.tab = t
+	switch t {
+	case tabSites:
+		return m.loadSites()
+	case tabServers:
+		return m.loadServers()
+	}
+	return nil
+}
 
 type promptKind int
 
 const (
-	promptNone   promptKind = iota
-	promptFilter            // "/": search words and site:, lang:, since:
-	promptFetch             // "a": add an article by URL
-	promptGNews             // "N": Google News search
+	promptNone    promptKind = iota
+	promptFilter             // "/": search words and site:, lang:, since:
+	promptFetch              // "a": add an article by URL
+	promptGNews              // ":gnews": Google News search
+	promptCommand            // ":": a command line
 )
 
 // Model is the reader's state. Create it with New.
@@ -106,6 +138,8 @@ type Model struct {
 	statusErr bool
 	busy      string // what is running, e.g. "Fetching …"
 	confirm   uint   // article ID waiting for a second "d"
+	pending   string // the first key of a sequence: "g", "y" or "ctrl+w"
+	helpTop   int    // first line of the help shown, when it scrolls
 
 	// OpenURL opens a link in the browser; replaceable for tests.
 	OpenURL func(string) error
@@ -521,29 +555,71 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.promptKey(msg)
 	}
 	if m.help {
-		m.help = false // any key closes the help
+		// Scroll keys scroll a help too long for the screen; any other
+		// key closes it.
+		switch k {
+		case "j", "down", "ctrl+e":
+			m.helpTop++
+		case "k", "up", "ctrl+y":
+			m.helpTop--
+		case "ctrl+d", "space", "ctrl+f":
+			m.helpTop += m.bodyHeight() / 2
+		case "ctrl+u", "b", "ctrl+b":
+			m.helpTop -= m.bodyHeight() / 2
+		case "G":
+			m.helpTop = len(helpKeys)
+		default:
+			m.help, m.helpTop = false, 0
+		}
 		return nil
 	}
 	if k != "d" {
 		m.confirm = 0
 	}
+	if m.pending != "" {
+		seq := m.pending + " " + k
+		m.pending = ""
+		var ok bool
+		if k, ok = sequences[seq]; !ok {
+			return nil // as Vim does: an unknown sequence does nothing
+		}
+	} else if prefixKeys[k] {
+		m.pending = k
+		return nil
+	}
 	switch k {
-	case "?":
+	case "?", "f1":
 		m.help = true
 		return nil
+	case ":":
+		return m.startPrompt(promptCommand, ":", "")
 	case "1":
-		m.tab = tabArticles
-		return nil
+		return m.switchTab(tabArticles)
 	case "2", "S":
-		m.tab = tabSites
-		return m.loadSites()
+		return m.switchTab(tabSites)
 	case "3":
-		m.tab = tabServers
-		return m.loadServers()
+		return m.switchTab(tabServers)
+	case "next-tab":
+		return m.switchTab((m.tab + 1) % tabCount)
+	case "prev-tab":
+		return m.switchTab((m.tab + tabCount - 1) % tabCount)
+	case "window-left", "ctrl+h":
+		if m.tab == tabArticles {
+			m.paneFocus = false
+		}
+		return nil
+	case "window-right", "ctrl+l":
+		if m.tab == tabArticles && m.pane && m.art != nil {
+			m.paneFocus = true
+		}
+		return nil
+	case "window-next":
+		if m.tab == tabArticles && m.pane && m.art != nil {
+			m.paneFocus = !m.paneFocus
+		}
+		return nil
 	case "a":
 		return m.startPrompt(promptFetch, "URL: ", "")
-	case "N":
-		return m.startPrompt(promptGNews, "Google News: ", "")
 	case "/":
 		return m.startPrompt(promptFilter, "/ ", m.filterString())
 	case "z":
@@ -598,10 +674,32 @@ func (m *Model) tableKey(k string) tea.Cmd {
 		return m.moveCursor(page, false)
 	case "b", "pgup", "ctrl+b":
 		return m.moveCursor(-page, false)
-	case "g", "home":
+	case "home":
 		return m.moveCursor(-len(m.items), false)
 	case "G", "end":
 		return m.moveCursor(len(m.items), false)
+	case "n":
+		return m.moveCursor(1, false)
+	case "N":
+		return m.moveCursor(-1, false)
+	case "H", "M", "L":
+		rows := min(page, len(m.items)-m.top)
+		target := map[string]int{"H": m.top, "M": m.top + (rows-1)/2, "L": m.top + rows - 1}[k]
+		return m.moveCursor(target-m.cursor, false)
+	case "ctrl+e":
+		if m.top+page < len(m.items) {
+			m.top++
+			if m.cursor < m.top {
+				return m.moveCursor(m.top-m.cursor, false)
+			}
+		}
+	case "ctrl+y":
+		if m.top > 0 {
+			m.top--
+			if m.cursor >= m.top+page {
+				return m.moveCursor(m.top+page-1-m.cursor, false)
+			}
+		}
 	case "enter", "l", "right":
 		if a := m.current(); a != nil {
 			return m.openPane(a.ID, true, true)
@@ -634,9 +732,9 @@ func (m *Model) paneKey(k string) tea.Cmd {
 		return m.closePane()
 	case "tab", "h", "left", "backspace":
 		m.paneFocus = false
-	case "j", "down":
+	case "j", "down", "ctrl+e":
 		m.vp.ScrollDown(1)
-	case "k", "up":
+	case "k", "up", "ctrl+y":
 		m.vp.ScrollUp(1)
 	case "space", "pgdown", "ctrl+f":
 		m.vp.PageDown()
@@ -646,16 +744,16 @@ func (m *Model) paneKey(k string) tea.Cmd {
 		m.vp.HalfPageDown()
 	case "ctrl+u":
 		m.vp.HalfPageUp()
-	case "g", "home":
+	case "home":
 		m.vp.GotoTop()
 	case "G", "end":
 		m.vp.GotoBottom()
 	case "i":
 		m.info = !m.info
 		m.layoutPane()
-	case "n", "p":
+	case "n", "N", "p":
 		step := 1
-		if k == "p" {
+		if k != "n" {
 			step = -1
 		}
 		return m.moveCursor(step, true)
@@ -683,7 +781,7 @@ func (m *Model) articleKey(k string, id uint, link, title, site string, read, st
 			}
 			return statusMsg{"Opened in the browser", false}
 		}
-	case "y":
+	case "yank":
 		m.setStatus("Copied "+link, false)
 		return tea.SetClipboard(link)
 	case "d":
@@ -710,10 +808,14 @@ func (m *Model) sitesKey(k string) tea.Cmd {
 		m.moveSite(1)
 	case "k", "up":
 		m.moveSite(-1)
-	case "g", "home":
+	case "home":
 		m.moveSite(-len(m.sites))
 	case "G", "end":
 		m.moveSite(len(m.sites))
+	case "ctrl+d":
+		m.moveSite((m.bodyHeight() - 2) / 2)
+	case "ctrl+u":
+		m.moveSite(-(m.bodyHeight() - 2) / 2)
 	case "r":
 		return m.loadSites()
 	case "enter", "l", "right":
@@ -740,7 +842,7 @@ func (m *Model) serversKey(k string) tea.Cmd {
 		m.serverCursor = min(m.serverCursor+1, len(m.servers))
 	case "k", "up":
 		m.serverCursor = max(m.serverCursor-1, 0)
-	case "g", "home":
+	case "home":
 		m.serverCursor = 0
 	case "G", "end":
 		m.serverCursor = len(m.servers)
@@ -764,6 +866,14 @@ func (m *Model) useServer() tea.Cmd {
 		return nil
 	}
 	m.scope = name
+	return m.useServerReset(label)
+}
+
+// useServerReset reloads everything after a change of server.
+func (m *Model) useServerReset(label string) tea.Cmd {
+	if label == AllServers {
+		label = "all servers"
+	}
 	m.filter = Filter{Limit: pageSize}
 	m.items, m.total, m.sites = nil, 0, nil
 	m.cursor, m.top, m.tab, m.paneFocus = 0, 0, tabArticles, false
@@ -799,6 +909,8 @@ func (m *Model) promptKey(msg tea.KeyPressMsg) tea.Cmd {
 
 func (m *Model) submit(kind promptKind, value string) tea.Cmd {
 	switch kind {
+	case promptCommand:
+		return m.command(value)
 	case promptFilter:
 		f, err := parseFilter(value)
 		if err != nil {
@@ -824,6 +936,86 @@ func (m *Model) submit(kind promptKind, value string) tea.Cmd {
 		}
 		return m.collect("Google News “"+value+"”", service.CollectRequest{
 			GNews: &service.GNewsQuery{Keyword: value, MaxResults: 30}, Limit: 30})
+	}
+	return nil
+}
+
+// command runs a ":" command line.
+func (m *Model) command(line string) tea.Cmd {
+	name, arg, _ := strings.Cut(strings.TrimSpace(line), " ")
+	arg = strings.TrimSpace(arg)
+	if n, err := strconv.Atoi(name); err == nil && m.tab == tabArticles { // :42 goes to row 42
+		return m.moveCursor(n-1-m.cursor, false)
+	}
+	switch name {
+	case "":
+		return nil
+	case "q", "q!", "qa", "qa!", "quit", "x", "wq":
+		return tea.Quit
+	case "h", "help":
+		m.help = true
+	case "e", "edit", "o", "open", "add":
+		if arg == "" {
+			return m.startPrompt(promptFetch, "URL: ", "")
+		}
+		return m.submit(promptFetch, arg)
+	case "gnews", "news":
+		if arg == "" {
+			return m.startPrompt(promptGNews, "Google News: ", "")
+		}
+		return m.submit(promptGNews, arg)
+	case "s", "search", "filter":
+		return m.submit(promptFilter, arg)
+	case "noh", "nohlsearch", "clear":
+		m.filter = Filter{Limit: pageSize}
+		m.cursor, m.top, m.tab = 0, 0, tabArticles
+		m.setStatus("Filters cleared", false)
+		return m.loadList(0)
+	case "unread":
+		m.filter.Unread, m.cursor, m.top, m.tab = !m.filter.Unread, 0, 0, tabArticles
+		return m.loadList(0)
+	case "starred":
+		m.filter.Starred, m.cursor, m.top, m.tab = !m.filter.Starred, 0, 0, tabArticles
+		return m.loadList(0)
+	case "articles":
+		return m.switchTab(tabArticles)
+	case "sites":
+		return m.switchTab(tabSites)
+	case "servers":
+		return m.switchTab(tabServers)
+	case "server":
+		switch arg {
+		case "":
+			return m.switchTab(tabServers)
+		case "all", "*":
+			arg = AllServers
+		}
+		if err := m.b.Use(arg); err != nil {
+			m.setStatus(err.Error(), true)
+			return nil
+		}
+		m.scope = arg
+		m.serverCursor = 0
+		return m.useServerReset(arg)
+	case "r", "reload", "e!":
+		m.setStatus("Reloaded", false)
+		return tea.Batch(m.loadList(0), m.loadSites())
+	case "set", "se":
+		on := !strings.HasPrefix(arg, "no")
+		switch strings.TrimPrefix(arg, "no") {
+		case "summary":
+			m.summary = on
+		case "info":
+			m.info = on
+		default:
+			m.setStatus("Unknown option: "+arg+" (summary, info)", true)
+			return nil
+		}
+		m.layoutPane()
+		m.scrollTable()
+		return nil
+	default:
+		m.setStatus("Not a command: "+name+" (:help lists them)", true)
 	}
 	return nil
 }
@@ -1005,6 +1197,9 @@ func (m *Model) headerView() string {
 }
 
 func (m *Model) statusView() string {
+	if m.pending != "" && m.prompt == promptNone { // like Vim's showcmd
+		return dim.Render(fmt.Sprintf("%*s", max(m.width-1, 1), m.pending))
+	}
 	switch {
 	case m.prompt != promptNone:
 		return m.input.View()
@@ -1024,6 +1219,8 @@ func (m *Model) keysView() string {
 	switch {
 	case m.prompt == promptFilter:
 		keys = "enter search · esc cancel · site:example.com lang:de since:2026-12-01 words"
+	case m.prompt == promptCommand:
+		keys = "q quit · e URL · gnews WORDS · server NAME|all · set [no]summary · 42 go to row · help · esc cancel"
 	case m.prompt != promptNone:
 		keys = "enter go · esc cancel"
 	case m.tab == tabSites:
@@ -1031,12 +1228,12 @@ func (m *Model) keysView() string {
 	case m.tab == tabServers:
 		keys = "enter read from it · r check again · esc back · ? help"
 	case m.paneFocus && m.art != nil:
-		keys = fmt.Sprintf("%3.0f%% · j/k scroll · n/p next/prev · tab table · i info · s star · m read · o browser · esc close · ? help",
+		keys = fmt.Sprintf("%3.0f%% · j/k scroll · n/N next/prev · h table · i info · s star · m read · o browser · esc close · ? help",
 			m.vp.ScrollPercent()*100)
 	case m.pane:
-		keys = "j/k preview · enter read · tab pane · esc close · s star · m read · d delete · / search · ? help"
+		keys = "j/k preview · l read · ctrl+w w pane · esc close · s star · m read · dd delete · / search · ? help"
 	default:
-		keys = "enter read · / search · u unread · * starred · s star · a add URL · N Google News · 2 sites · 3 servers · ? help · q quit"
+		keys = "j/k move · l read · / search · : command · u unread · * starred · s star · a add URL · gt next screen · ? help · q quit"
 	}
 	return dim.Render(truncate(keys, m.width))
 }
@@ -1376,19 +1573,22 @@ func (m *Model) sitesView() string {
 
 var helpKeys = [][2]string{
 	{"", "Everywhere"},
-	{"1 / 2 / 3", "articles / sites / servers"},
+	{"1 2 3 gt gT", "articles / sites / servers; next / previous"},
 	{"/", "search: words, site:, lang:, since:YYYY-MM-DD"},
+	{":", "command line: :q, :e URL, :gnews WORDS, :server NAME"},
 	{"a", "add an article by URL"},
-	{"N", "search Google News and save the results"},
 	{"z", "summary mode: summaries only"},
-	{"?", "this help"},
-	{"ctrl+c", "quit"},
+	{"? F1", "this help"},
+	{"^c", "quit"},
 	{"", "Table"},
-	{"j k ↑ ↓", "move (the open pane follows)"},
-	{"space b", "page down / up"},
-	{"g G", "first / last"},
-	{"enter click", "read in the pane"},
-	{"tab", "to the pane"},
+	{"j k ↓ ↑", "move (the open pane follows)"},
+	{"^d ^u", "half a page down / up"},
+	{"^f ^b", "a page down / up (also space b)"},
+	{"gg G", "first / last"},
+	{"H M L", "top / middle / bottom of the screen"},
+	{"^e ^y", "scroll a line"},
+	{"l enter click", "read in the pane"},
+	{"^w w ^l", "to the pane"},
 	{"u *", "only unread / only starred"},
 	{"esc", "close the pane, then clear filters"},
 	{"r", "reload"},
@@ -1396,20 +1596,20 @@ var helpKeys = [][2]string{
 	{"s", "star or unstar"},
 	{"m", "mark read or unread"},
 	{"o", "open in the browser"},
-	{"y", "copy the link"},
-	{"d d", "delete"},
+	{"yy", "copy the link"},
+	{"dd", "delete"},
 	{"R", "refresh the article's site"},
 	{"", "Pane"},
-	{"j k space b", "scroll"},
-	{"n p", "next / previous article"},
+	{"j k ^d ^u", "scroll"},
+	{"gg G", "top / bottom"},
+	{"n N", "next / previous article"},
 	{"i", "show or hide keywords and entities"},
-	{"tab h", "back to the table"},
+	{"h ^w h", "back to the table"},
 	{"esc q", "close"},
-	{"", "Sites"},
-	{"enter", "list the site's articles"},
+	{"", "Sites and servers"},
+	{"l enter", "open the site or server"},
+	{"h esc", "back"},
 	{"R", "refresh the site"},
-	{"", "Servers"},
-	{"enter", "read from it, or from all at once"},
 }
 
 func (m *Model) helpView() string {
@@ -1422,6 +1622,10 @@ func (m *Model) helpView() string {
 		}
 	}
 	column := func(keys [][2]string) string {
+		w := 0
+		for _, kv := range keys {
+			w = max(w, lipgloss.Width(kv[0]))
+		}
 		var b strings.Builder
 		for _, kv := range keys {
 			if kv[0] == "" {
@@ -1431,12 +1635,22 @@ func (m *Model) helpView() string {
 				b.WriteString(bold.Render(kv[1]) + "\n")
 				continue
 			}
-			b.WriteString(keyStyle.Render(padRight(kv[0], 12)) + " " + kv[1] + "\n")
+			b.WriteString(keyStyle.Render(padRight(kv[0], w)) + "  " + kv[1] + "\n")
 		}
 		return strings.TrimRight(b.String(), "\n")
 	}
 	cols := lipgloss.JoinHorizontal(lipgloss.Top, column(helpKeys[:split]), "    ", column(helpKeys[split:]))
-	box := helpBoxStyle.Render(cols + "\n\n" + dim.Render("Press any key to close."))
+	footer := "Press any key to close."
+	if lipgloss.Width(cols)+helpBoxStyle.GetHorizontalFrameSize() > m.width {
+		// Too narrow for two columns: one column that scrolls.
+		lines := strings.Split(column(helpKeys), "\n")
+		rows := max(m.bodyHeight()-helpBoxStyle.GetVerticalFrameSize()-2, 1)
+		m.helpTop = max(0, min(m.helpTop, len(lines)-rows))
+		end := min(m.helpTop+rows, len(lines))
+		cols = strings.Join(lines[m.helpTop:end], "\n")
+		footer = fmt.Sprintf("%d–%d of %d · j/k ^d/^u scroll · any other key closes", m.helpTop+1, end, len(lines))
+	}
+	box := helpBoxStyle.Render(cols + "\n\n" + dim.Render(footer))
 	return lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box)
 }
 
