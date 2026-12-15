@@ -494,23 +494,9 @@ func (c *Client) Runs(ctx context.Context, job string, n int) ([]Run, error) {
 	return out, nil
 }
 
-// GNewsQuery selects Google News results, as the gnews command does.
-type GNewsQuery struct {
-	Keyword         string
-	Topic           string
-	Location        string
-	Site            string
-	Country         string
-	Language        string
-	Period          string // e.g. "1d", "7d"
-	MaxResults      int
-	ExcludeWebsites []string
-}
-
-// CollectRequest is a one-off collection: set Site or GNews.
+// CollectRequest is a one-off crawl of a news site.
 type CollectRequest struct {
 	Site         string
-	GNews        *GNewsQuery
 	OnlyHomepage bool
 	OnlyInPath   bool
 	Language     string
@@ -518,28 +504,59 @@ type CollectRequest struct {
 	Limit        int  // new articles to save, 1 to 500; 0 means 50
 }
 
-// Collect starts a collection and returns its run at once; follow it with
-// Watch or Wait.
+// Collect starts crawling a site and returns its run at once; follow it
+// with Watch or Wait.
 func (c *Client) Collect(ctx context.Context, req CollectRequest) (*Run, error) {
 	nlp := !req.NoNLP
-	in := &pb.CollectRequest{OnlyHomepage: req.OnlyHomepage, OnlyInPath: req.OnlyInPath, Language: req.Language,
-		Nlp: &nlp, Limit: int32(min(max(req.Limit, -1), 1<<20))}
-	switch {
-	case req.Site != "" && req.GNews != nil:
-		return nil, fmt.Errorf("%w: set Site or GNews, not both", ErrInvalidArgument)
-	case req.Site != "":
-		in.Source = &pb.CollectRequest_Site{Site: req.Site}
-	case req.GNews != nil:
-		q := req.GNews
-		in.Source = &pb.CollectRequest_Gnews{Gnews: &pb.GNewsQuery{Keyword: q.Keyword, Topic: q.Topic, Location: q.Location,
-			Site: q.Site, Country: q.Country, Language: q.Language, Period: q.Period,
-			MaxResults: int32(min(max(q.MaxResults, 0), 1<<20)), ExcludeWebsites: q.ExcludeWebsites}}
-	}
-	r, err := c.rpc.Collect(ctx, in)
+	r, err := c.rpc.Collect(ctx, &pb.CollectRequest{Site: req.Site, OnlyHomepage: req.OnlyHomepage, OnlyInPath: req.OnlyInPath,
+		Language: req.Language, Nlp: &nlp, Limit: int32(min(max(req.Limit, -1), 1<<20))})
 	if err != nil {
 		return nil, convert(err)
 	}
 	return fromRun(r.GetRun()), nil
+}
+
+// ArticleLink is an article to send to a server, e.g. a search result.
+type ArticleLink struct {
+	Title        string
+	URL          string
+	Published    time.Time
+	Publisher    string
+	PublisherURL string // the publisher's home page; the article's site if empty
+	Country      string
+	Language     string
+}
+
+// Added is what a server did with the articles sent to it.
+type Added struct {
+	Sources    []Source // the news sources they come from
+	NewSources int      // sources seen for the first time
+	Activated  int      // candidates made active, so crawled
+	Run        *Run     // the run saving the articles; follow it with Watch
+}
+
+// AddArticles sends articles to the server, which saves them in the
+// background and records each one's site as a news source to crawl. query
+// says what found them, e.g. "google-news: heat pumps".
+func (c *Client) AddArticles(ctx context.Context, query string, links []ArticleLink, noNLP bool) (*Added, error) {
+	nlp := !noNLP
+	in := &pb.AddArticlesRequest{Query: query, Nlp: &nlp, Articles: make([]*pb.ArticleLink, len(links))}
+	for i, l := range links {
+		in.Articles[i] = &pb.ArticleLink{Title: l.Title, Url: l.URL, Publisher: l.Publisher, PublisherUrl: l.PublisherURL,
+			Country: l.Country, Language: l.Language}
+		if !l.Published.IsZero() {
+			in.Articles[i].PublishTime = timestamppb.New(l.Published)
+		}
+	}
+	r, err := c.rpc.AddArticles(ctx, in)
+	if err != nil {
+		return nil, convert(err)
+	}
+	out := &Added{NewSources: int(r.GetNewSources()), Activated: int(r.GetActivated()), Run: fromRun(r.GetRun())}
+	for _, s := range r.GetSources() {
+		out.Sources = append(out.Sources, fromSource(s))
+	}
+	return out, nil
 }
 
 // Run returns one run.
@@ -615,33 +632,110 @@ func (c *Client) Failures(ctx context.Context, n int) ([]Failure, error) {
 	return out, nil
 }
 
-// Source is a news site that has been built.
-type Source struct {
-	ID           uint64
-	URL          string
-	Domain       string
-	Brand        string
-	Description  string
-	Favicon      string
-	LogoURL      string
-	Categories   []string
-	Feeds        []string
-	ArticleCount int
-	Updated      time.Time
+// Source statuses.
+const (
+	SourceCandidate = "candidate" // sent by clients, not crawled until approved
+	SourceActive    = "active"    // crawled on the server's schedule
+	SourcePaused    = "paused"    // not crawled for now
+	SourceRejected  = "rejected"  // never made active by articles sent
+)
+
+var sourceStatuses = map[string]pb.SourceStatus{
+	SourceCandidate: pb.SourceStatus_SOURCE_STATUS_CANDIDATE,
+	SourceActive:    pb.SourceStatus_SOURCE_STATUS_ACTIVE,
+	SourcePaused:    pb.SourceStatus_SOURCE_STATUS_PAUSED,
+	SourceRejected:  pb.SourceStatus_SOURCE_STATUS_REJECTED,
 }
 
-// Sources returns the news sites that have been built.
-func (c *Client) Sources(ctx context.Context) ([]Source, error) {
-	r, err := c.rpc.ListSources(ctx, &pb.ListSourcesRequest{})
+// Source is a news site a server knows and, while active, crawls.
+type Source struct {
+	Domain    string // without "www.": its key
+	URL       string // home page
+	Name      string
+	Status    string // SourceCandidate, SourceActive, ...
+	Origin    string // "client", "manual" or "job"
+	Sent      int    // distinct articles clients sent from it
+	Saved     int64  // articles saved from it
+	Queries   []string
+	Country   string
+	FirstSeen time.Time
+	LastSeen  time.Time
+	LastCrawl time.Time
+	LastError string
+	// What the last crawl learned.
+	Brand       string
+	Description string
+	Favicon     string
+	LogoURL     string
+	Categories  []string
+	Feeds       []string
+}
+
+func fromSource(s *pb.Source) Source {
+	out := Source{Domain: s.GetDomain(), URL: s.GetUrl(), Name: s.GetName(), Origin: s.GetOrigin(),
+		Sent: int(s.GetSentArticles()), Saved: s.GetSavedArticles(), Queries: s.GetQueries(), Country: s.GetCountry(),
+		FirstSeen: toTime(s.GetFirstSeenTime()), LastSeen: toTime(s.GetLastSeenTime()), LastCrawl: toTime(s.GetLastCrawlTime()),
+		LastError: s.GetLastError(), Brand: s.GetBrand(), Description: s.GetDescription(), Favicon: s.GetFavicon(),
+		LogoURL: s.GetLogoUrl(), Categories: s.GetCategories(), Feeds: s.GetFeeds()}
+	for k, v := range sourceStatuses {
+		if v == s.GetStatus() {
+			out.Status = k
+		}
+	}
+	return out
+}
+
+// Sources returns the server's news sources with the given status, or all
+// with "".
+func (c *Client) Sources(ctx context.Context, status string) ([]Source, error) {
+	in := &pb.ListSourcesRequest{}
+	if status != "" {
+		st, ok := sourceStatuses[status]
+		if !ok {
+			return nil, fmt.Errorf("%w: unknown status %q", ErrInvalidArgument, status)
+		}
+		in.Status = st
+	}
+	r, err := c.rpc.ListSources(ctx, in)
 	if err != nil {
 		return nil, convert(err)
 	}
 	out := make([]Source, len(r.GetSources()))
 	for i, s := range r.GetSources() {
-		out[i] = Source{ID: s.GetId(), URL: s.GetUrl(), Domain: s.GetDomain(), Brand: s.GetBrand(),
-			Description: s.GetDescription(), Favicon: s.GetFavicon(), LogoURL: s.GetLogoUrl(),
-			Categories: s.GetCategories(), Feeds: s.GetFeeds(), ArticleCount: int(s.GetArticleCount()),
-			Updated: toTime(s.GetUpdateTime())}
+		out[i] = fromSource(s)
 	}
 	return out, nil
+}
+
+// AddSource adds a news source to crawl, from its home page, any URL on
+// it, or its domain; a known one is made active.
+func (c *Client) AddSource(ctx context.Context, url, name string) (*Source, error) {
+	r, err := c.rpc.AddSource(ctx, &pb.AddSourceRequest{Url: url, Name: name})
+	if err != nil {
+		return nil, convert(err)
+	}
+	s := fromSource(r.GetSource())
+	return &s, nil
+}
+
+// SetSourceStatus approves, pauses or rejects a source.
+func (c *Client) SetSourceStatus(ctx context.Context, domain, status string) (*Source, error) {
+	st, ok := sourceStatuses[status]
+	if !ok {
+		return nil, fmt.Errorf("%w: status must be candidate, active, paused or rejected", ErrInvalidArgument)
+	}
+	r, err := c.rpc.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: domain, Status: st})
+	if err != nil {
+		return nil, convert(err)
+	}
+	s := fromSource(r.GetSource())
+	return &s, nil
+}
+
+// RemoveSource forgets a source; its saved articles stay.
+func (c *Client) RemoveSource(ctx context.Context, domain string) error {
+	if _, err := c.rpc.DeleteSource(ctx, &pb.DeleteSourceRequest{Domain: domain}); err != nil {
+		return convert(err)
+	}
+	return nil
 }

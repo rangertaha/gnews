@@ -90,7 +90,7 @@ const (
 	promptNone    promptKind = iota
 	promptFilter             // "/": search words and site:, lang:, since:
 	promptFetch              // "a": add an article by URL
-	promptGNews              // ":gnews": Google News search
+	promptFind               // ":find": search the news, save the results
 	promptCommand            // ":": a command line
 )
 
@@ -206,9 +206,10 @@ type (
 		err error
 	}
 	collectedMsg struct {
-		what string
-		run  *store.JobRun
-		err  error
+		what       string
+		run        *store.JobRun
+		newSources int
+		err        error
 	}
 	statusMsg struct {
 		text string
@@ -265,7 +266,7 @@ func (m *Model) collect(what string, req service.CollectRequest) tea.Cmd {
 	m.busy = what + " …"
 	return func() tea.Msg {
 		run, err := m.b.Collect(m.ctx, req)
-		return collectedMsg{what, run, err}
+		return collectedMsg{what: what, run: run, err: err}
 	}
 }
 
@@ -449,8 +450,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.setStatus(msg.what+": "+msg.err.Error(), true)
 		} else {
-			m.setStatus(fmt.Sprintf("%s: %d found, %d new, %d saved, %d failed",
-				msg.what, msg.run.Found, msg.run.New, msg.run.Saved, msg.run.Failed), msg.run.Failed > 0 && msg.run.Saved == 0)
+			text := fmt.Sprintf("%s: %d found, %d new, %d saved, %d failed",
+				msg.what, msg.run.Found, msg.run.New, msg.run.Saved, msg.run.Failed)
+			if msg.newSources > 0 {
+				text += fmt.Sprintf(", %d new sources", msg.newSources)
+			}
+			m.setStatus(text, msg.run.Failed > 0 && msg.run.Saved == 0)
 		}
 		return m, tea.Batch(m.loadList(0), m.loadSites())
 
@@ -930,12 +935,16 @@ func (m *Model) submit(kind promptKind, value string) tea.Cmd {
 			a, err := m.b.Fetch(m.ctx, value)
 			return fetchedMsg{a, err}
 		}
-	case promptGNews:
+	case promptFind:
 		if value == "" {
 			return nil
 		}
-		return m.collect("Google News “"+value+"”", service.CollectRequest{
-			GNews: &service.GNewsQuery{Keyword: value, MaxResults: 30}, Limit: 30})
+		what := "Find “" + value + "”"
+		m.busy = what + " …"
+		return func() tea.Msg {
+			run, n, err := m.b.Find(m.ctx, value)
+			return collectedMsg{what: what, run: run, newSources: n, err: err}
+		}
 	}
 	return nil
 }
@@ -959,11 +968,11 @@ func (m *Model) command(line string) tea.Cmd {
 			return m.startPrompt(promptFetch, "URL: ", "")
 		}
 		return m.submit(promptFetch, arg)
-	case "gnews", "news":
+	case "f", "find", "gnews", "news":
 		if arg == "" {
-			return m.startPrompt(promptGNews, "Google News: ", "")
+			return m.startPrompt(promptFind, "Find news: ", "")
 		}
-		return m.submit(promptGNews, arg)
+		return m.submit(promptFind, arg)
 	case "s", "search", "filter":
 		return m.submit(promptFilter, arg)
 	case "noh", "nohlsearch", "clear":
@@ -1220,7 +1229,7 @@ func (m *Model) keysView() string {
 	case m.prompt == promptFilter:
 		keys = "enter search · esc cancel · site:example.com lang:de since:2026-12-01 words"
 	case m.prompt == promptCommand:
-		keys = "q quit · e URL · gnews WORDS · server NAME|all · set [no]summary · 42 go to row · help · esc cancel"
+		keys = "q quit · e URL · find WORDS · server NAME|all · set [no]summary · 42 go to row · help · esc cancel"
 	case m.prompt != promptNone:
 		keys = "enter go · esc cancel"
 	case m.tab == tabSites:
@@ -1281,8 +1290,8 @@ func (m *Model) tableView(w int) string {
 		case m.filterActive():
 			return dim.Render("  No articles match. Press esc to clear the filters.")
 		default:
-			return dim.Render(wrapIndent("No articles yet. Press a to add one by URL or N to search Google News, "+
-				"or save some with newspaper serve, build --download or gnews --download.", w-2, "  "))
+			return dim.Render(wrapIndent("No articles yet. Type :e URL to add one, or :find WORDS to search the news; "+
+				"the server then crawls their sites too.", w-2, "  "))
 		}
 	}
 	c := m.columns(w)
@@ -1575,7 +1584,7 @@ var helpKeys = [][2]string{
 	{"", "Everywhere"},
 	{"1 2 3 gt gT", "articles / sites / servers; next / previous"},
 	{"/", "search: words, site:, lang:, since:YYYY-MM-DD"},
-	{":", "command line: :q, :e URL, :gnews WORDS, :server NAME"},
+	{":", "command line: :q, :e URL, :find WORDS, :server NAME"},
 	{"a", "add an article by URL"},
 	{"z", "summary mode: summaries only"},
 	{"? F1", "this help"},

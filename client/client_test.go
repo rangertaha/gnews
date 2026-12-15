@@ -106,9 +106,6 @@ func TestClient(t *testing.T) {
 	if _, err := c.Collect(ctx, client.CollectRequest{}); !errors.Is(err, client.ErrInvalidArgument) {
 		t.Errorf("empty collect: %v", err)
 	}
-	if _, err := c.Collect(ctx, client.CollectRequest{Site: site, GNews: &client.GNewsQuery{Keyword: "x"}}); !errors.Is(err, client.ErrInvalidArgument) {
-		t.Errorf("site and gnews: %v", err)
-	}
 	if _, err := c.Run(ctx, 9999); !errors.Is(err, client.ErrNotFound) {
 		t.Errorf("missing run: %v", err)
 	}
@@ -162,7 +159,7 @@ func TestClient(t *testing.T) {
 	}
 
 	jobs, err := c.Jobs(ctx)
-	if err != nil || len(jobs) != 1 || jobs[0].Name != "news" || jobs[0].NextRun == nil {
+	if err != nil || len(jobs) != 2 || jobs[0].Name != "news" || jobs[0].NextRun == nil || jobs[1].Kind != "sources" {
 		t.Fatalf("jobs: %+v %v", jobs, err)
 	}
 	if err := c.RunJob(ctx, "nope"); !errors.Is(err, client.ErrNotFound) {
@@ -254,6 +251,94 @@ func TestNew(t *testing.T) {
 	}
 	if _, err := c.Sites(ctx); !errors.Is(err, client.ErrUnavailable) {
 		t.Errorf("call nobody: %v", err)
+	}
+}
+
+func TestSources(t *testing.T) {
+	c, _, site := serve(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Search results sent to the server: the article on the job's site is
+	// saved, and the other sites become news sources.
+	found := []newspaper.SearchResult{
+		{Title: "Transit", URL: site + testsite.TransitPath, Publisher: "Test"},
+		{Title: "a", URL: "https://www.daily.example/a", Publisher: "Daily", PublisherURL: "https://www.daily.example/"},
+	}
+	added, err := c.AddArticles(ctx, client.QueryLabel("google-news", newspaper.SearchQuery{Keyword: "transit", Topic: "WORLD"}),
+		client.Links(found), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added.NewSources != 1 || added.Activated != 1 || len(added.Sources) != 1 || added.Run == nil {
+		t.Fatalf("added = %+v", added)
+	}
+	if s := added.Sources[0]; s.Domain != "daily.example" || s.Status != client.SourceActive || s.Sent != 1 ||
+		s.Queries[0] != "google-news: transit topic:WORLD" || s.URL != "https://www.daily.example/" {
+		t.Errorf("source = %+v", s)
+	}
+	run, err := c.Wait(ctx, added.Run.ID)
+	if err != nil || run.Saved != 1 || run.Job != "client" {
+		t.Errorf("run = %+v %v", run, err)
+	}
+	if _, err := c.AddArticles(ctx, "", nil, true); !errors.Is(err, client.ErrInvalidArgument) {
+		t.Errorf("no articles: %v", err)
+	}
+
+	all, err := c.Sources(ctx, "")
+	if err != nil || len(all) != 2 { // daily.example and the job's site
+		t.Fatalf("sources = %+v %v", all, err)
+	}
+	if _, err := c.Sources(ctx, "sleeping"); !errors.Is(err, client.ErrInvalidArgument) {
+		t.Errorf("bad status: %v", err)
+	}
+	if s, err := c.SetSourceStatus(ctx, "daily.example", client.SourcePaused); err != nil || s.Status != client.SourcePaused {
+		t.Errorf("pause: %+v %v", s, err)
+	}
+	if paused, _ := c.Sources(ctx, client.SourcePaused); len(paused) != 1 {
+		t.Errorf("paused = %+v", paused)
+	}
+	if s, err := c.AddSource(ctx, "gazette.example", "Gazette"); err != nil || s.Status != client.SourceActive || s.Origin != "manual" {
+		t.Errorf("add: %+v %v", s, err)
+	}
+	if err := c.RemoveSource(ctx, "gazette.example"); err != nil {
+		t.Error(err)
+	}
+	if err := c.RemoveSource(ctx, "gazette.example"); !errors.Is(err, client.ErrNotFound) {
+		t.Errorf("remove twice: %v", err)
+	}
+}
+
+func TestSearchSettings(t *testing.T) {
+	t.Setenv("TEST_PROVIDER_KEY", "s3cret")
+	cfg, err := client.ParseConfig([]byte(`
+search:
+  provider: gdelt
+  providers:
+    gdelt: {country: DE, period: 3d, max_results: 70, exclude: [ads.example], options: {api_key: "${TEST_PROVIDER_KEY}"}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, q := cfg.SearchQuery("", newspaper.SearchQuery{Keyword: "x", Country: "FR", Exclude: []string{"spam.example"}})
+	if provider != "gdelt" || q.Country != "FR" || q.Period != "3d" || q.MaxResults != 70 ||
+		len(q.Exclude) != 2 || q.Options["api_key"] != "s3cret" {
+		t.Errorf("SearchQuery = %s %+v", provider, q)
+	}
+	if p, q := cfg.SearchQuery("google-news", newspaper.SearchQuery{Keyword: "x"}); p != "google-news" || q.Period != "" {
+		t.Errorf("another provider: %s %+v", p, q)
+	}
+	if p, _ := (&client.Config{}).SearchQuery("", newspaper.SearchQuery{}); p != newspaper.DefaultSearchProvider {
+		t.Errorf("default provider = %s", p)
+	}
+	for _, bad := range []string{
+		"search: {provider: altavista}",
+		"search: {providers: {altavista: {}}}",
+		"search: {providers: {gdelt: {colour: red}}}",
+	} {
+		if _, err := client.ParseConfig([]byte(bad)); err == nil {
+			t.Errorf("ParseConfig(%q) passed", bad)
+		}
 	}
 }
 

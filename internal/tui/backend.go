@@ -42,9 +42,14 @@ type Backend interface {
 	Delete(ctx context.Context, id uint) error
 	// Fetch downloads, saves and returns one article.
 	Fetch(ctx context.Context, rawURL string) (*store.Article, error)
-	// Collect builds a site or runs a Google News search, saves the new
-	// articles, and returns when it is done.
+	// Collect crawls a site, saves the new articles, and returns when it is
+	// done.
 	Collect(ctx context.Context, req service.CollectRequest) (*store.JobRun, error)
+	// Find searches the news here with the configured provider and sends
+	// the results to the server, which saves them and makes their sites
+	// news sources. It returns when they are saved, with how many sources
+	// were new.
+	Find(ctx context.Context, words string) (*store.JobRun, int, error)
 	// Servers lists the servers and their state, and the scope in use: a
 	// server's name or AllServers.
 	Servers(ctx context.Context) ([]client.Status, string)
@@ -316,15 +321,41 @@ func (b *Pool) Collect(ctx context.Context, req service.CollectRequest) (*store.
 	}
 	in := client.CollectRequest{Site: req.Site, OnlyHomepage: req.OnlyHomepage, OnlyInPath: req.OnlyInPath,
 		Language: req.Language, NoNLP: req.NLP != nil && !*req.NLP, Limit: req.Limit}
-	if q := req.GNews; q != nil {
-		in.GNews = &client.GNewsQuery{Keyword: q.Keyword, Topic: q.Topic, Location: q.Location, Site: q.Site,
-			Country: q.Country, Language: q.Language, Period: q.Period, MaxResults: q.MaxResults, ExcludeWebsites: q.Exclude}
-	}
 	run, err := c.Collect(ctx, in)
 	if err != nil {
 		return nil, err
 	}
-	if run, err = c.Wait(ctx, run.ID); err != nil {
+	return waitRun(ctx, c, run)
+}
+
+// findResults is how many search results Find sends.
+const findResults = 30
+
+func (b *Pool) Find(ctx context.Context, words string) (*store.JobRun, int, error) {
+	c, err := b.writer()
+	if err != nil {
+		return nil, 0, err
+	}
+	cfg := b.p.Config()
+	provider, q := cfg.SearchQuery("", newspaper.SearchQuery{Keyword: words, MaxResults: findResults})
+	found, err := newspaper.SearchNews(ctx, provider, nil, q)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(found) == 0 {
+		return &store.JobRun{}, 0, nil
+	}
+	added, err := c.AddArticles(ctx, client.QueryLabel(provider, q), client.Links(found), false)
+	if err != nil {
+		return nil, 0, err
+	}
+	run, err := waitRun(ctx, c, added.Run)
+	return run, added.NewSources, err
+}
+
+func waitRun(ctx context.Context, c *client.Client, run *client.Run) (*store.JobRun, error) {
+	run, err := c.Wait(ctx, run.ID)
+	if err != nil {
 		return nil, err
 	}
 	return &store.JobRun{ID: uint(min(run.ID, uint64(^uint32(0)))), Job: run.Job, Trigger: run.Trigger, StartedAt: run.Started,

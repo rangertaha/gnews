@@ -155,24 +155,6 @@ type discoverOut struct {
 	Articles    []string `json:"articles"`
 }
 
-type gnewsIn struct {
-	Keyword    string   `json:"keyword,omitempty" jsonschema:"search terms"`
-	Topic      string   `json:"topic,omitempty" jsonschema:"WORLD, NATION, BUSINESS, TECHNOLOGY, ENTERTAINMENT, SPORTS, SCIENCE or HEALTH"`
-	Location   string   `json:"location,omitempty" jsonschema:"headlines for a place, e.g. Berlin"`
-	Site       string   `json:"site,omitempty" jsonschema:"only results from this domain"`
-	Country    string   `json:"country,omitempty" jsonschema:"country code (default US)"`
-	Language   string   `json:"language,omitempty" jsonschema:"edition language (default en)"`
-	Period     string   `json:"period,omitempty" jsonschema:"only the last N hours/days/months/years, e.g. 12h, 7d"`
-	StartDate  string   `json:"start_date,omitempty" jsonschema:"YYYY-MM-DD"`
-	EndDate    string   `json:"end_date,omitempty" jsonschema:"YYYY-MM-DD"`
-	MaxResults int      `json:"max_results,omitempty" jsonschema:"default 20"`
-	Exclude    []string `json:"exclude_websites,omitempty" jsonschema:"domains to leave out"`
-}
-
-type gnewsOut struct {
-	Results []newspaper.GoogleNewsResult `json:"results"`
-}
-
 type fulltextIn struct {
 	HTML     string `json:"html" jsonschema:"the page HTML"`
 	Language string `json:"language,omitempty" jsonschema:"ISO-639-1 code; default is detected"`
@@ -257,7 +239,7 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store, pool 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "newspaper", Title: "Newspaper", Version: newspaper.Version()}, &mcp.ServerOptions{
 		Instructions: "Tools for reading news on the web. extract_article returns an article's clean text and " +
 			"metadata without the page's navigation and ads. To find articles, use discover_source for a " +
-			"known site or search_google_news for a subject, then extract_articles on the URLs you want.",
+			"known site or, with newspaper servers, search_news for a subject, then extract_articles on the URLs you want.",
 	})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(true)}
 	offline := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)}
@@ -283,13 +265,6 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store, pool 
 		Annotations: readOnly,
 		InputSchema: discoverSchema(),
 	}, t.discover)
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:        "search_google_news",
-		Title:       "Search Google News",
-		Description: "Find recent articles through Google News: top stories (no arguments), a keyword search, a topic, a location, or one publisher. Returns titles, publishers, dates and article URLs.",
-		Annotations: readOnly,
-		InputSchema: gnewsSchema(),
-	}, t.gnews)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "fulltext",
 		Title:       "Article text from HTML",
@@ -479,43 +454,6 @@ func (t *mcpTools) discover(_ context.Context, _ *mcp.CallToolRequest, in discov
 	}, nil
 }
 
-func (t *mcpTools) gnews(_ context.Context, _ *mcp.CallToolRequest, in gnewsIn) (*mcp.CallToolResult, gnewsOut, error) {
-	cfg := t.cfg.Clone()
-	cfg.Language = ""
-	g := newspaper.NewGoogleNewsSource(cfg)
-	if in.Country != "" {
-		g.Country = in.Country
-	}
-	if in.Language != "" {
-		g.Language = in.Language
-	}
-	g.Period, g.ExcludeWebsites, g.MaxResults = in.Period, in.Exclude, in.MaxResults
-	if g.MaxResults <= 0 {
-		g.MaxResults = 20
-	}
-	for _, d := range []struct {
-		v   string
-		dst *time.Time
-	}{{in.StartDate, &g.StartDate}, {in.EndDate, &g.EndDate}} {
-		if d.v != "" {
-			tm, err := time.Parse("2006-01-02", d.v)
-			if err != nil {
-				return nil, gnewsOut{}, fmt.Errorf("date %q: want YYYY-MM-DD", d.v)
-			}
-			*d.dst = tm
-		}
-	}
-	err := g.Build(newspaper.GoogleNewsQuery{Keyword: in.Keyword, Topic: in.Topic, Location: in.Location, Site: in.Site})
-	if err != nil {
-		return nil, gnewsOut{}, err
-	}
-	res := g.Results
-	if res == nil {
-		res = []newspaper.GoogleNewsResult{}
-	}
-	return nil, gnewsOut{Results: res}, nil
-}
-
 func (t *mcpTools) fulltext(_ context.Context, _ *mcp.CallToolRequest, in fulltextIn) (*mcp.CallToolResult, fulltextOut, error) {
 	if strings.TrimSpace(in.HTML) == "" {
 		return nil, fulltextOut{}, errors.New("html is empty")
@@ -608,19 +546,6 @@ func discoverSchema() *jsonschema.Schema {
 	return schemaFor[discoverIn](func(p map[string]*jsonschema.Schema) {
 		uriFormat(p["url"])
 		p["limit"].Minimum = minimum(0)
-	})
-}
-
-func gnewsSchema() *jsonschema.Schema {
-	return schemaFor[gnewsIn](func(p map[string]*jsonschema.Schema) {
-		var topics []any
-		for _, t := range newspaper.GoogleNewsTopics {
-			topics = append(topics, t, strings.ToLower(t))
-		}
-		p["topic"].Enum = topics
-		p["period"].Pattern = `^[1-9][0-9]*[hdmy]$`
-		p["start_date"].Format, p["end_date"].Format = "date", "date"
-		p["max_results"].Minimum = minimum(0)
 	})
 }
 

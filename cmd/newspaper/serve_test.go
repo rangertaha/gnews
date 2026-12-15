@@ -29,7 +29,7 @@ func TestServeCheck(t *testing.T) {
 	}
 
 	bad := writeConfig(t, "jobs: [{name: a, schedule: '@hourly'}]\n")
-	if r := runCLI(t, "", "serve", "--config", bad, "--check"); r.code != exitUsage || !strings.Contains(r.stderr, "exactly one of site and gnews") {
+	if r := runCLI(t, "", "serve", "--config", bad, "--check"); r.code != exitUsage || !strings.Contains(r.stderr, "set site") {
 		t.Errorf("bad config: %d %s", r.code, r.stderr)
 	}
 

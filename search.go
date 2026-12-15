@@ -42,6 +42,9 @@ type SearchQuery struct {
 	// KeepLinks keeps the provider's own links instead of resolving them to
 	// the publishers' URLs, where the provider needs that (faster).
 	KeepLinks bool `json:"keep_links,omitempty"`
+	// Options are provider-specific settings, such as an API key, usually
+	// from the providers section of the client configuration.
+	Options map[string]string `json:"-"`
 }
 
 // SearchResult is one article a provider found.

@@ -14,6 +14,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/client"
 )
 
 // downloadFlags turn a URL-discovery command into an article extractor.
@@ -100,8 +101,8 @@ func buildCommand() *cli.Command {
 // "newspaper gnews", which always uses Google News.
 func searchCommand(name string, hidden bool) *cli.Command {
 	flags := []cli.Flag{
-		&cli.StringFlag{Name: "provider", Aliases: []string{"p"}, Value: newspaper.DefaultSearchProvider,
-			Sources: cli.EnvVars("NEWSPAPER_PROVIDER"), Usage: "search `PROVIDER` (see newspaper providers)"},
+		&cli.StringFlag{Name: "provider", Aliases: []string{"p"}, Sources: cli.EnvVars("NEWSPAPER_PROVIDER"),
+			Usage: "search `PROVIDER` (see newspaper providers; default: client.yaml's, else google-news)"},
 		&cli.StringFlag{Name: "keyword", Aliases: []string{"k", "q"}, Usage: "search for `TERMS` (or give them as arguments)"},
 		&cli.StringFlag{Name: "topic", Usage: "a provider `TOPIC`, e.g. SCIENCE (see newspaper providers)"},
 		&cli.StringFlag{Name: "location", Usage: "headlines for a `PLACE`"},
@@ -115,21 +116,32 @@ func searchCommand(name string, hidden bool) *cli.Command {
 		&cli.StringSliceFlag{Name: "exclude", Usage: "leave out `DOMAIN` (repeatable)"},
 		&cli.BoolFlag{Name: "keep-links", Aliases: []string{"no-decode"}, Usage: "keep the provider's links instead of resolving publisher URLs (faster)"},
 		&cli.BoolFlag{Name: "publishers", Usage: "list the publishers found, with how many stories each had, instead of the stories"},
+		&cli.BoolFlag{Name: "save", Usage: "send the results to a server (--server), which saves the articles and crawls their sites from then on"},
 	}
+	flags = append(flags, serverFlags()...)
 	flags = append(flags, downloadFlags()...)
 	return &cli.Command{
 		Name:      name,
 		Hidden:    hidden,
 		Usage:     "find news articles by subject, topic, place or publisher, through a search provider",
 		ArgsUsage: "[WORDS...]",
-		Description: "Searches a news search provider (Google News by default; see newspaper providers)\n" +
-			"and lists the stories found, or downloads them with --download. --publishers\n" +
-			"lists the publishers instead: a quick way to find the news sites covering a subject.",
+		Description: "Searches a news search provider here, on this machine (Google News by default;\n" +
+			"see newspaper providers and the search section of client.yaml), and lists the\n" +
+			"stories found, or downloads them with --download. --publishers lists the publishers\n" +
+			"instead. --save sends the results to a newspaper server, which saves the articles\n" +
+			"and from then on crawls their sites as news sources (see newspaper sources).",
 		Flags: append(flags, networkFlags()...),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			provider := cmd.String("provider")
 			if hidden {
 				provider = "google-news"
+			}
+			if cmd.Bool("save") && (cmd.Bool("publishers") || cmd.Bool("download")) {
+				return usagef("--save goes without --publishers and --download")
+			}
+			ccfg, err := client.LoadConfig(cmd.String("client-config"))
+			if err != nil {
+				return cli.Exit(err.Error(), exitUsage)
 			}
 			cfg, err := configFrom(cmd)
 			if err != nil {
@@ -161,6 +173,7 @@ func searchCommand(name string, hidden bool) *cli.Command {
 					*d.dst = t
 				}
 			}
+			provider, q = ccfg.SearchQuery(provider, q)
 			// The check needs no network, so what it rejects is a mistake in
 			// the arguments.
 			if err := newspaper.CheckSearchQuery(provider, q); err != nil {
@@ -173,7 +186,7 @@ func searchCommand(name string, hidden bool) *cli.Command {
 			if cmd.Bool("publishers") {
 				return writePublishers(cmd, newspaper.Publishers(results))
 			}
-			return emit(ctx, cmd, newspaper.SearchArticles(results, cfg), func(w io.Writer, format string) error {
+			err = emit(ctx, cmd, newspaper.SearchArticles(results, cfg), func(w io.Writer, format string) error {
 				switch format {
 				case "json":
 					return writeJSON(w, results)
@@ -196,6 +209,10 @@ func searchCommand(name string, hidden bool) *cli.Command {
 				}
 				return nil
 			})
+			if err != nil || !cmd.Bool("save") || len(results) == 0 {
+				return err
+			}
+			return saveResults(ctx, cmd, client.QueryLabel(provider, q), client.Links(results), false)
 		},
 	}
 }

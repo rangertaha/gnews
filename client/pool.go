@@ -23,12 +23,16 @@ type Pool struct {
 	servers []Server
 	clients map[string]*Client
 	current string
+	cfg     *Config
 }
+
+// Config is the configuration the pool was made from.
+func (p *Pool) Config() *Config { return p.cfg }
 
 // NewPool returns a pool of cfg's servers. The current server is cfg's
 // default (see Config.Server), when there is one.
 func NewPool(cfg *Config) *Pool {
-	p := &Pool{servers: slices.Clone(cfg.Servers), clients: map[string]*Client{}}
+	p := &Pool{servers: slices.Clone(cfg.Servers), clients: map[string]*Client{}, cfg: cfg}
 	if s, err := cfg.Server(""); err == nil {
 		p.add(s)
 		p.current = s.Name

@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -507,9 +509,32 @@ func TestAddByURL(t *testing.T) {
 	h.see("Fetching: invalid argument")
 }
 
+func TestFind(t *testing.T) {
+	site := testsite.New(t, "../../testdata")
+	feed := `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
+<item><title>Transit plan approved</title><link>` + site.URL + testsite.TransitPath + `</link>
+<source url="https://www.citypaper.example">City Paper</source></item></channel></rss>`
+	rss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(feed))
+	}))
+	t.Cleanup(rss.Close)
+	old := newspaper.GoogleNewsBaseURL
+	newspaper.GoogleNewsBaseURL = rss.URL + "/rss"
+	t.Cleanup(func() { newspaper.GoogleNewsBaseURL = old })
+
+	st := openStore(t)
+	h := newHarness(t, backend(t, st), 120)
+	h.keys(":", "find transit", "enter")
+	h.see("Find “transit”: 1 found", "1 new sources")
+	src, err := st.GetNewsSource("citypaper.example")
+	if err != nil || src.Status != store.SourceActive || src.Queries[0] != "google-news: transit" {
+		t.Errorf("source = %+v %v", src, err)
+	}
+}
+
 func TestEmptyDatabase(t *testing.T) {
 	h := newHarness(t, backend(t, openStore(t)), 120)
-	h.see("No articles yet. Press a to add one by URL")
+	h.see("No articles yet. Type :e URL to add one")
 	h.keys("j", "enter", "s", "d", "d", "space", "G", "2")
 	h.see("No sites yet.")
 	h.click(10, tableRowTop)

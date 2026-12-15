@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -83,10 +84,13 @@ func TestMCPListTools(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"extract_article", "extract_articles", "discover_source",
-		"search_google_news", "fulltext", "find_topics", "list_languages"} {
+		"fulltext", "find_topics", "list_languages"} {
 		if !got[want] {
 			t.Errorf("missing tool %s", want)
 		}
+	}
+	if got["search_news"] {
+		t.Error("search_news offered without the client's servers: it is a client tool")
 	}
 }
 
@@ -191,8 +195,8 @@ func TestMCPToolSchemas(t *testing.T) {
 		_ = json.Unmarshal(b, &in)
 		tools[tool.Name] = in
 	}
-	if len(tools) != 10 {
-		t.Errorf("got %d tools with schemas, want 10", len(tools))
+	if len(tools) != 9 {
+		t.Errorf("got %d tools with schemas, want 9", len(tools))
 	}
 	if _, ok := tools["search_saved_articles"]["properties"].(map[string]any)["server"]; ok {
 		t.Error("search has a server argument without servers")
@@ -214,9 +218,6 @@ func TestMCPToolSchemas(t *testing.T) {
 	if prop("extract_articles", "urls")["maxItems"] != float64(50) {
 		t.Errorf("urls maxItems = %v", prop("extract_articles", "urls")["maxItems"])
 	}
-	if e, _ := prop("search_google_news", "topic")["enum"].([]any); len(e) != 2*len(newspaper.GoogleNewsTopics) {
-		t.Errorf("topic enum = %v", e)
-	}
 	if req, _ := tools["extract_article"]["required"].([]any); len(req) != 1 || req[0] != "url" {
 		t.Errorf("extract_article required = %v", req)
 	}
@@ -229,8 +230,6 @@ func TestMCPSchemaRejectsBadArguments(t *testing.T) {
 		args map[string]any
 	}{
 		"missing url":     {"extract_article", map[string]any{}},
-		"unknown topic":   {"search_google_news", map[string]any{"topic": "WEATHER"}},
-		"bad period":      {"search_google_news", map[string]any{"period": "week"}},
 		"too many urls":   {"extract_articles", map[string]any{"urls": make([]string, 51)}},
 		"one topic url":   {"find_topics", map[string]any{"urls": []string{"https://a.example/x"}}},
 		"wrong type":      {"extract_article", map[string]any{"url": "https://a.example/x", "max_chars": "lots"}},
@@ -314,10 +313,13 @@ func TestMCPPrompts(t *testing.T) {
 	for _, p := range ps.Prompts {
 		names[p.Name] = true
 	}
-	for _, want := range []string{"summarize_article", "news_briefing", "compare_coverage", "site_digest"} {
+	for _, want := range []string{"summarize_article", "site_digest"} {
 		if !names[want] {
 			t.Errorf("missing prompt %s", want)
 		}
+	}
+	if names["news_briefing"] || names["compare_coverage"] {
+		t.Error("search prompts offered without search_news")
 	}
 	if names["research_saved"] {
 		t.Error("research_saved offered without a database")
@@ -337,17 +339,8 @@ func TestMCPPrompts(t *testing.T) {
 		t.Errorf("instruction = %#v", r.Messages[1].Content)
 	}
 
-	r, err = cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "news_briefing", Arguments: map[string]string{"subject": "technology"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tc := r.Messages[0].Content.(*mcp.TextContent); !strings.Contains(tc.Text, `"topic": "TECHNOLOGY"`) {
-		t.Errorf("briefing = %q", tc.Text)
-	}
-
 	for name, args := range map[string]map[string]string{
 		"summarize_article": {},
-		"news_briefing":     {"subject": "x", "articles": "500"},
 		"site_digest":       {"url": "ftp://x"},
 	} {
 		if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: name, Arguments: args}); err == nil {
@@ -433,7 +426,8 @@ func TestMCPServers(t *testing.T) {
 		have[tool.Name] = tool
 	}
 	for _, name := range []string{"list_servers", "search_saved_articles", "get_saved_article", "review_article",
-		"save_article", "collect_articles", "list_jobs", "run_job", "extract_article"} {
+		"save_article", "collect_articles", "list_jobs", "run_job", "extract_article",
+		"search_news", "list_sources", "add_source", "set_source_status", "remove_source"} {
 		if have[name] == nil || have[name].OutputSchema == nil {
 			t.Errorf("tool %s missing or without output schema", name)
 		}
@@ -510,7 +504,7 @@ func TestMCPServers(t *testing.T) {
 	}
 	var jobs listJobsOut
 	callTool(t, cs, "list_jobs", map[string]any{"server": "home"}, &jobs)
-	if jobs.Server != "home" || len(jobs.Jobs) != 1 || jobs.Jobs[0].Name != "daily" {
+	if jobs.Server != "home" || len(jobs.Jobs) != 2 || jobs.Jobs[0].Name != "daily" || jobs.Jobs[1].Kind != "sources" {
 		t.Errorf("jobs = %+v", jobs)
 	}
 	if res := callTool(t, cs, "run_job", map[string]any{"name": "nope"}, nil); !res.IsError {
@@ -525,5 +519,86 @@ func TestMCPServers(t *testing.T) {
 	p, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "catch_up", Arguments: map[string]string{"limit": "5"}})
 	if err != nil || !strings.Contains(p.Messages[0].Content.(*mcp.TextContent).Text, `"unread_only":true`) {
 		t.Errorf("catch_up: %v", err)
+	}
+	p, err = cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "news_briefing", Arguments: map[string]string{"subject": "technology"}})
+	if err != nil || !strings.Contains(p.Messages[0].Content.(*mcp.TextContent).Text, `search_news with {"topic": "TECHNOLOGY"`) {
+		t.Errorf("briefing: %v %v", p, err)
+	}
+	if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "news_briefing", Arguments: map[string]string{"subject": "x", "articles": "500"}}); err == nil {
+		t.Error("briefing with 500 articles: want an error")
+	}
+}
+
+func TestMCPSearchAndSources(t *testing.T) {
+	base := site(t)
+	feed := `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
+<item><title>Transit plan approved</title><link>` + base + testsite.TransitPath + `</link>
+<source url="https://www.citypaper.example">City Paper</source></item>
+<item><title>Bus lanes open</title><link>https://herald.example/bus</link>
+<source url="https://herald.example">Herald</source></item></channel></rss>`
+	rss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(feed))
+	}))
+	t.Cleanup(rss.Close)
+	old := newspaper.GoogleNewsBaseURL
+	newspaper.GoogleNewsBaseURL = rss.URL + "/rss"
+	t.Cleanup(func() { newspaper.GoogleNewsBaseURL = old })
+
+	homeURL, _ := newsServer(t)
+	cs := mcpPoolSession(t, fmt.Sprintf("servers:\n  - {name: home, url: %q}\nsearch:\n  providers:\n    google-news: {country: GB}\n", homeURL))
+
+	// Searching alone sends nothing.
+	var out searchNewsOut
+	if res := callTool(t, cs, "search_news", map[string]any{"keyword": "transit"}, &out); res.IsError || out.Provider != "google-news" ||
+		len(out.Results) != 2 || out.Saved != nil || out.Results[1].Publisher != "Herald" {
+		t.Fatalf("search = %+v %s", out, errorText(res))
+	}
+	var src listSourcesOut
+	callTool(t, cs, "list_sources", map[string]any{}, &src)
+	if len(src.Sources) != 1 || src.Sources[0].Origin != "job" { // only the job's site
+		t.Errorf("sources after a plain search = %+v", src)
+	}
+
+	// With save, the server saves the articles and makes their sites sources.
+	out = searchNewsOut{}
+	if res := callTool(t, cs, "search_news", map[string]any{"keyword": "transit", "save": true}, &out); res.IsError ||
+		out.Server != "home" || out.Saved == nil || out.Saved.Saved != 1 || out.NewSources != 2 || len(out.Sources) != 2 {
+		t.Fatalf("search and save = %+v %s", out, errorText(res))
+	}
+	if s := out.Sources[0]; s.Domain != "citypaper.example" || s.Status != "active" || s.Queries[0] != "google-news: transit" {
+		t.Errorf("source = %+v", s)
+	}
+	src = listSourcesOut{}
+	callTool(t, cs, "list_sources", map[string]any{"status": "active"}, &src)
+	if len(src.Sources) != 3 { // the two found, and the job's site
+		t.Errorf("active sources = %+v", src)
+	}
+	var one sourceResultOut
+	if res := callTool(t, cs, "set_source_status", map[string]any{"domain": "herald.example", "status": "paused"}, &one); res.IsError || one.Source.Status != "paused" {
+		t.Errorf("pause = %+v %s", one, errorText(res))
+	}
+	if res := callTool(t, cs, "set_source_status", map[string]any{"domain": "herald.example", "status": "asleep"}, nil); !res.IsError {
+		t.Error("bad status: want an error")
+	}
+	one = sourceResultOut{}
+	if res := callTool(t, cs, "add_source", map[string]any{"url": "https://gazette.example/x", "name": "Gazette"}, &one); res.IsError || one.Source.Origin != "manual" {
+		t.Errorf("add = %+v %s", one, errorText(res))
+	}
+	if res := callTool(t, cs, "remove_source", map[string]any{"domain": "gazette.example"}, nil); res.IsError {
+		t.Errorf("remove: %s", errorText(res))
+	}
+	if res := callTool(t, cs, "remove_source", map[string]any{"domain": "gazette.example"}, nil); !res.IsError {
+		t.Error("remove twice: want an error")
+	}
+
+	// The schema checks topics and periods before the tool runs.
+	for name, args := range map[string]map[string]any{
+		"unknown topic":    {"topic": "WEATHER"},
+		"bad period":       {"period": "week"},
+		"unknown provider": {"provider": "altavista"},
+	} {
+		if res := callTool(t, cs, "search_news", args, nil); !res.IsError {
+			t.Errorf("%s: want an error", name)
+		}
 	}
 }

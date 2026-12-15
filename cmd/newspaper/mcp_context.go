@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -151,7 +152,7 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 		{&mcp.Prompt{
 			Name:        "news_briefing",
 			Title:       "News briefing",
-			Description: "A briefing on a subject from recent Google News coverage, with sources.",
+			Description: "A briefing on a subject from recent news coverage, with sources.",
 			Arguments: []*mcp.PromptArgument{
 				{Name: "subject", Description: "what the briefing is about, e.g. a keyword or a topic like TECHNOLOGY", Required: true},
 				{Name: "articles", Description: "how many articles to read (default 5, at most 20)"},
@@ -169,7 +170,7 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 				query = fmt.Sprintf(`{"topic": %q, "max_results": %d}`, strings.ToUpper(subject), n*2)
 			}
 			return fmt.Sprintf("Write a news briefing on %q.\n\n"+
-				"1. Call search_google_news with %s.\n"+
+				"1. Call search_news with %s.\n"+
 				"2. Pick the %d most relevant results from different publishers and call extract_articles on their URLs.\n"+
 				"3. Write a briefing: a three-sentence overview, then the main developments as bullet points. "+
 				"Cite every fact with the publisher and URL it came from, and point out where sources disagree.\n"+
@@ -190,7 +191,7 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 				return "", err
 			}
 			return fmt.Sprintf("Compare how different publishers cover this story: %q.\n\n"+
-				"1. Call search_google_news with {\"keyword\": %q, \"max_results\": %d}.\n"+
+				"1. Call search_news with {\"keyword\": %q, \"max_results\": %d}.\n"+
 				"2. Choose %d results from %d different publishers and call extract_articles on them.\n"+
 				"3. Compare them in a table (publisher, headline, date, main claim, sources quoted), then describe "+
 				"the facts they agree on, the facts only some report, and differences in framing or tone. "+
@@ -219,6 +220,11 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 				"3. Group the stories by theme. For each story give the headline, date, one-sentence summary and URL.",
 				args["url"], args["url"], n), nil
 		})},
+	}
+	if t.pool == nil { // search_news needs the client's providers: newspaper mcp only
+		defs = slices.DeleteFunc(defs, func(d promptDef) bool {
+			return d.prompt.Name == "news_briefing" || d.prompt.Name == "compare_coverage"
+		})
 	}
 	if t.saved != nil {
 		defs = append(defs, promptDef{&mcp.Prompt{
@@ -329,13 +335,4 @@ func orDefault(v, def string) string {
 		return def
 	}
 	return v
-}
-
-func isTopic(s string) bool {
-	for _, t := range newspaper.GoogleNewsTopics {
-		if strings.EqualFold(s, t) {
-			return true
-		}
-	}
-	return false
 }

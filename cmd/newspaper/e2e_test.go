@@ -434,6 +434,7 @@ func TestBuild(t *testing.T) {
 }
 
 func TestSearch(t *testing.T) {
+	t.Setenv("NEWSPAPER_CLIENT_CONFIG", filepath.Join(t.TempDir(), "client.yaml"))
 	feed := `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
 <item><title>Transit plan approved</title><link>https://news.google.com/rss/articles/a</link>
 <source url="https://www.citypaper.example">City Paper</source></item>
@@ -541,5 +542,62 @@ func TestTopics(t *testing.T) {
 	}
 	if len(topics) != 2 || len(topics[0].Words) == 0 {
 		t.Errorf("topics = %+v", topics)
+	}
+}
+
+func TestSearchSaveAndSources(t *testing.T) {
+	base := site(t)
+	feed := `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
+<item><title>Transit plan approved</title><link>` + base + testsite.TransitPath + `</link>
+<source url="https://www.citypaper.example">City Paper</source></item></channel></rss>`
+	rss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(feed))
+	}))
+	t.Cleanup(rss.Close)
+	old := newspaper.GoogleNewsBaseURL
+	newspaper.GoogleNewsBaseURL = rss.URL + "/rss"
+	t.Cleanup(func() { newspaper.GoogleNewsBaseURL = old })
+	url, _ := newsServer(t)
+	conf := filepath.Join(t.TempDir(), "client.yaml")
+	if err := os.WriteFile(conf, []byte("servers: [{name: home, url: '"+url+"'}]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NEWSPAPER_CLIENT_CONFIG", conf)
+
+	r := runCLI(t, "", "search", "transit", "--keep-links", "--save")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "Transit plan approved") || !strings.Contains(r.stderr, "home: saved 1 of 1 articles") ||
+		!strings.Contains(r.stderr, "1 new, 1 crawled") {
+		t.Errorf("search --save: %q %q", r.stdout, r.stderr)
+	}
+	r = runCLI(t, "", "sources")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "citypaper.example") || !strings.Contains(r.stdout, "jobs.example") {
+		t.Errorf("sources = %q", r.stdout)
+	}
+	mustOK(t, runCLI(t, "", "sources", "pause", "citypaper.example"))
+	r = runCLI(t, "", "sources", "list", "--status", "paused", "-of", "text")
+	mustOK(t, r)
+	if r.stdout != "citypaper.example\n" {
+		t.Errorf("paused = %q", r.stdout)
+	}
+	r = runCLI(t, "", "sources", "add", "https://www.gazette.example/news", "--name", "Gazette")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "gazette.example: active (https://www.gazette.example/)") {
+		t.Errorf("add = %q", r.stdout)
+	}
+	mustOK(t, runCLI(t, "", "sources", "remove", "gazette.example"))
+	for _, args := range [][]string{
+		{"sources", "approve"},
+		{"sources", "list", "--status", "asleep"},
+		{"sources", "list", "--server", "nope"},
+		{"search", "x", "--save", "--publishers"},
+	} {
+		if r := runCLI(t, "", args...); r.code == 0 {
+			t.Errorf("%v: want a failure", args)
+		}
+	}
+	if r := runCLI(t, "", "sources", "remove", "gazette.example"); r.code != exitRuntime {
+		t.Errorf("remove twice: exit %d", r.code)
 	}
 }

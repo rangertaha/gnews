@@ -11,7 +11,6 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/client"
 	"github.com/rangertaha/newspaper/store"
 )
@@ -324,12 +323,9 @@ type saveArticleIn struct {
 }
 
 type collectIn struct {
-	Site     string `json:"site,omitempty" jsonschema:"a news site's home or section URL to crawl"`
-	Keyword  string `json:"gnews_keyword,omitempty" jsonschema:"instead of site: a Google News search"`
-	Topic    string `json:"gnews_topic,omitempty" jsonschema:"instead of site: a Google News topic"`
-	Period   string `json:"gnews_period,omitempty" jsonschema:"with a Google News search: only the last N hours/days, e.g. 12h, 7d"`
+	Site     string `json:"site" jsonschema:"a news site's home or section URL to crawl"`
 	Limit    int    `json:"limit,omitempty" jsonschema:"at most this many new articles (default: the server's)"`
-	Homepage bool   `json:"only_homepage,omitempty" jsonschema:"with site: links from the homepage only (faster)"`
+	Homepage bool   `json:"only_homepage,omitempty" jsonschema:"links from the homepage only (faster)"`
 	serverIn
 }
 
@@ -348,7 +344,7 @@ type runOut struct {
 
 type jobOut struct {
 	Name     string  `json:"name"`
-	Kind     string  `json:"kind" jsonschema:"site or gnews"`
+	Kind     string  `json:"kind" jsonschema:"site, or sources: the crawl of the active news sources"`
 	Target   string  `json:"target"`
 	Schedule string  `json:"schedule"`
 	Running  bool    `json:"running"`
@@ -457,40 +453,24 @@ func (t *mcpTools) addServerTools(srv *mcp.Server) {
 	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "collect_articles",
-		Title: "Collect new articles on a server",
-		Description: "Have a newspaper server crawl a site, or run a Google News search, and save the articles it " +
-			"has not saved yet. Waits until it is done and returns the counts. Give site, or a gnews_keyword or gnews_topic.",
+		Title: "Crawl a site on a server",
+		Description: "Have a newspaper server crawl a news site once and save the articles it has not saved yet. " +
+			"Waits until it is done and returns the counts. To have the server crawl a site on its schedule, use add_source.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
 		InputSchema: schemaFor[collectIn](func(p map[string]*jsonschema.Schema) {
 			uriFormat(p["site"])
-			var topics []any
-			for _, tp := range newspaper.GoogleNewsTopics {
-				topics = append(topics, tp)
-			}
-			p["gnews_topic"].Enum = topics
-			p["gnews_period"].Pattern = `^[1-9][0-9]*[hdmy]$`
 			p["limit"].Minimum = minimum(0)
 			serverSchema(p)
 		}),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in collectIn) (*mcp.CallToolResult, *runOut, error) {
-		req := client.CollectRequest{Site: in.Site, OnlyHomepage: in.Homepage, Limit: in.Limit}
-		switch {
-		case in.Site != "" && (in.Keyword != "" || in.Topic != ""):
-			return nil, nil, errors.New("give site or a Google News search, not both")
-		case in.Site != "":
-			if err := t.checkURL(in.Site); err != nil {
-				return nil, nil, err
-			}
-		case in.Keyword != "" || in.Topic != "":
-			req.GNews = &client.GNewsQuery{Keyword: in.Keyword, Topic: in.Topic, Period: in.Period}
-		default:
-			return nil, nil, errors.New("give site, gnews_keyword or gnews_topic")
+		if err := t.checkURL(in.Site); err != nil {
+			return nil, nil, err
 		}
 		c, _, err := t.server(in.Server)
 		if err != nil {
 			return nil, nil, err
 		}
-		run, err := c.Collect(ctx, req)
+		run, err := c.Collect(ctx, client.CollectRequest{Site: in.Site, OnlyHomepage: in.Homepage, Limit: in.Limit})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -541,4 +521,5 @@ func (t *mcpTools) addServerTools(srv *mcp.Server) {
 		}
 		return nil, runJobOut{Server: name, Job: in.Name, Started: true}, nil
 	})
+	t.addSearchTools(srv, serverSchema)
 }
