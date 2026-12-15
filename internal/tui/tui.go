@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 
 // Package tui is a terminal reader for saved articles: newspaper tui.
+//
+// The articles are a table that loads more rows as you scroll. Selecting a
+// row slides a reading pane in from the right; the table stays beside it, so
+// moving through the rows previews each article.
 package tui
 
 import (
@@ -24,15 +28,27 @@ import (
 	"github.com/rangertaha/newspaper/store"
 )
 
-// pageSize is how many articles the list loads at a time.
-const pageSize = 200
+const (
+	// pageSize is how many rows the table loads at a time.
+	pageSize = 100
+	// prefetch: the next page loads when the cursor is this close to the
+	// last loaded row, so scrolling rarely waits.
+	prefetch = 30
+	// slideFrames and slideFrame set the pane's slide animation.
+	slideFrames = 6
+	slideFrame  = 16 * time.Millisecond
+	// wideScreen is the width from which the pane opens beside the table;
+	// below it the pane covers the screen.
+	wideScreen = 100
+	// readerMaxText caps the article's line length.
+	readerMaxText = 96
+)
 
-type screen int
+type tab int
 
 const (
-	screenList screen = iota
-	screenReader
-	screenSites
+	tabArticles tab = iota
+	tabSites
 )
 
 type promptKind int
@@ -50,10 +66,10 @@ type Model struct {
 	ctx    context.Context
 	width  int
 	height int
-	screen screen
+	tab    tab
 	help   bool
 
-	// Article list.
+	// Table.
 	filter  Filter
 	items   []service.ArticleSummary
 	total   int64
@@ -66,11 +82,15 @@ type Model struct {
 	siteCursor int
 	siteTop    int
 
-	// Reader.
-	art     *store.Article
-	vp      viewport.Model
-	panel   bool // keywords, summary and entities beside the text
-	summary bool // summary mode: summaries only, for skimming
+	// Reading pane.
+	pane      bool // open, or opening
+	paneFocus bool // keys go to the pane rather than the table
+	paneW     int  // current width; animates toward paneTarget
+	sliding   bool // a slide frame is scheduled
+	art       *store.Article
+	vp        viewport.Model
+	info      bool // keywords, entities and link after the text
+	summary   bool // summary mode: summaries only, for skimming
 
 	prompt promptKind
 	input  textinput.Model
@@ -92,7 +112,7 @@ func New(ctx context.Context, b Backend) *Model {
 	st.Cursor.Blink = false // a steady cursor: no timer running while typing
 	in.SetStyles(st)
 	return &Model{
-		b: b, ctx: ctx, width: 80, height: 24, panel: true,
+		b: b, ctx: ctx, width: 80, height: 24, info: true,
 		filter: Filter{Limit: pageSize}, vp: viewport.New(), input: in,
 		OpenURL: openBrowser,
 	}
@@ -123,8 +143,9 @@ type (
 		err   error
 	}
 	articleMsg struct {
-		art *store.Article
-		err error
+		art      *store.Article
+		markRead bool // opened to read, not previewed
+		err      error
 	}
 	flagsMsg struct {
 		id            uint
@@ -148,6 +169,7 @@ type (
 		text string
 		err  bool
 	}
+	slideMsg struct{}
 )
 
 func (m *Model) Init() tea.Cmd { return tea.Batch(m.loadList(0), m.loadSites()) }
@@ -169,10 +191,10 @@ func (m *Model) loadSites() tea.Cmd {
 	}
 }
 
-func (m *Model) openArticle(id uint) tea.Cmd {
+func (m *Model) loadArticle(id uint, markRead bool) tea.Cmd {
 	return func() tea.Msg {
 		a, err := m.b.Get(m.ctx, id)
-		return articleMsg{a, err}
+		return articleMsg{a, markRead, err}
 	}
 }
 
@@ -190,8 +212,40 @@ func (m *Model) collect(what string, req service.CollectRequest) tea.Cmd {
 	}
 }
 
-func (m *Model) setStatus(text string, isErr bool) {
-	m.status, m.statusErr = text, isErr
+func (m *Model) setStatus(text string, isErr bool) { m.status, m.statusErr = text, isErr }
+
+// paneTarget is the width the pane slides to.
+func (m *Model) paneTarget() int {
+	if !m.pane {
+		return 0
+	}
+	if m.width < wideScreen {
+		return m.width
+	}
+	return max(m.width*3/5, 60)
+}
+
+// slide schedules the next animation frame if the pane is not at its width.
+func (m *Model) slide() tea.Cmd {
+	if m.sliding || m.paneW == m.paneTarget() {
+		return nil
+	}
+	m.sliding = true
+	return tea.Tick(slideFrame, func(time.Time) tea.Msg { return slideMsg{} })
+}
+
+// openPane opens (or keeps open) the pane on article id.
+func (m *Model) openPane(id uint, focus, markRead bool) tea.Cmd {
+	m.pane = true
+	if focus {
+		m.paneFocus = true
+	}
+	return tea.Batch(m.loadArticle(id, markRead), m.slide())
+}
+
+func (m *Model) closePane() tea.Cmd {
+	m.pane, m.paneFocus = false, false
+	return m.slide()
 }
 
 // Update handles a message.
@@ -199,8 +253,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.layoutReader()
+		m.paneW = m.paneTarget() // no animation on resize
+		m.layoutPane()
+		m.scrollTable()
 		return m, nil
+
+	case slideMsg:
+		m.sliding = false
+		target := m.paneTarget()
+		step := max(m.width/slideFrames, 1)
+		if m.paneW < target {
+			m.paneW = min(m.paneW+step, target)
+		} else {
+			m.paneW = max(m.paneW-step, target)
+		}
+		if m.paneW == 0 {
+			m.art = nil
+		}
+		m.layoutPane()
+		return m, m.slide()
 
 	case listMsg:
 		m.loading = false
@@ -210,13 +281,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.offset == 0 {
 			m.items = msg.items
-		} else {
+		} else if msg.offset == len(m.items) {
 			m.items = append(m.items, msg.items...)
 		}
 		m.total = msg.total
 		m.cursor = min(m.cursor, max(len(m.items)-1, 0))
-		m.scrollList()
-		return m, nil
+		m.scrollTable()
+		return m, m.maybeLoadMore()
 
 	case sitesMsg:
 		if msg.err != nil {
@@ -232,11 +303,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setStatus("Opening article: "+msg.err.Error(), true)
 			return m, nil
 		}
+		if !m.pane {
+			return m, nil // closed while loading
+		}
+		if m.art == nil || m.art.ID != msg.art.ID {
+			m.vp.GotoTop()
+		}
 		m.art = msg.art
-		m.screen = screenReader
-		m.layoutReader()
-		m.vp.GotoTop()
-		if !m.art.Read {
+		m.layoutPane()
+		if msg.markRead && !m.art.Read {
 			t := true
 			return m, m.setFlags(m.art.ID, &t, nil)
 		}
@@ -264,6 +339,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.starred != nil {
 				m.art.Starred = *msg.starred
 			}
+			m.layoutPane()
 		}
 		return m, nil
 
@@ -280,11 +356,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.cursor = min(m.cursor, max(len(m.items)-1, 0))
-		if m.screen == screenReader && m.art != nil && m.art.ID == msg.id {
-			m.screen, m.art = screenList, nil
-		}
+		m.scrollTable()
 		m.setStatus("Deleted", false)
-		return m, m.loadSites()
+		cmds := []tea.Cmd{m.loadSites()}
+		if m.art != nil && m.art.ID == msg.id {
+			if a := m.current(); a != nil {
+				cmds = append(cmds, m.loadArticle(a.ID, false))
+			} else {
+				cmds = append(cmds, m.closePane())
+			}
+		}
+		return m, tea.Batch(cmds...)
 
 	case fetchedMsg:
 		m.busy = ""
@@ -293,7 +375,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.setStatus("Saved "+msg.art.Title, false)
-		return m, tea.Batch(m.loadList(0), m.loadSites(), func() tea.Msg { return articleMsg{msg.art, nil} })
+		m.pane, m.paneFocus, m.tab = true, true, tabArticles
+		return m, tea.Batch(m.loadList(0), m.loadSites(), m.slide(),
+			func() tea.Msg { return articleMsg{msg.art, true, nil} })
 
 	case collectedMsg:
 		m.busy = ""
@@ -312,6 +396,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		return m, m.wheel(msg.Mouse())
 
+	case tea.MouseClickMsg:
+		return m, m.click(msg.Mouse())
+
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
 	}
@@ -323,6 +410,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// tableWidth is the screen left of the pane.
+func (m *Model) tableWidth() int { return max(m.width-m.paneW, 0) }
+
+// Screen rows: 0 header; then the body: table title, column heads, rows.
+const (
+	bodyTop     = 1
+	tableRowTop = bodyTop + 2
+)
+
 func (m *Model) wheel(ev tea.Mouse) tea.Cmd {
 	step := 0
 	switch ev.Button {
@@ -333,19 +429,46 @@ func (m *Model) wheel(ev tea.Mouse) tea.Cmd {
 	default:
 		return nil
 	}
-	switch m.screen {
-	case screenReader:
+	switch {
+	case m.tab == tabSites:
+		m.moveSite(step)
+	case m.paneW > 0 && ev.X >= m.tableWidth():
 		if step < 0 {
 			m.vp.ScrollUp(-step)
 		} else {
 			m.vp.ScrollDown(step)
 		}
-	case screenSites:
-		m.moveSite(step)
 	default:
-		return m.moveList(step)
+		return m.moveCursor(step, false)
 	}
 	return nil
+}
+
+// click selects the row under the mouse and opens it, or focuses the pane.
+func (m *Model) click(ev tea.Mouse) tea.Cmd {
+	if ev.Button != tea.MouseLeft || m.help || m.prompt != promptNone {
+		return nil
+	}
+	if m.tab == tabSites {
+		if i := m.siteTop + ev.Y - tableRowTop; ev.Y >= tableRowTop && i < len(m.sites) {
+			m.siteCursor = i
+		}
+		return nil
+	}
+	if m.paneW > 0 && ev.X >= m.tableWidth() {
+		m.paneFocus = true
+		return nil
+	}
+	if ev.Y < tableRowTop {
+		return nil
+	}
+	i := m.top + (ev.Y-tableRowTop)/m.rowHeight()
+	if i >= len(m.items) {
+		return nil
+	}
+	m.cursor = i
+	m.scrollTable()
+	return tea.Batch(m.openPane(m.items[i].ID, true, true), m.maybeLoadMore())
 }
 
 // key handles a key press.
@@ -369,19 +492,21 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.help = true
 		return nil
 	case "1":
-		m.screen = screenList
+		m.tab = tabArticles
 		return nil
 	case "2", "S":
-		m.screen = screenSites
+		m.tab = tabSites
 		return m.loadSites()
 	case "a":
 		return m.startPrompt(promptFetch, "URL: ", "")
 	case "N":
 		return m.startPrompt(promptGNews, "Google News: ", "")
+	case "/":
+		return m.startPrompt(promptFilter, "/ ", m.filterString())
 	case "z":
 		m.summary = !m.summary
-		m.layoutReader()
-		m.scrollList()
+		m.layoutPane()
+		m.scrollTable()
 		if m.summary {
 			m.setStatus("Summary mode: summaries only", false)
 		} else {
@@ -389,47 +514,57 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	switch m.screen {
-	case screenReader:
-		return m.readerKey(k)
-	case screenSites:
+	switch {
+	case m.tab == tabSites:
 		return m.sitesKey(k)
+	case m.paneFocus && m.art != nil:
+		return m.paneKey(k)
 	}
-	return m.listKey(k)
+	return m.tableKey(k)
 }
 
-func (m *Model) listKey(k string) tea.Cmd {
-	half := max(m.listRows()/2, 1)
+func (m *Model) tableKey(k string) tea.Cmd {
+	page := m.tableRows()
 	switch k {
-	case "q", "esc":
-		if k == "esc" && m.filterActive() {
+	case "q":
+		if m.pane {
+			return m.closePane()
+		}
+		return tea.Quit
+	case "esc":
+		if m.pane {
+			return m.closePane()
+		}
+		if m.filterActive() {
 			m.filter = Filter{Limit: pageSize}
 			m.cursor, m.top = 0, 0
 			m.setStatus("Filters cleared", false)
 			return m.loadList(0)
 		}
-		if k == "q" {
-			return tea.Quit
-		}
 	case "j", "down":
-		return m.moveList(1)
+		return m.moveCursor(1, false)
 	case "k", "up":
-		return m.moveList(-1)
-	case "ctrl+d", "pgdown", "space":
-		return m.moveList(half * 2)
-	case "ctrl+u", "pgup", "b":
-		return m.moveList(-half * 2)
+		return m.moveCursor(-1, false)
+	case "ctrl+d":
+		return m.moveCursor(page/2, false)
+	case "ctrl+u":
+		return m.moveCursor(-page/2, false)
+	case "space", "pgdown", "ctrl+f":
+		return m.moveCursor(page, false)
+	case "b", "pgup", "ctrl+b":
+		return m.moveCursor(-page, false)
 	case "g", "home":
-		m.cursor = 0
-		m.scrollList()
+		return m.moveCursor(-len(m.items), false)
 	case "G", "end":
-		return m.moveList(len(m.items))
+		return m.moveCursor(len(m.items), false)
 	case "enter", "l", "right":
 		if a := m.current(); a != nil {
-			return m.openArticle(a.ID)
+			return m.openPane(a.ID, true, true)
 		}
-	case "/":
-		return m.startPrompt(promptFilter, "/ ", m.filterString())
+	case "tab":
+		if m.pane && m.art != nil {
+			m.paneFocus = true
+		}
 	case "u":
 		m.filter.Unread = !m.filter.Unread
 		m.cursor, m.top = 0, 0
@@ -448,15 +583,12 @@ func (m *Model) listKey(k string) tea.Cmd {
 	return nil
 }
 
-func (m *Model) readerKey(k string) tea.Cmd {
-	if m.art == nil {
-		m.screen = screenList
-		return nil
-	}
+func (m *Model) paneKey(k string) tea.Cmd {
 	switch k {
-	case "q", "esc", "h", "left", "backspace":
-		m.screen = screenList
-		return nil
+	case "q", "esc":
+		return m.closePane()
+	case "tab", "h", "left", "backspace":
+		m.paneFocus = false
 	case "j", "down":
 		m.vp.ScrollDown(1)
 	case "k", "up":
@@ -473,21 +605,15 @@ func (m *Model) readerKey(k string) tea.Cmd {
 		m.vp.GotoTop()
 	case "G", "end":
 		m.vp.GotoBottom()
-	case "tab", "i":
-		m.panel = !m.panel
-		m.layoutReader()
+	case "i":
+		m.info = !m.info
+		m.layoutPane()
 	case "n", "p":
 		step := 1
 		if k == "p" {
 			step = -1
 		}
-		i := m.cursor + step
-		if i < 0 || i >= len(m.items) {
-			return nil
-		}
-		m.cursor = i
-		m.scrollList()
-		return m.openArticle(m.items[i].ID)
+		return m.moveCursor(step, true)
 	default:
 		a := m.art
 		return m.articleKey(k, a.ID, a.URL, a.Title, a.Site, a.Read, a.Starred)
@@ -495,8 +621,8 @@ func (m *Model) readerKey(k string) tea.Cmd {
 	return nil
 }
 
-// articleKey handles the keys that act on one article, in the list and the
-// reader.
+// articleKey handles the keys that act on one article, in the table and the
+// pane.
 func (m *Model) articleKey(k string, id uint, link, title, site string, read, starred bool) tea.Cmd {
 	switch k {
 	case "s":
@@ -534,7 +660,7 @@ func (m *Model) sitesKey(k string) tea.Cmd {
 	case "q":
 		return tea.Quit
 	case "esc", "h", "left":
-		m.screen = screenList
+		m.tab = tabArticles
 	case "j", "down":
 		m.moveSite(1)
 	case "k", "up":
@@ -548,8 +674,8 @@ func (m *Model) sitesKey(k string) tea.Cmd {
 	case "enter", "l", "right":
 		if s := m.currentSite(); s != nil {
 			m.filter = Filter{Limit: pageSize, Site: s.Site}
-			m.cursor, m.top, m.screen = 0, 0, screenList
-			return m.loadList(0)
+			m.cursor, m.top, m.tab = 0, 0, tabArticles
+			return tea.Batch(m.loadList(0), m.closePane())
 		}
 	case "R":
 		if s := m.currentSite(); s != nil {
@@ -595,7 +721,7 @@ func (m *Model) submit(kind promptKind, value string) tea.Cmd {
 		}
 		f.Unread, f.Starred, f.Limit = m.filter.Unread, m.filter.Starred, pageSize
 		m.filter = f
-		m.cursor, m.top, m.screen = 0, 0, screenList
+		m.cursor, m.top, m.tab, m.paneFocus = 0, 0, tabArticles, false
 		return m.loadList(0)
 	case promptFetch:
 		if value == "" {
@@ -676,19 +802,33 @@ func (m *Model) currentSite() *store.SiteSummary {
 	return &m.sites[m.siteCursor]
 }
 
-// moveList moves the cursor, loading the next page when it reaches the end.
-func (m *Model) moveList(step int) tea.Cmd {
-	m.cursor = max(0, min(m.cursor+step, len(m.items)-1))
-	m.scrollList()
-	if m.cursor >= len(m.items)-1 && int64(len(m.items)) < m.total && !m.loading {
-		return m.loadList(len(m.items))
+// moveCursor moves the table's selection. With the pane open the pane
+// follows it: a preview, unless read is set (n and p in the pane).
+func (m *Model) moveCursor(step int, read bool) tea.Cmd {
+	if len(m.items) == 0 {
+		return nil
 	}
-	return nil
+	old := m.cursor
+	m.cursor = max(0, min(m.cursor+step, len(m.items)-1))
+	m.scrollTable()
+	cmds := []tea.Cmd{m.maybeLoadMore()}
+	if m.pane && m.cursor != old {
+		cmds = append(cmds, m.loadArticle(m.items[m.cursor].ID, read))
+	}
+	return tea.Batch(cmds...)
+}
+
+// maybeLoadMore loads the next page when the cursor nears the last row.
+func (m *Model) maybeLoadMore() tea.Cmd {
+	if m.loading || int64(len(m.items)) >= m.total || m.cursor < len(m.items)-prefetch {
+		return nil
+	}
+	return m.loadList(len(m.items))
 }
 
 func (m *Model) moveSite(step int) {
 	m.siteCursor = max(0, min(m.siteCursor+step, len(m.sites)-1))
-	rows := m.bodyHeight() - 1
+	rows := m.bodyHeight() - 2
 	if m.siteCursor < m.siteTop {
 		m.siteTop = m.siteCursor
 	} else if m.siteCursor >= m.siteTop+rows {
@@ -696,7 +836,7 @@ func (m *Model) moveSite(step int) {
 	}
 }
 
-// rowHeight is the lines one article takes in the list.
+// rowHeight is the lines one article takes in the table.
 func (m *Model) rowHeight() int {
 	if m.summary {
 		return 3
@@ -704,16 +844,17 @@ func (m *Model) rowHeight() int {
 	return 1
 }
 
-func (m *Model) listRows() int { return max(m.bodyHeight()/m.rowHeight(), 1) }
+// tableRows is how many rows fit under the title and column heads.
+func (m *Model) tableRows() int { return max((m.bodyHeight()-2)/m.rowHeight(), 1) }
 
-func (m *Model) scrollList() {
-	rows := m.listRows()
+func (m *Model) scrollTable() {
+	rows := m.tableRows()
 	if m.cursor < m.top {
 		m.top = m.cursor
 	} else if m.cursor >= m.top+rows {
 		m.top = m.cursor - rows + 1
 	}
-	m.top = max(0, m.top)
+	m.top = max(0, min(m.top, max(len(m.items)-rows, 0)))
 }
 
 // bodyHeight is the screen minus the header, prompt/status and key lines.
@@ -726,19 +867,20 @@ var (
 	starColor = lipgloss.Color("11")
 	errColor  = lipgloss.Color("9")
 
-	tabStyle      = lipgloss.NewStyle().Padding(0, 1)
-	activeTab     = tabStyle.Bold(true).Foreground(accent).Underline(true)
-	dim           = lipgloss.NewStyle().Foreground(dimColor)
-	bold          = lipgloss.NewStyle().Bold(true)
-	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	selected      = lipgloss.NewStyle().Reverse(true)
-	starStyle     = lipgloss.NewStyle().Foreground(starColor)
-	unreadStyle   = lipgloss.NewStyle().Foreground(accent)
-	errStyle      = lipgloss.NewStyle().Foreground(errColor)
-	panelStyle    = lipgloss.NewStyle().BorderStyle(lipgloss.NormalBorder()).BorderLeft(true).BorderForeground(dimColor).PaddingLeft(1)
-	helpBoxStyle  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(0, 2)
-	keyStyle      = lipgloss.NewStyle().Foreground(accent).Bold(true)
-	readerMaxText = 100
+	tabStyle     = lipgloss.NewStyle().Padding(0, 1)
+	activeTab    = tabStyle.Bold(true).Foreground(accent).Underline(true)
+	dim          = lipgloss.NewStyle().Foreground(dimColor)
+	bold         = lipgloss.NewStyle().Bold(true)
+	titleStyle   = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	selected     = lipgloss.NewStyle().Reverse(true)
+	selectedIdle = lipgloss.NewStyle().Background(lipgloss.Color("237"))
+	columnHead   = lipgloss.NewStyle().Bold(true).Foreground(dimColor)
+	starStyle    = lipgloss.NewStyle().Foreground(starColor)
+	unreadStyle  = lipgloss.NewStyle().Foreground(accent)
+	errStyle     = lipgloss.NewStyle().Foreground(errColor)
+	paneBorder   = lipgloss.NewStyle().BorderStyle(lipgloss.NormalBorder()).BorderLeft(true).PaddingLeft(1)
+	helpBoxStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(0, 2)
+	keyStyle     = lipgloss.NewStyle().Foreground(accent).Bold(true)
 )
 
 // View renders the screen.
@@ -747,14 +889,13 @@ func (m *Model) View() tea.View {
 	switch {
 	case m.help:
 		body = m.helpView()
-	case m.screen == screenReader && m.art != nil:
-		body = m.readerView()
-	case m.screen == screenSites:
+	case m.tab == tabSites:
 		body = m.sitesView()
 	default:
-		body = m.listView()
+		body = m.articlesView()
 	}
-	body = lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).Render(body)
+	h := m.bodyHeight()
+	body = lipgloss.NewStyle().Height(h).MaxHeight(h).Render(body)
 	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, m.headerView(), body, m.statusView(), m.keysView()))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
@@ -763,13 +904,13 @@ func (m *Model) View() tea.View {
 }
 
 func (m *Model) headerView() string {
-	tab := func(s screen, label string) string {
-		if m.screen == s || (s == screenList && m.screen == screenReader) {
+	tabView := func(t tab, label string) string {
+		if m.tab == t {
 			return activeTab.Render(label)
 		}
 		return tabStyle.Render(label)
 	}
-	left := bold.Render(" newspaper ") + tab(screenList, "1 Articles") + tab(screenSites, "2 Sites")
+	left := bold.Render(" newspaper ") + tabView(tabArticles, "1 Articles") + tabView(tabSites, "2 Sites")
 	right := dim.Render(truncate(m.b.Location(), max(m.width-lipgloss.Width(left)-2, 0)) + " ")
 	gap := max(m.width-lipgloss.Width(left)-lipgloss.Width(right), 1)
 	return left + strings.Repeat(" ", gap) + right
@@ -797,17 +938,55 @@ func (m *Model) keysView() string {
 		keys = "enter search · esc cancel · site:example.com lang:de since:2026-12-01 words"
 	case m.prompt != promptNone:
 		keys = "enter go · esc cancel"
-	case m.screen == screenReader:
-		keys = "j/k scroll · n/p next/prev · i panel · z summary · s star · m read · o browser · y copy · esc back · ? help"
-	case m.screen == screenSites:
-		keys = "enter open · R refresh site · r reload · esc back · ? help"
+	case m.tab == tabSites:
+		keys = "enter list articles · R refresh site · r reload · esc back · ? help"
+	case m.paneFocus && m.art != nil:
+		keys = fmt.Sprintf("%3.0f%% · j/k scroll · n/p next/prev · tab table · i info · s star · m read · o browser · esc close · ? help",
+			m.vp.ScrollPercent()*100)
+	case m.pane:
+		keys = "j/k preview · enter read · tab pane · esc close · s star · m read · d delete · / search · ? help"
 	default:
 		keys = "enter read · / search · u unread · * starred · s star · a add URL · N Google News · 2 sites · ? help · q quit"
 	}
 	return dim.Render(truncate(keys, m.width))
 }
 
-func (m *Model) listView() string {
+// articlesView is the table, with the pane beside it when open.
+func (m *Model) articlesView() string {
+	table := m.tableView(m.tableWidth())
+	if m.paneW == 0 {
+		return table
+	}
+	pane := m.paneView(m.paneW)
+	if m.tableWidth() == 0 {
+		return pane
+	}
+	table = lipgloss.NewStyle().Width(m.tableWidth()).MaxWidth(m.tableWidth()).Render(table)
+	return lipgloss.JoinHorizontal(lipgloss.Top, table, pane)
+}
+
+// columns are the table's column widths for a table w wide.
+type columns struct{ date, site, title, words int }
+
+func (m *Model) columns(w int) columns {
+	c := columns{date: 6, site: 18, words: 6}
+	// mark, spaces between columns, margins: 1+1 + 1+1+1+1 + 1
+	rest := w - 7
+	switch {
+	case rest-c.date-c.site-c.words >= 30:
+	case rest-c.date-c.words >= 24:
+		c.site = 0
+	default:
+		c.site, c.words = 0, 0
+	}
+	c.title = max(rest-c.date-c.site-c.words, 8)
+	return c
+}
+
+func (m *Model) tableView(w int) string {
+	if w == 0 {
+		return ""
+	}
 	if len(m.items) == 0 {
 		switch {
 		case m.loading:
@@ -815,11 +994,11 @@ func (m *Model) listView() string {
 		case m.filterActive():
 			return dim.Render("  No articles match. Press esc to clear the filters.")
 		default:
-			return dim.Render("  No articles yet. Press a to add one by URL, N to search Google News,\n" +
-				"  or save some with newspaper serve, build --download or gnews --download.")
+			return dim.Render(wrapIndent("No articles yet. Press a to add one by URL or N to search Google News, "+
+				"or save some with newspaper serve, build --download or gnews --download.", w-2, "  "))
 		}
 	}
-	var b strings.Builder
+	c := m.columns(w)
 	title := fmt.Sprintf("%d articles", m.total)
 	if m.total == 1 {
 		title = "1 article"
@@ -833,32 +1012,72 @@ func (m *Model) listView() string {
 	if m.filter.Starred {
 		title += " · starred"
 	}
-	rows := m.listRows()
+	pos := fmt.Sprintf("%d/%d", m.cursor+1, m.total)
+	head := " " + truncate(title, w-lipgloss.Width(pos)-3)
+	head = dim.Render(head + strings.Repeat(" ", max(w-lipgloss.Width(head)-lipgloss.Width(pos)-1, 1)) + pos)
+
+	var b strings.Builder
+	b.WriteString(head + "\n")
+	b.WriteString(columnHead.Render(m.rowText(c, " ", "Date", "Site", "Title", "Words")) + "\n")
+	rows := m.tableRows()
 	end := min(m.top+rows, len(m.items))
 	for i := m.top; i < end; i++ {
-		b.WriteString(m.row(&m.items[i], i == m.cursor))
+		b.WriteString(m.row(c, &m.items[i], i == m.cursor))
 		b.WriteByte('\n')
 	}
-	return dim.Render(" "+truncate(title, m.width-2)) + "\n" + strings.TrimRight(b.String(), "\n")
+	if end == len(m.items) && int64(len(m.items)) < m.total && end-m.top < rows {
+		b.WriteString(dim.Render("   Loading more …") + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
-func (m *Model) row(a *service.ArticleSummary, sel bool) string {
+// rowText lays out one row's cells; empty columns are left out.
+func (m *Model) rowText(c columns, mark, date, site, title, words string) string {
+	var b strings.Builder
+	b.WriteString(" " + mark + " " + padRight(truncate(date, c.date), c.date) + " ")
+	if c.site > 0 {
+		b.WriteString(padRight(truncate(site, c.site), c.site) + " ")
+	}
+	b.WriteString(padRight(truncate(title, c.title), c.title))
+	if c.words > 0 {
+		b.WriteString(" " + padLeft(words, c.words-1))
+	}
+	return b.String() + " "
+}
+
+func (m *Model) row(c columns, a *service.ArticleSummary, sel bool) string {
 	mark := " "
 	switch {
 	case a.Starred:
-		mark = starStyle.Render("★")
+		mark = "★"
 	case !a.Read:
-		mark = unreadStyle.Render("●")
+		mark = "●"
 	}
 	date := shortDate(a.PublishDate, a.SavedAt)
-	site := padRight(truncate(a.Site, 18), 18)
-	words := fmt.Sprintf("%5d", a.WordCount)
-	titleW := max(m.width-2-1-7-19-6-2, 10)
-	title := padRight(truncate(a.Title, titleW), titleW)
-	line := fmt.Sprintf(" %s %s %s %s %s ", mark, dim.Render(date), dim.Render(site), title, dim.Render(words))
-	if sel {
-		line = fmt.Sprintf(" %s %s %s %s %s ", mark, date, site, title, words)
-		line = selected.Render(line)
+	words := fmt.Sprint(a.WordCount)
+	var line string
+	switch {
+	case sel && m.paneFocus:
+		line = selectedIdle.Render(m.rowText(c, mark, date, a.Site, a.Title, words))
+	case sel:
+		line = selected.Render(m.rowText(c, mark, date, a.Site, a.Title, words))
+	default:
+		switch mark {
+		case "★":
+			mark = starStyle.Render(mark)
+		case "●":
+			mark = unreadStyle.Render(mark)
+		}
+		var b strings.Builder
+		b.WriteString(" " + mark + " " + dim.Render(padRight(date, c.date)) + " ")
+		if c.site > 0 {
+			b.WriteString(dim.Render(padRight(truncate(a.Site, c.site), c.site)) + " ")
+		}
+		b.WriteString(padRight(truncate(a.Title, c.title), c.title))
+		if c.words > 0 {
+			b.WriteString(" " + dim.Render(padLeft(words, c.words-1)))
+		}
+		line = b.String() + " "
 	}
 	if !m.summary {
 		return line
@@ -867,40 +1086,35 @@ func (m *Model) row(a *service.ArticleSummary, sel bool) string {
 	if sum == "" {
 		sum = "(no summary)"
 	}
-	indent := strings.Repeat(" ", 3)
-	wrapped := ansi.Wrap(oneLine(sum), max(m.width-6, 10), "")
-	lines := strings.SplitN(wrapped, "\n", 3)
+	w := max(c.date+c.site+c.title+c.words, 10)
+	lines := strings.SplitN(ansi.Wrap(oneLine(sum), w, ""), "\n", 3)
 	if len(lines) > 2 {
 		lines = lines[:2]
-		lines[1] = truncate(lines[1]+" …", m.width-6)
+		lines[1] = truncate(lines[1]+" …", w)
 	}
 	for len(lines) < 2 {
 		lines = append(lines, "")
 	}
-	return line + "\n" + dim.Render(indent+lines[0]) + "\n" + dim.Render(indent+lines[1])
+	return line + "\n" + dim.Render("   "+lines[0]) + "\n" + dim.Render("   "+lines[1])
 }
 
-// layoutReader sizes the viewport and renders the article into it.
-func (m *Model) layoutReader() {
-	if m.art == nil {
+// paneTextWidth is the article's line length in a pane w wide.
+func paneTextWidth(w int) int { return max(min(w-3, readerMaxText), 10) }
+
+// layoutPane sizes the viewport and renders the article into it.
+func (m *Model) layoutPane() {
+	if m.art == nil || m.paneW == 0 {
 		return
 	}
-	textW, _ := m.readerWidths()
-	m.vp.SetWidth(textW)
-	m.vp.SetHeight(max(m.bodyHeight()-m.readerHeaderHeight(textW), 1))
-	m.vp.SetContent(m.readerBody(textW))
+	// Lay out for the pane's final width, so the text does not rewrap while
+	// the pane slides in.
+	w := paneTextWidth(max(m.paneTarget(), m.paneW))
+	m.vp.SetWidth(w)
+	m.vp.SetHeight(max(m.bodyHeight()-lipgloss.Height(m.paneHeader(w))-1, 1))
+	m.vp.SetContent(m.paneBody(w))
 }
 
-// readerWidths splits the screen between the text and the side panel.
-func (m *Model) readerWidths() (text, panel int) {
-	if m.panel && m.width >= 90 {
-		panel = min(max(m.width/3, 30), 44)
-	}
-	text = min(m.width-panel-2, readerMaxText)
-	return max(text, 20), panel
-}
-
-func (m *Model) readerHeader(w int) string {
+func (m *Model) paneHeader(w int) string {
 	a := m.art
 	meta := []string{a.Site}
 	if a.PublishDate != nil {
@@ -913,48 +1127,44 @@ func (m *Model) readerHeader(w int) string {
 	if a.Starred {
 		meta = append(meta, starStyle.Render("★ starred"))
 	}
-	return titleStyle.Render(ansi.Wrap(a.Title, w, "")) + "\n" + dim.Render(ansi.Wrap(strings.Join(meta, " · "), w, "")) + "\n"
+	return titleStyle.Render(ansi.Wrap(a.Title, w, "")) + "\n" + dim.Render(ansi.Wrap(strings.Join(meta, " · "), w, ""))
 }
 
-func (m *Model) readerHeaderHeight(w int) int { return lipgloss.Height(m.readerHeader(w)) + 1 }
-
-func (m *Model) readerBody(w int) string {
+func (m *Model) paneBody(w int) string {
 	a := m.art
-	if m.summary {
-		if a.Summary == "" {
-			return dim.Render("No summary for this article. Press z to show the text.")
+	var body string
+	switch {
+	case m.summary && a.Summary != "":
+		body = ansi.Wrap(a.Summary, w, "")
+	case m.summary:
+		body = dim.Render("No summary for this article. Press z to show the text.")
+	default:
+		text := a.Text
+		if text == "" {
+			text = a.Description
 		}
-		return ansi.Wrap(a.Summary, w, "")
+		if text == "" {
+			body = dim.Render("No text was extracted. Press o to open it in the browser.")
+			break
+		}
+		var paras []string
+		for _, p := range strings.Split(text, "\n") {
+			if p = strings.TrimSpace(p); p != "" {
+				paras = append(paras, ansi.Wrap(p, w, ""))
+			}
+		}
+		body = strings.Join(paras, "\n\n")
 	}
-	text := a.Text
-	if text == "" {
-		text = a.Description
-	}
-	if text == "" {
-		return dim.Render("No text was extracted. Press o to open it in the browser.")
-	}
-	paras := strings.Split(text, "\n")
-	out := make([]string, 0, len(paras))
-	for _, p := range paras {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, ansi.Wrap(p, w, ""))
+	if m.info {
+		if info := m.infoView(w); info != "" {
+			body += "\n\n" + dim.Render(strings.Repeat("─", min(w, 40))) + "\n" + info
 		}
 	}
-	return strings.Join(out, "\n\n")
+	return body
 }
 
-func (m *Model) readerView() string {
-	textW, panelW := m.readerWidths()
-	left := m.readerHeader(textW) + "\n" + m.vp.View()
-	// Width includes the padding: the text keeps its full wrap width.
-	left = lipgloss.NewStyle().Width(textW + 1).PaddingLeft(1).Render(left)
-	if panelW == 0 {
-		return left
-	}
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", panelStyle.Width(panelW).Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).Render(m.panelView(panelW-2)))
-}
-
-func (m *Model) panelView(w int) string {
+// infoView is the summary, keywords, entities and link, after the text.
+func (m *Model) infoView(w int) string {
 	a := m.art
 	var b strings.Builder
 	section := func(name, body string) {
@@ -983,15 +1193,37 @@ func (m *Model) panelView(w int) string {
 		var eb strings.Builder
 		for _, t := range types {
 			names := byType[t]
-			if len(names) > 8 {
-				names = names[:8]
+			if len(names) > 10 {
+				names = names[:10]
 			}
-			eb.WriteString(dim.Render(strings.ToLower(t)+": ") + ansi.Wrap(strings.Join(names, ", "), w, "") + "\n")
+			eb.WriteString(ansi.Wrap(dim.Render(strings.ToLower(t)+": ")+strings.Join(names, ", "), w, "") + "\n")
 		}
 		section("Entities", strings.TrimRight(eb.String(), "\n"))
 	}
 	section("Link", dim.Render(ansi.Hardwrap(a.URL, w, false)))
-	return b.String()
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func (m *Model) paneView(w int) string {
+	h := m.bodyHeight()
+	border := paneBorder.BorderForeground(dimColor)
+	if m.paneFocus {
+		border = paneBorder.BorderForeground(accent)
+	}
+	var content string
+	if m.art == nil {
+		content = dim.Render("Loading …")
+	} else {
+		tw := paneTextWidth(max(m.paneTarget(), w))
+		content = m.paneHeader(tw) + "\n\n" + m.vp.View()
+	}
+	// While sliding, the pane is narrower than its text: clip, don't rewrap.
+	inner := max(w-2, 1)
+	lines := strings.Split(content, "\n")
+	for i, l := range lines {
+		lines[i] = ansi.Truncate(l, inner, "")
+	}
+	return border.Width(w).Height(h).MaxHeight(h).Render(strings.Join(lines, "\n"))
 }
 
 func (m *Model) sitesView() string {
@@ -999,8 +1231,9 @@ func (m *Model) sitesView() string {
 		return dim.Render("  No sites yet.")
 	}
 	var b strings.Builder
-	b.WriteString(dim.Render(fmt.Sprintf(" %-32s %9s %8s  %s", "site", "articles", "unread", "latest")) + "\n")
-	rows := m.bodyHeight() - 1
+	b.WriteString(dim.Render(fmt.Sprintf(" %d sites", len(m.sites))) + "\n")
+	b.WriteString(columnHead.Render(fmt.Sprintf(" %-32s %9s %8s  %-16s ", "Site", "Articles", "Unread", "Latest")) + "\n")
+	rows := m.bodyHeight() - 2
 	end := min(m.siteTop+rows, len(m.sites))
 	for i := m.siteTop; i < end; i++ {
 		s := m.sites[i]
@@ -1008,9 +1241,9 @@ func (m *Model) sitesView() string {
 		if !s.Latest.IsZero() {
 			latest = s.Latest.Local().Format("2006-01-02 15:04")
 		}
-		line := fmt.Sprintf(" %-32s %9d %8d  %s ", truncate(s.Site, 32), s.Articles, s.Unread, latest)
+		line := fmt.Sprintf(" %-32s %9d %8d  %-16s ", truncate(s.Site, 32), s.Articles, s.Unread, latest)
 		if i == m.siteCursor {
-			line = selected.Render(padRight(line, min(m.width, 80)))
+			line = selected.Render(line)
 		}
 		b.WriteString(line + "\n")
 	}
@@ -1020,43 +1253,45 @@ func (m *Model) sitesView() string {
 var helpKeys = [][2]string{
 	{"", "Everywhere"},
 	{"1 / 2", "articles / sites"},
+	{"/", "search: words, site:, lang:, since:YYYY-MM-DD"},
 	{"a", "add an article by URL"},
 	{"N", "search Google News and save the results"},
 	{"z", "summary mode: summaries only"},
 	{"?", "this help"},
 	{"ctrl+c", "quit"},
-	{"", "Articles"},
-	{"j k ↑ ↓", "move"},
+	{"", "Table"},
+	{"j k ↑ ↓", "move (the open pane follows)"},
 	{"space b", "page down / up"},
 	{"g G", "first / last"},
-	{"enter", "read"},
-	{"/", "search: words, site:, lang:, since:YYYY-MM-DD"},
+	{"enter click", "read in the pane"},
+	{"tab", "to the pane"},
 	{"u *", "only unread / only starred"},
-	{"esc", "clear filters"},
+	{"esc", "close the pane, then clear filters"},
 	{"r", "reload"},
-	{"", "Articles and reader"},
+	{"", "Table and pane"},
 	{"s", "star or unstar"},
 	{"m", "mark read or unread"},
 	{"o", "open in the browser"},
 	{"y", "copy the link"},
 	{"d d", "delete"},
 	{"R", "refresh the article's site"},
-	{"", "Reader"},
+	{"", "Pane"},
 	{"j k space b", "scroll"},
 	{"n p", "next / previous article"},
-	{"i tab", "show or hide the side panel"},
-	{"esc q", "back"},
+	{"i", "show or hide keywords and entities"},
+	{"tab h", "back to the table"},
+	{"esc q", "close"},
 	{"", "Sites"},
 	{"enter", "list the site's articles"},
 	{"R", "refresh the site"},
 }
 
 func (m *Model) helpView() string {
-	// Two columns of sections, split before "Articles and reader", so the
-	// help fits a 24-line terminal.
+	// Two columns, split before "Table and pane", so the help fits a
+	// 24-line terminal.
 	split := 0
 	for i, kv := range helpKeys {
-		if kv[0] == "" && kv[1] == "Articles and reader" {
+		if kv[0] == "" && kv[1] == "Table and pane" {
 			split = i
 		}
 	}
@@ -1085,7 +1320,7 @@ func shortDate(pub *time.Time, saved time.Time) string {
 		t = *pub
 	}
 	if t.IsZero() {
-		return "      "
+		return ""
 	}
 	t = t.Local()
 	if t.Year() == time.Now().Year() {
@@ -1106,6 +1341,21 @@ func padRight(s string, w int) string {
 		return s + strings.Repeat(" ", d)
 	}
 	return s
+}
+
+func padLeft(s string, w int) string {
+	if d := w - lipgloss.Width(s); d > 0 {
+		return strings.Repeat(" ", d) + s
+	}
+	return s
+}
+
+func wrapIndent(s string, w int, indent string) string {
+	lines := strings.Split(ansi.Wrap(s, max(w-len(indent), 10), ""), "\n")
+	for i := range lines {
+		lines[i] = indent + lines[i]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

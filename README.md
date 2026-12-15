@@ -107,9 +107,9 @@ See the [service guide](https://rangertaha.github.io/newspaper/user_guide/servic
 
 ### Terminal reader
 
-`newspaper tui` browses, searches and reads the saved articles in the terminal, with keywords, summary and entities beside the text. It stars and marks articles read, adds new ones by URL or Google News search, and can read from a running `newspaper serve` with `--api`.
+`newspaper tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or Google News search, and can read from a running `newspaper serve` with `--api`.
 
-![newspaper tui](docs/_static/tui-reader.svg)
+![newspaper tui](docs/_static/tui-pane.svg)
 
 See the [reader guide](https://rangertaha.github.io/newspaper/user_guide/tui.html) for the keys.
 

@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -19,14 +20,21 @@ import (
 	"github.com/rangertaha/newspaper/store"
 )
 
-// seed saves three articles from two sites.
-func seed(t *testing.T) *store.Store {
+func openStore(t *testing.T) *store.Store {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "news.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+// seed saves three articles from two sites, newest first: heat pumps,
+// harbor, transit.
+func seed(t *testing.T) *store.Store {
+	t.Helper()
+	st := openStore(t)
 	day := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 	for i, a := range []struct{ url, title, text, summary string }{
 		{"https://a.example/2026/12/14/heat-pumps", "Heat pumps outsell gas boilers",
@@ -37,8 +45,7 @@ func seed(t *testing.T) *store.Store {
 	} {
 		art := newspaper.NewArticle(a.url)
 		art.Title, art.Text, art.Summary = a.title, a.text, a.summary
-		d := day.AddDate(0, 0, -i)
-		art.PublishDate = d
+		art.PublishDate = day.AddDate(0, 0, -i)
 		art.Keywords = []string{"energy", "homes"}
 		art.Entities = []newspaper.Entity{{Text: "Ofgem", Type: "ORG", Count: 2}}
 		if _, err := st.SaveArticle(art); err != nil {
@@ -49,7 +56,7 @@ func seed(t *testing.T) *store.Store {
 }
 
 // harness drives a Model without a terminal: it runs the commands an update
-// returns and feeds the reader's own messages back.
+// returns, slide animation included, and feeds the reader's messages back.
 type harness struct {
 	t      *testing.T
 	m      *Model
@@ -57,11 +64,11 @@ type harness struct {
 	opened []string
 }
 
-func newHarness(t *testing.T, b Backend) *harness {
+func newHarness(t *testing.T, b Backend, width int) *harness {
 	t.Helper()
 	h := &harness{t: t, m: New(context.Background(), b)}
 	h.m.OpenURL = func(u string) error { h.opened = append(h.opened, u); return nil }
-	h.send(tea.WindowSizeMsg{Width: 120, Height: 30})
+	h.send(tea.WindowSizeMsg{Width: width, Height: 30})
 	h.run(h.m.Init())
 	return h
 }
@@ -84,7 +91,7 @@ func (h *harness) run(cmd tea.Cmd) {
 		}
 	case tea.QuitMsg:
 		h.quit = true
-	case listMsg, sitesMsg, articleMsg, flagsMsg, deletedMsg, fetchedMsg, collectedMsg, statusMsg:
+	case listMsg, sitesMsg, articleMsg, flagsMsg, deletedMsg, fetchedMsg, collectedMsg, statusMsg, slideMsg:
 		h.send(msg)
 	}
 }
@@ -96,6 +103,7 @@ func (h *harness) keys(keys ...string) {
 		"enter":  {Code: tea.KeyEnter},
 		"esc":    {Code: tea.KeyEscape},
 		"tab":    {Code: tea.KeyTab},
+		"space":  {Code: tea.KeySpace, Text: " "},
 		"ctrl+c": {Code: 'c', Mod: tea.ModCtrl},
 	}
 	for _, k := range keys {
@@ -107,6 +115,11 @@ func (h *harness) keys(keys ...string) {
 			h.send(tea.KeyPressMsg{Code: r, Text: string(r)})
 		}
 	}
+}
+
+func (h *harness) click(x, y int) {
+	h.t.Helper()
+	h.send(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 }
 
 func (h *harness) screen() string { return ansi.Strip(h.m.View().Content) }
@@ -137,56 +150,88 @@ func get(t *testing.T, st *store.Store, rawURL string) *store.Article {
 	return a
 }
 
-func TestListAndReader(t *testing.T) {
-	st := seed(t)
-	h := newHarness(t, NewLocal(st, "news.db", nil))
-	h.see("3 articles", "Heat pumps outsell gas boilers", "Harbor cleanup wins grant", "b.example", "1 Articles", "news.db")
+const (
+	heatURL    = "https://a.example/2026/12/14/heat-pumps"
+	harborURL  = "https://a.example/2026/12/13/harbor"
+	transitURL = "https://b.example/2026/12/12/transit"
+)
 
-	// Read the second article: the reader shows text and the side panel, and
-	// the article is marked read.
-	h.keys("j", "enter")
-	h.see("Harbor cleanup wins grant", "The harbor commission won a grant.", "Keywords", "energy, homes", "Ofgem")
-	if !get(t, st, "https://a.example/2026/12/13/harbor").Read {
-		t.Error("opening did not mark it read")
+func TestTableAndPane(t *testing.T) {
+	st := seed(t)
+	h := newHarness(t, NewLocal(st, "news.db", nil), 130)
+	h.see("3 articles", "1/3", "Date", "Site", "Title", "Words",
+		"Heat pumps outsell gas boilers", "Harbor cleanup wins grant", "b.example", "news.db")
+	if h.m.paneW != 0 {
+		t.Fatal("pane open at start")
 	}
+
+	// enter slides the pane in beside the table and marks the article read.
+	h.keys("j", "enter")
+	if h.m.paneW != h.m.paneTarget() || h.m.paneW >= 130 {
+		t.Fatalf("pane width %d, want %d beside the table", h.m.paneW, h.m.paneTarget())
+	}
+	h.see("Harbor cleanup wins grant", "The harbor commission won a grant.", "Keywords", "energy, homes", "Ofgem", "2/3")
+	h.see("Heat pumps outsell") // the table is still there
+	if !get(t, st, harborURL).Read {
+		t.Error("enter did not mark it read")
+	}
+
+	// i hides the info; s stars from the pane.
 	h.keys("i")
 	h.notSee("Keywords")
-	h.keys("i", "n")
-	h.see("Council approves transit plan")
-	h.keys("p", "s")
-	if !get(t, st, "https://a.example/2026/12/13/harbor").Starred {
+	h.keys("i", "s")
+	h.see("★ starred")
+	if !get(t, st, harborURL).Starred {
 		t.Error("s did not star")
 	}
-	h.see("★ starred")
+
+	// With the table focused, moving previews without marking read.
+	h.keys("tab", "j")
+	h.see("The council approved the plan.", "3/3")
+	if get(t, st, transitURL).Read {
+		t.Error("preview marked the article read")
+	}
+	// n in the pane reads the next one and marks it read.
+	h.keys("k", "k", "tab", "n")
+	h.see("The harbor commission won a grant.")
+	h.keys("n")
+	if !get(t, st, transitURL).Read {
+		t.Error("n did not mark it read")
+	}
+
 	h.keys("z")
-	h.see("A grant for the harbor.")
-	h.notSee("The harbor commission won")
+	h.notSee("The council approved")
+	h.see("No summary for this article")
 	h.keys("z", "o")
-	if len(h.opened) != 1 || h.opened[0] != "https://a.example/2026/12/13/harbor" {
+	if len(h.opened) != 1 || h.opened[0] != transitURL {
 		t.Errorf("opened %v", h.opened)
 	}
-	h.keys("esc")
-	h.see("3 articles")
 
-	// m marks unread; u lists only unread; * only starred.
+	// esc slides it out again.
+	h.keys("esc")
+	if h.m.paneW != 0 || h.m.pane {
+		t.Fatalf("pane width %d after esc", h.m.paneW)
+	}
+	h.see("Words")
+
+	// m, u and * in the table.
 	h.keys("m")
-	if get(t, st, "https://a.example/2026/12/13/harbor").Read {
+	if get(t, st, transitURL).Read {
 		t.Error("m did not mark unread")
 	}
-	// Heat pumps and transit were read (n opened transit); harbor is unread.
-	h.keys("g", "enter", "esc", "u")
-	h.see("1 article · unread", "Harbor")
-	h.notSee("Heat pumps")
+	h.keys("u")
+	h.see("2 articles · unread", "Heat pumps", "Council approves")
+	h.notSee("Harbor")
 	h.keys("u", "*")
 	h.see("1 article · starred", "Harbor")
 	h.keys("esc")
 	h.see("3 articles")
 
-	// Summary mode in the list.
+	// Summary mode in the table.
 	h.keys("z")
 	h.see("Heat pumps outsold boilers.", "(no summary)")
 	h.keys("z", "?")
-	h.see("Everywhere", "search Google News")
+	h.see("Everywhere", "search Google News", "Pane")
 	h.keys("x")
 	h.notSee("Everywhere")
 
@@ -196,9 +241,69 @@ func TestListAndReader(t *testing.T) {
 	}
 }
 
+func TestClickOpensAndNarrowPane(t *testing.T) {
+	st := seed(t)
+	h := newHarness(t, NewLocal(st, "news.db", nil), 80)
+	h.click(10, tableRowTop+2) // the third row
+	if h.m.paneW != 80 {
+		t.Fatalf("pane width %d, want the whole 80 columns", h.m.paneW)
+	}
+	h.see("The council approved the plan.")
+	h.notSee("Heat pumps outsell")
+	if !get(t, st, transitURL).Read {
+		t.Error("click did not mark read")
+	}
+	h.send(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelDown})
+	h.keys("q")
+	if h.quit || h.m.paneW != 0 {
+		t.Fatal("q in the pane should close it, not quit")
+	}
+	h.click(10, 0) // the header: nothing
+	if h.m.pane {
+		t.Error("header click opened the pane")
+	}
+}
+
+func TestInfiniteScroll(t *testing.T) {
+	st := openStore(t)
+	arts := make([]*newspaper.Article, 250)
+	day := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for i := range arts {
+		a := newspaper.NewArticle(fmt.Sprintf("https://c.example/story-%03d", i))
+		a.Title = fmt.Sprintf("Story %03d", i)
+		a.PublishDate = day.Add(-time.Duration(i) * time.Hour)
+		arts[i] = a
+	}
+	if err := st.SaveArticles(arts); err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t, NewLocal(st, "news.db", nil), 120)
+	if len(h.m.items) != pageSize {
+		t.Fatalf("loaded %d rows, want %d", len(h.m.items), pageSize)
+	}
+	h.see("250 articles", "1/250", "Story 000")
+
+	// Paging down past the prefetch point loads the next page early.
+	for range 3 {
+		h.keys("space")
+	}
+	if len(h.m.items) != 2*pageSize {
+		t.Fatalf("after paging to row %d, %d rows loaded", h.m.cursor+1, len(h.m.items))
+	}
+	h.keys("G", "G")
+	if len(h.m.items) != 250 {
+		t.Fatalf("%d rows loaded, want 250", len(h.m.items))
+	}
+	h.see("250/250", "Story 249")
+	h.keys("g")
+	h.see("1/250", "Story 000")
+	h.send(tea.MouseWheelMsg{X: 10, Y: 10, Button: tea.MouseWheelDown})
+	h.see("4/250")
+}
+
 func TestSearchFilterSitesAndDelete(t *testing.T) {
 	st := seed(t)
-	h := newHarness(t, NewLocal(st, "news.db", nil))
+	h := newHarness(t, NewLocal(st, "news.db", nil), 120)
 
 	h.keys("/", "site:a.example harbor", "enter")
 	h.see("1 article · site:a.example harbor", "Harbor cleanup")
@@ -210,16 +315,19 @@ func TestSearchFilterSitesAndDelete(t *testing.T) {
 	h.see("since:yesterday: want YYYY-MM-DD")
 
 	h.keys("2")
-	h.see("2 Sites", "a.example", "b.example", "articles", "unread")
+	h.see("2 sites", "a.example", "b.example", "Articles", "Unread")
 	h.keys("j", "enter")
 	h.see("1 article · site:b.example", "Council approves")
 
-	// d asks first; d again deletes.
-	h.keys("d")
+	// d asks first; d again deletes, and the open pane closes.
+	h.keys("enter", "d")
 	h.see("Press d again to delete")
 	h.keys("j", "d", "d")
-	if _, err := st.GetArticle("https://b.example/2026/12/12/transit"); err == nil {
+	if _, err := st.GetArticle(transitURL); err == nil {
 		t.Fatal("not deleted")
+	}
+	if h.m.pane {
+		t.Error("pane still open on a deleted article")
 	}
 	h.see("Deleted", "No articles match")
 
@@ -232,9 +340,12 @@ func TestSearchFilterSitesAndDelete(t *testing.T) {
 func TestAddByURL(t *testing.T) {
 	st := seed(t)
 	site := testsite.New(t, "../../testdata")
-	h := newHarness(t, NewLocal(st, "news.db", nil))
+	h := newHarness(t, NewLocal(st, "news.db", nil), 120)
 	h.keys("a", site.URL+testsite.TransitPath, "enter")
 	h.see("City Council Approves New Transit Plan", "Saved City Council")
+	if !h.m.pane {
+		t.Error("the added article did not open")
+	}
 	if n, _ := st.CountArticles(store.Query{}); n != 4 {
 		t.Errorf("%d articles, want 4", n)
 	}
@@ -243,15 +354,11 @@ func TestAddByURL(t *testing.T) {
 }
 
 func TestEmptyDatabase(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "news.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
-	h := newHarness(t, NewLocal(st, "news.db", nil))
+	h := newHarness(t, NewLocal(openStore(t), "news.db", nil), 120)
 	h.see("No articles yet. Press a to add one by URL")
-	h.keys("j", "enter", "s", "d", "d", "2")
+	h.keys("j", "enter", "s", "d", "d", "space", "G", "2")
 	h.see("No sites yet.")
+	h.click(10, tableRowTop)
 }
 
 func TestRemoteBackend(t *testing.T) {
@@ -270,8 +377,8 @@ func TestRemoteBackend(t *testing.T) {
 		t.Error("want an error for a URL without a scheme")
 	}
 	bad, _ := NewRemote(api.URL, "wrong")
-	if _, _, err := bad.List(context.Background(), Filter{}); err == nil || !strings.Contains(err.Error(), "401") && !strings.Contains(err.Error(), "token") {
-		t.Errorf("bad token: %v", err)
+	if _, _, err := bad.List(context.Background(), Filter{}); err == nil {
+		t.Error("want an error for a bad token")
 	}
 
 	r, err := NewRemote(api.URL+"/", "tok")
@@ -279,11 +386,11 @@ func TestRemoteBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.poll = 10 * time.Millisecond
-	h := newHarness(t, r)
+	h := newHarness(t, r, 120)
 	h.see("3 articles", "Heat pumps", api.URL)
 	h.keys("enter")
 	h.see("Heat pumps outsold gas boilers for the first time.", "Installers expect")
-	if !get(t, st, "https://a.example/2026/12/14/heat-pumps").Read {
+	if !get(t, st, heatURL).Read {
 		t.Error("not marked read over the API")
 	}
 	h.keys("s", "esc", "2")

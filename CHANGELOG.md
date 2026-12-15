@@ -4,7 +4,7 @@
 
 ### Added
 - `newspaper serve`: crawls sites and Google News queries on cron schedules and saves new articles, with per-site rate limits, retries with backoff, failure tracking and bot-protection backoff; HTTP API (`/api/v1`), health checks and Prometheus metrics; optional MCP over HTTP at `/mcp`
-- `newspaper tui`: a terminal reader for saved articles, on a local database or a running service (`--api`): search and filters, a reader with keywords, summary and entities, summary mode, star and read/unread, delete, add by URL, refresh a site, Google News search, open in the browser, copy the link
+- `newspaper tui`: a terminal reader for saved articles, on a local database or a running service (`--api`): a table of articles with infinite scroll and a reading pane that slides in from the right, with keywords, summary and entities; search and filters, summary mode, star and read/unread, delete, add by URL, refresh a site, Google News search, open in the browser, copy the link
 - Articles have `read` and `starred` flags (kept when an article is saved again); the API can set them, delete articles, fetch one URL (`POST /api/v1/articles`), list sites with unread counts (`/api/v1/sites`) and run one-off collections (`POST /api/v1/collect`, `GET /api/v1/runs/{id}`)
 - Container image `rangertaha/newspaper` for linux/amd64 and linux/arm64, published on releases; a hardened systemd unit and an example configuration in `deploy/`
 - `HostThrottle` (`Config.Throttle`) limits concurrent requests and spaces them out per host
