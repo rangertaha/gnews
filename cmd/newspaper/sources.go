@@ -122,7 +122,10 @@ func sourcesCommand() *cli.Command {
 				Name:      "add",
 				Usage:     "have the server crawl a news site on its schedule",
 				ArgsUsage: "URL|DOMAIN...",
-				Flags:     append([]cli.Flag{&cli.StringFlag{Name: "name", Usage: "the site's `NAME`, with one site"}}, serverFlags()...),
+				Flags: append([]cli.Flag{
+					&cli.StringFlag{Name: "name", Usage: "the site's `NAME`, with one site"},
+					&cli.StringFlag{Name: "schedule", Usage: "crawl it on its own cron `SCHEDULE`, e.g. @hourly or \"*/30 * * * *\" (default: the server's sources schedule)"},
+				}, serverFlags()...),
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					if cmd.NArg() == 0 {
 						return usagef("give the sites' URLs or domains")
@@ -136,15 +139,37 @@ func sourcesCommand() *cli.Command {
 					}
 					defer func() { _ = c.Close() }()
 					for _, u := range cmd.Args().Slice() {
-						s, err := c.AddSource(ctx, u, cmd.String("name"))
+						s, err := c.AddSource(ctx, u, client.SourceOptions{Name: cmd.String("name"), Schedule: cmd.String("schedule")})
 						if err != nil {
 							return cli.Exit(fmt.Sprintf("%s on %s: %v", u, server, err), exitRuntime)
 						}
-						if _, err := fmt.Fprintf(cmd.Root().Writer, "%s: %s (%s)\n", s.Domain, s.Status, s.URL); err != nil {
+						if _, err := fmt.Fprintf(cmd.Root().Writer, "%s: %s, %s (%s)\n", s.Domain, s.Status, scheduleText(s.Schedule), s.URL); err != nil {
 							return err
 						}
 					}
 					return nil
+				},
+			},
+			{
+				Name:      "schedule",
+				Usage:     "crawl a source on its own cron schedule, or (with \"\") on the server's sources schedule",
+				ArgsUsage: "DOMAIN SCHEDULE",
+				Flags:     serverFlags(),
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					if cmd.NArg() != 2 {
+						return usagef("give the source's domain and a schedule, e.g. @hourly, or \"\" for the server's")
+					}
+					c, server, err := connect(cmd)
+					if err != nil {
+						return err
+					}
+					defer func() { _ = c.Close() }()
+					s, err := c.SetSourceSchedule(ctx, cmd.Args().Get(0), cmd.Args().Get(1))
+					if err != nil {
+						return cli.Exit(fmt.Sprintf("%s on %s: %v", cmd.Args().Get(0), server, err), exitRuntime)
+					}
+					_, err = fmt.Fprintf(cmd.Root().Writer, "%s: %s, %s\n", s.Domain, s.Status, scheduleText(s.Schedule))
+					return err
 				},
 			},
 			setStatus("approve", client.SourceActive, "make sources active, so crawled"),
@@ -210,7 +235,7 @@ func listSources(ctx context.Context, cmd *cli.Command) error {
 		_, err := fmt.Fprintf(w, "No sources on %s yet: send it articles with newspaper search --save, or add sites with newspaper sources add.\n", server)
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "%-28s %-9s %-6s %5s %6s  %-10s %s\n", "SOURCE", "STATUS", "ORIGIN", "SENT", "SAVED", "CRAWLED", "NAME"); err != nil {
+	if _, err := fmt.Fprintf(w, "%-28s %-9s %-6s %5s %6s %7s  %-10s %-14s %s\n", "SOURCE", "STATUS", "ORIGIN", "SENT", "SAVED", "MATCHES", "CRAWLED", "SCHEDULE", "NAME"); err != nil {
 		return err
 	}
 	for _, s := range src {
@@ -225,10 +250,21 @@ func listSources(ctx context.Context, cmd *cli.Command) error {
 		if name == "" {
 			name = s.Brand
 		}
-		if _, err := fmt.Fprintf(w, "%-28s %-9s %-6s %5d %6d  %-10s %s\n", truncateCell(s.Domain, 28), s.Status, s.Origin,
-			s.Sent, s.Saved, crawled, strings.TrimSpace(name)); err != nil {
+		sched := s.Schedule
+		if sched == "" {
+			sched = "shared"
+		}
+		if _, err := fmt.Fprintf(w, "%-28s %-9s %-6s %5d %6d %7d  %-10s %-14s %s\n", truncateCell(s.Domain, 28), s.Status, s.Origin,
+			s.Sent, s.Saved, s.Matches, crawled, truncateCell(sched, 14), strings.TrimSpace(name)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func scheduleText(schedule string) string {
+	if schedule == "" {
+		return "on the shared sources schedule"
+	}
+	return "crawled " + schedule
 }

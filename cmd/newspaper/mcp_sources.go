@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -63,6 +64,8 @@ type sourceOut struct {
 	Queries     []string `json:"queries,omitempty" jsonschema:"the searches that found it, most recent first"`
 	Country     string   `json:"country,omitempty"`
 	LastCrawl   string   `json:"last_crawl,omitempty"`
+	Schedule    string   `json:"schedule,omitempty" jsonschema:"its own cron schedule; empty when crawled on the server's sources schedule"`
+	Matches     int      `json:"watch_matches,omitempty" jsonschema:"saved articles from it that a watch matched"`
 	LastError   string   `json:"last_error,omitempty"`
 	Description string   `json:"description,omitempty"`
 	Feeds       []string `json:"feeds,omitempty"`
@@ -79,14 +82,16 @@ type listSourcesOut struct {
 }
 
 type addSourceIn struct {
-	URL  string `json:"url" jsonschema:"the site's home page, any URL on it, or its domain"`
-	Name string `json:"name,omitempty"`
+	URL      string `json:"url" jsonschema:"the site's home page, any URL on it, or its domain"`
+	Name     string `json:"name,omitempty"`
+	Schedule string `json:"schedule,omitempty" jsonschema:"crawl it on its own cron schedule, e.g. @hourly or */30 * * * *; default: the server's sources schedule"`
 	serverIn
 }
 
 type setSourceIn struct {
-	Domain string `json:"domain" jsonschema:"the source's domain, as list_sources gives it"`
-	Status string `json:"status" jsonschema:"active to crawl it, paused, rejected, or candidate"`
+	Domain   string  `json:"domain" jsonschema:"the source's domain, as list_sources gives it"`
+	Status   string  `json:"status,omitempty" jsonschema:"active to crawl it, paused, rejected, or candidate"`
+	Schedule *string `json:"schedule,omitempty" jsonschema:"its own cron schedule, e.g. @hourly; empty string for the server's sources schedule"`
 	serverIn
 }
 
@@ -102,7 +107,8 @@ type sourceResultOut struct {
 
 func fromSource(s client.Source) sourceOut {
 	out := sourceOut{Domain: s.Domain, URL: s.URL, Name: s.Name, Status: s.Status, Origin: s.Origin, Sent: s.Sent,
-		Saved: s.Saved, Queries: s.Queries, Country: s.Country, LastError: s.LastError, Description: s.Description, Feeds: s.Feeds}
+		Saved: s.Saved, Queries: s.Queries, Country: s.Country, LastError: s.LastError, Description: s.Description, Feeds: s.Feeds,
+		Schedule: s.Schedule, Matches: s.Matches}
 	if out.Name == "" {
 		out.Name = s.Brand
 	}
@@ -203,7 +209,7 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "add_source",
 		Title:       "Add a news source",
-		Description: "Have a server crawl a news site on its schedule from now on. A known source is made active.",
+		Description: "Have a server crawl a news site from now on, on its own cron schedule or the server's sources schedule. A known source is made active.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},
 		InputSchema: schemaFor[addSourceIn](serverSchema),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in addSourceIn) (*mcp.CallToolResult, sourceResultOut, error) {
@@ -211,7 +217,7 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 		if err != nil {
 			return nil, sourceResultOut{}, err
 		}
-		s, err := c.AddSource(ctx, in.URL, in.Name)
+		s, err := c.AddSource(ctx, in.URL, client.SourceOptions{Name: in.Name, Schedule: in.Schedule})
 		if err != nil {
 			return nil, sourceResultOut{}, err
 		}
@@ -220,9 +226,9 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "set_source_status",
-		Title: "Approve, pause or reject a news source",
-		Description: "Set a source's status: active to crawl it, paused to stop for now, rejected so articles sent " +
-			"from it never make it active again.",
+		Title: "Approve, pause, reject or schedule a news source",
+		Description: "Set a source's status (active to crawl it, paused to stop for now, rejected so articles sent " +
+			"from it never make it active again), its own crawl schedule, or both.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},
 		InputSchema: schemaFor[setSourceIn](func(p map[string]*jsonschema.Schema) {
 			p["status"].Enum = sourceStatusEnum
@@ -233,9 +239,19 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 		if err != nil {
 			return nil, sourceResultOut{}, err
 		}
-		s, err := c.SetSourceStatus(ctx, in.Domain, in.Status)
-		if err != nil {
-			return nil, sourceResultOut{}, err
+		if in.Status == "" && in.Schedule == nil {
+			return nil, sourceResultOut{}, errors.New("give a status, a schedule or both")
+		}
+		var s *client.Source
+		if in.Schedule != nil {
+			if s, err = c.SetSourceSchedule(ctx, in.Domain, *in.Schedule); err != nil {
+				return nil, sourceResultOut{}, err
+			}
+		}
+		if in.Status != "" {
+			if s, err = c.SetSourceStatus(ctx, in.Domain, in.Status); err != nil {
+				return nil, sourceResultOut{}, err
+			}
 		}
 		o := fromSource(*s)
 		return nil, sourceResultOut{Server: name, Source: &o}, nil

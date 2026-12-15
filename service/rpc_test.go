@@ -312,6 +312,64 @@ func TestSourcesRPC(t *testing.T) {
 	if d, _ := st.GetNewsSource("daily.example"); d.LastCrawl != nil {
 		t.Error("a paused source was crawled")
 	}
+
+	// A source on its own schedule has its own job, and leaves the shared one.
+	if _, err := c.AddSource(ctx, &pb.AddSourceRequest{Url: "https://wire.example", Schedule: "every so often"}); code(err) != connect.CodeInvalidArgument {
+		t.Errorf("bad schedule: %v", err)
+	}
+	own, err := c.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: fake, Schedule: proto.String("@every 1h")})
+	if err != nil || own.GetSource().GetSchedule() != "@every 1h" || own.GetSource().GetStatus() != pb.SourceStatus_SOURCE_STATUS_ACTIVE {
+		t.Fatalf("set schedule: %v %v", own, err)
+	}
+	jobName := "source:" + fake
+	jobs, _ := c.ListJobs(ctx, &pb.ListJobsRequest{})
+	if n := len(jobs.GetJobs()); n != 2 || jobs.GetJobs()[1].GetName() != jobName || jobs.GetJobs()[1].GetKind() != "source" ||
+		jobs.GetJobs()[1].GetSchedule() != "@every 1h" || jobs.GetJobs()[1].GetNextRunTime() == nil {
+		t.Fatalf("jobs = %v", jobs)
+	}
+	if _, err := c.RunJob(ctx, &pb.RunJobRequest{Name: jobName}); err != nil {
+		t.Fatal(err)
+	}
+	waitRun := func(job string, after uint) store.JobRun {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			runs, _ := st.ListRuns(job, 1)
+			if len(runs) == 1 && runs[0].ID > after && runs[0].FinishedAt != nil {
+				return runs[0]
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s did not finish", job)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if r := waitRun(jobName, 0); r.Error != "" || r.Found != 3 {
+		t.Errorf("own run = %+v", r)
+	}
+	prev, _ := st.ListRuns(SourcesJob, 1)
+	if _, err := c.RunJob(ctx, &pb.RunJobRequest{Name: SourcesJob}); err != nil {
+		t.Fatal(err)
+	}
+	if r := waitRun(SourcesJob, prev[0].ID); r.Found != 0 { // nothing left for the shared schedule
+		t.Errorf("shared run = %+v", r)
+	}
+	if _, err := c.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: fake, Status: pb.SourceStatus_SOURCE_STATUS_PAUSED}); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, _ := c.ListJobs(ctx, &pb.ListJobsRequest{}); len(jobs.GetJobs()) != 1 {
+		t.Errorf("a paused source kept its job: %v", jobs)
+	}
+	added, err = c.AddSource(ctx, &pb.AddSourceRequest{Url: "wire.example", Schedule: "*/30 * * * *"})
+	if err != nil || added.GetSource().GetSchedule() != "*/30 * * * *" {
+		t.Errorf("add with schedule: %v %v", added, err)
+	}
+	if _, err := c.DeleteSource(ctx, &pb.DeleteSourceRequest{Domain: "wire.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, _ := c.ListJobs(ctx, &pb.ListJobsRequest{}); len(jobs.GetJobs()) != 1 {
+		t.Errorf("a deleted source kept its job: %v", jobs)
+	}
 }
 
 func TestSourcesFromFetchAndJobs(t *testing.T) {

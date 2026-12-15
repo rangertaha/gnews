@@ -54,10 +54,12 @@ service NewspaperService {
   // ListSources returns the news sources: the sites of the articles clients
   // sent, those added by hand, and those the configured jobs crawl.
   rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse);
-  // AddSource adds a news source to crawl, or makes a known one active.
+  // AddSource adds a news source to crawl, on its own schedule or the
+  // shared one, or makes a known one active.
   rpc AddSource(AddSourceRequest) returns (AddSourceResponse);
-  // UpdateSource sets a source's status: approve a candidate, pause an
-  // active source, or reject one so it is not made active again.
+  // UpdateSource sets a source's status (approve a candidate, pause an
+  // active source, or reject one so it is not made active again) or its
+  // schedule.
   rpc UpdateSource(UpdateSourceRequest) returns (UpdateSourceResponse);
   // DeleteSource forgets a source and the articles sent from it; the saved
   // articles stay.
@@ -387,6 +389,12 @@ message Source {
   string logo_url = 17;
   repeated string categories = 18;
   repeated string feeds = 19;
+  // Its own cron schedule; empty when it is crawled on the shared sources
+  // schedule.
+  string schedule = 20;
+  // Saved articles from it that a watch matched, and the last one.
+  int32 watch_matches = 21;
+  google.protobuf.Timestamp last_match_time = 22;
 }
 
 message ListSourcesRequest {
@@ -402,6 +410,9 @@ message AddSourceRequest {
   // The site's home page, any URL on it, or its domain.
   string url = 1;
   string name = 2;
+  // Its own cron schedule, e.g. "@hourly" or "*/30 * * * *"; empty for the
+  // shared sources schedule.
+  string schedule = 3;
 }
 
 message AddSourceResponse {
@@ -410,7 +421,10 @@ message AddSourceResponse {
 
 message UpdateSourceRequest {
   string domain = 1;
+  // The new status; unspecified to keep it.
   SourceStatus status = 2;
+  // The new schedule, "" for the shared one; unset to keep it.
+  optional string schedule = 3;
 }
 
 message UpdateSourceResponse {

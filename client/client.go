@@ -662,6 +662,11 @@ type Source struct {
 	LastSeen  time.Time
 	LastCrawl time.Time
 	LastError string
+	// Schedule is its own cron schedule; "" for the server's shared one.
+	Schedule string
+	// Matches is the saved articles from it that a watch matched.
+	Matches   int
+	LastMatch time.Time
 	// What the last crawl learned.
 	Brand       string
 	Description string
@@ -676,7 +681,8 @@ func fromSource(s *pb.Source) Source {
 		Sent: int(s.GetSentArticles()), Saved: s.GetSavedArticles(), Queries: s.GetQueries(), Country: s.GetCountry(),
 		FirstSeen: toTime(s.GetFirstSeenTime()), LastSeen: toTime(s.GetLastSeenTime()), LastCrawl: toTime(s.GetLastCrawlTime()),
 		LastError: s.GetLastError(), Brand: s.GetBrand(), Description: s.GetDescription(), Favicon: s.GetFavicon(),
-		LogoURL: s.GetLogoUrl(), Categories: s.GetCategories(), Feeds: s.GetFeeds()}
+		LogoURL: s.GetLogoUrl(), Categories: s.GetCategories(), Feeds: s.GetFeeds(), Schedule: s.GetSchedule(),
+		Matches: int(s.GetWatchMatches()), LastMatch: toTime(s.GetLastMatchTime())}
 	for k, v := range sourceStatuses {
 		if v == s.GetStatus() {
 			out.Status = k
@@ -707,10 +713,19 @@ func (c *Client) Sources(ctx context.Context, status string) ([]Source, error) {
 	return out, nil
 }
 
+// SourceOptions are the optional settings of a source added with
+// AddSource.
+type SourceOptions struct {
+	Name string
+	// Schedule is its own cron schedule, e.g. "@hourly" or "*/30 * * * *";
+	// "" for the server's shared sources schedule.
+	Schedule string
+}
+
 // AddSource adds a news source to crawl, from its home page, any URL on
 // it, or its domain; a known one is made active.
-func (c *Client) AddSource(ctx context.Context, url, name string) (*Source, error) {
-	r, err := c.rpc.AddSource(ctx, &pb.AddSourceRequest{Url: url, Name: name})
+func (c *Client) AddSource(ctx context.Context, url string, opts SourceOptions) (*Source, error) {
+	r, err := c.rpc.AddSource(ctx, &pb.AddSourceRequest{Url: url, Name: opts.Name, Schedule: opts.Schedule})
 	if err != nil {
 		return nil, convert(err)
 	}
@@ -725,6 +740,17 @@ func (c *Client) SetSourceStatus(ctx context.Context, domain, status string) (*S
 		return nil, fmt.Errorf("%w: status must be candidate, active, paused or rejected", ErrInvalidArgument)
 	}
 	r, err := c.rpc.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: domain, Status: st})
+	if err != nil {
+		return nil, convert(err)
+	}
+	s := fromSource(r.GetSource())
+	return &s, nil
+}
+
+// SetSourceSchedule gives a source its own cron schedule, or with "" puts
+// it back on the server's shared one.
+func (c *Client) SetSourceSchedule(ctx context.Context, domain, schedule string) (*Source, error) {
+	r, err := c.rpc.UpdateSource(ctx, &pb.UpdateSourceRequest{Domain: domain, Schedule: &schedule})
 	if err != nil {
 		return nil, convert(err)
 	}

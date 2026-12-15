@@ -132,6 +132,11 @@ articles at a time. Until then it is a **candidate**.
 | `paused` | no | paused by hand |
 | `rejected` | no, and never made active again by articles sent | rejected by hand |
 
+A source can also have its own cron schedule, given when it is added or
+later: it then has its own job, `source:DOMAIN`, listed with the others, and
+leaves the shared `sources` schedule. Pausing, rejecting or removing the
+source removes its job.
+
 The sites in `jobs` are listed as sources too (origin `job`), and are not
 recorded again. Manage the sources with `newspaper sources`, the MCP tools
 `list_sources`, `add_source`, `set_source_status` and `remove_source`, or the
@@ -145,6 +150,9 @@ theguardian.com              active    job        0    212  2026-12-15
 heatpumpmonthly.example      active    client     4      9  2026-12-15 Heat Pump Monthly
 $ newspaper sources pause heatpumpmonthly.example
 $ newspaper sources add https://www.bbc.co.uk/news
+$ newspaper sources add reuters.com --schedule "@every 30m"   # its own schedule
+$ newspaper sources schedule bbc.co.uk @hourly
+$ newspaper sources schedule bbc.co.uk ""                     # back to the shared one
 ```
 
 ### Failures and retries
@@ -206,7 +214,7 @@ proxy that checks who is asking in front of it.
 | `FetchArticle` | download and save one URL, and record its site as a news source |
 | `ListSites` | articles and unread articles per site |
 | `AddArticles` | save articles a client found, in the background, and record their sites as news sources |
-| `ListSources`, `AddSource`, `UpdateSource`, `DeleteSource` | the news sources: list (by `status`), add one to crawl, approve, pause or reject one, forget one; each with what its last crawl learned (feeds, categories) |
+| `ListSources`, `AddSource`, `UpdateSource`, `DeleteSource` | the news sources: list (by `status`), add one to crawl (with its own `schedule` or the shared one), approve, pause, reject or reschedule one, forget one; each with what its last crawl learned (feeds, categories) |
 | `ListJobs`, `RunJob`, `ListRuns` | the configured jobs and `sources`, start one now, its recent runs |
 | `Collect`, `GetRun`, `WatchRun` | crawl a site once, and follow the run; `WatchRun` streams the run's counts until it finishes |
 | `ListFailures` | failed URLs and their next attempt |

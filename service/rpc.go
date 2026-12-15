@@ -326,7 +326,7 @@ func (g *rpcAPI) RunJob(_ context.Context, req *pb.RunJobRequest) (*pb.RunJobRes
 }
 
 func (g *rpcAPI) ListRuns(_ context.Context, req *pb.ListRunsRequest) (*pb.ListRunsResponse, error) {
-	if _, ok := g.s.jobs[req.GetJob()]; !ok && req.GetJob() != CollectJob {
+	if _, ok := g.s.job(req.GetJob()); !ok && req.GetJob() != CollectJob && req.GetJob() != ClientJob {
 		return nil, newError(connect.CodeNotFound, "no such job")
 	}
 	n, err := pageSize(req.GetPageSize(), 20, 500)
@@ -474,7 +474,8 @@ func (in *sourceInfo) proto(x *store.NewsSource) *pb.Source {
 	p := &pb.Source{Domain: x.Domain, Url: x.URL, Name: x.Name, Status: sourceStatuses[x.Status], Origin: x.Origin,
 		SentArticles: int32(min(x.Sent, 1<<31-1)), Queries: x.Queries, Country: x.Country,
 		FirstSeenTime: ts(x.FirstSeen), LastSeenTime: ts(x.LastSeen), LastCrawlTime: tsp(x.LastCrawl),
-		LastError: x.LastError, SavedArticles: in.articles[x.Domain]}
+		LastError: x.LastError, SavedArticles: in.articles[x.Domain], Schedule: x.Schedule,
+		WatchMatches: int32(min(x.Matches, 1<<31-1)), LastMatchTime: tsp(x.LastMatch)}
 	if b := in.built[x.Domain]; b != nil {
 		p.Brand, p.Description, p.Favicon, p.LogoUrl = b.Brand, b.Description, b.Favicon, b.LogoURL
 		p.Categories, p.Feeds = b.Categories, b.Feeds
@@ -557,7 +558,7 @@ func (g *rpcAPI) sourceReply(src *store.NewsSource) (*pb.Source, error) {
 }
 
 func (g *rpcAPI) AddSource(_ context.Context, req *pb.AddSourceRequest) (*pb.AddSourceResponse, error) {
-	src, err := g.s.store.AddNewsSource(req.GetUrl(), req.GetName(), g.s.now())
+	src, err := g.s.AddSource(req.GetUrl(), req.GetName(), req.GetSchedule())
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
@@ -569,11 +570,15 @@ func (g *rpcAPI) AddSource(_ context.Context, req *pb.AddSourceRequest) (*pb.Add
 }
 
 func (g *rpcAPI) UpdateSource(_ context.Context, req *pb.UpdateSourceRequest) (*pb.UpdateSourceResponse, error) {
-	status, ok := sourceStatus(req.GetStatus())
-	if !ok {
-		return nil, newError(connect.CodeInvalidArgument, "status must be candidate, active, paused or rejected")
+	var status *string
+	if req.GetStatus() != pb.SourceStatus_SOURCE_STATUS_UNSPECIFIED {
+		st, ok := sourceStatus(req.GetStatus())
+		if !ok {
+			return nil, newError(connect.CodeInvalidArgument, "status must be candidate, active, paused or rejected")
+		}
+		status = &st
 	}
-	src, err := g.s.store.SetNewsSourceStatus(req.GetDomain(), status)
+	src, err := g.s.UpdateSource(req.GetDomain(), status, req.Schedule)
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
@@ -585,7 +590,7 @@ func (g *rpcAPI) UpdateSource(_ context.Context, req *pb.UpdateSourceRequest) (*
 }
 
 func (g *rpcAPI) DeleteSource(_ context.Context, req *pb.DeleteSourceRequest) (*pb.DeleteSourceResponse, error) {
-	if err := g.s.store.DeleteNewsSource(req.GetDomain()); err != nil {
+	if err := g.s.DeleteSource(req.GetDomain()); err != nil {
 		return nil, g.rpcError(err)
 	}
 	return &pb.DeleteSourceResponse{}, nil

@@ -298,8 +298,18 @@ func TestSources(t *testing.T) {
 	if paused, _ := c.Sources(ctx, client.SourcePaused); len(paused) != 1 {
 		t.Errorf("paused = %+v", paused)
 	}
-	if s, err := c.AddSource(ctx, "gazette.example", "Gazette"); err != nil || s.Status != client.SourceActive || s.Origin != "manual" {
+	if s, err := c.AddSource(ctx, "gazette.example", client.SourceOptions{Name: "Gazette", Schedule: "@hourly"}); err != nil ||
+		s.Status != client.SourceActive || s.Origin != "manual" || s.Schedule != "@hourly" {
 		t.Errorf("add: %+v %v", s, err)
+	}
+	if jobs, _ := c.Jobs(ctx); len(jobs) != 3 || jobs[2].Name != "source:gazette.example" || jobs[2].Kind != "source" {
+		t.Errorf("jobs with a scheduled source: %+v", jobs)
+	}
+	if s, err := c.SetSourceSchedule(ctx, "gazette.example", ""); err != nil || s.Schedule != "" {
+		t.Errorf("shared schedule: %+v %v", s, err)
+	}
+	if _, err := c.SetSourceSchedule(ctx, "gazette.example", "sometimes"); !errors.Is(err, client.ErrInvalidArgument) {
+		t.Errorf("bad schedule: %v", err)
 	}
 	if err := c.RemoveSource(ctx, "gazette.example"); err != nil {
 		t.Error(err)

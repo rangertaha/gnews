@@ -73,8 +73,8 @@ tool runs.
 | `search_news`† | `provider?` (default: `client.yaml`'s), `keyword?`, `topic?`, `location?`, `site?`, `country?`, `language?`, `period?`, `start_date?`, `end_date?`, `max_results?` (default 20), `exclude_websites?`, `save?`, `server?` | searches here, with the provider's settings in `client.yaml`: titles, publishers, dates, article URLs. With `save`, sends them to the server, which saves the articles and crawls their sites from then on; returns the run and the sources |
 | `collect_articles`† | `site`, `limit?`, `only_homepage?`, `server?` | the server crawls the site once and saves the new articles; waits and returns the counts |
 | `list_sources`† | `status?`, `server?` | the server's news sources: status, origin, articles sent and saved, last crawl |
-| `add_source`† | `url`, `name?`, `server?` | the server crawls the site on its schedule from now on |
-| `set_source_status`† | `domain`, `status` (`active`, `paused`, `rejected`, `candidate`), `server?` | approves, pauses or rejects a source |
+| `add_source`† | `url`, `name?`, `schedule?` (cron; default the server's sources schedule), `server?` | the server crawls the site from now on |
+| `set_source_status`† | `domain`, `status?` (`active`, `paused`, `rejected`, `candidate`), `schedule?` (`""` for the shared one), `server?` | approves, pauses, rejects or reschedules a source |
 | `remove_source`† | `domain`, `server?` | forgets a source; its saved articles stay |
 | `list_jobs`† | `server?` | the server's scheduled jobs, next and last run |
 | `run_job`† | `name`, `server?` | starts a job now |

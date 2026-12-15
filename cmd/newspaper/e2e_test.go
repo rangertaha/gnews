@@ -583,12 +583,31 @@ func TestSearchSaveAndSources(t *testing.T) {
 	}
 	r = runCLI(t, "", "sources", "add", "https://www.gazette.example/news", "--name", "Gazette")
 	mustOK(t, r)
-	if !strings.Contains(r.stdout, "gazette.example: active (https://www.gazette.example/)") {
+	if !strings.Contains(r.stdout, "gazette.example: active, on the shared sources schedule (https://www.gazette.example/)") {
 		t.Errorf("add = %q", r.stdout)
+	}
+	r = runCLI(t, "", "sources", "schedule", "gazette.example", "@hourly")
+	mustOK(t, r)
+	if r.stdout != "gazette.example: active, crawled @hourly\n" {
+		t.Errorf("schedule = %q", r.stdout)
+	}
+	r = runCLI(t, "", "sources", "add", "wire.example", "--schedule", "*/30 * * * *")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "wire.example: active, crawled */30 * * * *") {
+		t.Errorf("add with schedule = %q", r.stdout)
+	}
+	if r := runCLI(t, "", "sources", "schedule", "wire.example", "now and then"); r.code != exitRuntime || !strings.Contains(r.stderr, "schedule") {
+		t.Errorf("bad schedule: %d %q", r.code, r.stderr)
+	}
+	r = runCLI(t, "", "sources")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "*/30 * * * *") || !strings.Contains(r.stdout, "shared") {
+		t.Errorf("sources with schedules = %q", r.stdout)
 	}
 	mustOK(t, runCLI(t, "", "sources", "remove", "gazette.example"))
 	for _, args := range [][]string{
 		{"sources", "approve"},
+		{"sources", "schedule", "wire.example"},
 		{"sources", "list", "--status", "asleep"},
 		{"sources", "list", "--server", "nope"},
 		{"search", "x", "--save", "--publishers"},

@@ -128,10 +128,12 @@ type NewspaperServiceClient interface {
 	// ListSources returns the news sources: the sites of the articles clients
 	// sent, those added by hand, and those the configured jobs crawl.
 	ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error)
-	// AddSource adds a news source to crawl, or makes a known one active.
+	// AddSource adds a news source to crawl, on its own schedule or the
+	// shared one, or makes a known one active.
 	AddSource(context.Context, *v1.AddSourceRequest) (*v1.AddSourceResponse, error)
-	// UpdateSource sets a source's status: approve a candidate, pause an
-	// active source, or reject one so it is not made active again.
+	// UpdateSource sets a source's status (approve a candidate, pause an
+	// active source, or reject one so it is not made active again) or its
+	// schedule.
 	UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error)
 	// DeleteSource forgets a source and the articles sent from it; the saved
 	// articles stay.
@@ -479,10 +481,12 @@ type NewspaperServiceHandler interface {
 	// ListSources returns the news sources: the sites of the articles clients
 	// sent, those added by hand, and those the configured jobs crawl.
 	ListSources(context.Context, *v1.ListSourcesRequest) (*v1.ListSourcesResponse, error)
-	// AddSource adds a news source to crawl, or makes a known one active.
+	// AddSource adds a news source to crawl, on its own schedule or the
+	// shared one, or makes a known one active.
 	AddSource(context.Context, *v1.AddSourceRequest) (*v1.AddSourceResponse, error)
-	// UpdateSource sets a source's status: approve a candidate, pause an
-	// active source, or reject one so it is not made active again.
+	// UpdateSource sets a source's status (approve a candidate, pause an
+	// active source, or reject one so it is not made active again) or its
+	// schedule.
 	UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error)
 	// DeleteSource forgets a source and the articles sent from it; the saved
 	// articles stay.

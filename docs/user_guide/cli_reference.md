@@ -199,11 +199,16 @@ $ newspaper sources approve heatpumpmonthly.example
 $ newspaper sources pause example.com
 $ newspaper sources reject spam.example
 $ newspaper sources add https://www.bbc.co.uk/news --name BBC
+$ newspaper sources add reuters.com --schedule "@every 30m"
+$ newspaper sources schedule bbc.co.uk @hourly   # "" for the server's sources schedule
 $ newspaper sources remove example.com      # its saved articles stay
 ```
 
-`list` takes `--status` and `-of table|json|text`; every subcommand takes
-`--server` and `--client-config`.
+`add --schedule` and `schedule` take a cron expression (minute hour day month
+weekday) or `@hourly`, `@daily`, `@every 30m`, …; a source with its own
+schedule is crawled by its own job. `list` takes `--status` and
+`-of table|json|text`; every subcommand takes `--server` and
+`--client-config`.
 
 ### `fulltext [FILE|-]`
 

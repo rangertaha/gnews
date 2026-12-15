@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +35,9 @@ type Service struct {
 	cron    *cron.Cron
 	now     func() time.Time
 
-	jobs map[string]*jobState
-	wg   sync.WaitGroup // running jobs
+	jobsMu sync.Mutex // guards jobs: sources with their own schedule come and go
+	jobs   map[string]*jobState
+	wg     sync.WaitGroup // running jobs
 
 	// runCtx is cancelled by Stop: jobs finish the article they are on and
 	// leave the rest for the next run.
@@ -97,16 +97,22 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 // Start schedules the jobs. It returns at once; jobs run in the background
 // until Stop.
 func (s *Service) Start() error {
+	s.jobsMu.Lock()
 	for name, js := range s.jobs {
 		name := name
 		id, err := s.cron.AddFunc(js.job.Schedule, func() { s.scheduled(name) })
 		if err != nil {
+			s.jobsMu.Unlock()
 			return err
 		}
 		js.entry = id
 	}
+	s.jobsMu.Unlock()
+	if err := s.syncSourceJobs(); err != nil {
+		return err
+	}
 	s.cron.Start()
-	s.log.Info("scheduler started", "jobs", len(s.jobs))
+	s.log.Info("scheduler started", "jobs", len(s.jobOrder()))
 	return nil
 }
 
@@ -127,7 +133,10 @@ func (s *Service) Stop(ctx context.Context) error {
 
 // scheduled runs a job from the cron schedule, after its jitter.
 func (s *Service) scheduled(name string) {
-	js := s.jobs[name]
+	js, ok := s.job(name)
+	if !ok {
+		return
+	}
 	if d := js.job.Jitter.D(); d > 0 {
 		wait := time.Duration(rand.Int64N(int64(d)))
 		select {
@@ -146,10 +155,7 @@ func (s *Service) scheduled(name string) {
 // returns an error naming the jobs whose run failed.
 func (s *Service) RunAll(ctx context.Context) error {
 	var failed []string
-	jobs := slices.Clone(s.cfg.Jobs)
-	if js, ok := s.jobs[SourcesJob]; ok {
-		jobs = append(jobs, js.job)
-	}
+	jobs := s.jobOrder()
 	for _, j := range jobs {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -169,7 +175,7 @@ func (s *Service) RunAll(ctx context.Context) error {
 func (s *Service) RunNow(name string) error { return s.start(name, "api") }
 
 func (s *Service) start(name, trigger string) error {
-	js, ok := s.jobs[name]
+	js, ok := s.job(name)
 	if !ok {
 		return ErrNoSuchJob
 	}
@@ -200,7 +206,7 @@ func (s *Service) start(name, trigger string) error {
 // JobStatus describes a job for the API.
 type JobStatus struct {
 	Name     string        `json:"name"`
-	Kind     string        `json:"kind"` // site or sources
+	Kind     string        `json:"kind"` // site, sources, or source (one with its own schedule)
 	Target   string        `json:"target"`
 	Schedule string        `json:"schedule"`
 	Running  bool          `json:"running"`
@@ -215,14 +221,17 @@ func (s *Service) Jobs() ([]JobStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	jobs := slices.Clone(s.cfg.Jobs)
-	if js, ok := s.jobs[SourcesJob]; ok {
-		jobs = append(jobs, js.job)
-	}
+	jobs := s.jobOrder()
 	out := make([]JobStatus, 0, len(jobs))
 	for _, j := range jobs {
-		js := s.jobs[j.Name]
+		js, ok := s.job(j.Name)
+		if !ok {
+			continue // removed meanwhile
+		}
 		st := JobStatus{Name: j.Name, Schedule: j.Schedule, Kind: "site", Target: j.Site}
+		if j.source != "" {
+			st.Kind = "source"
+		}
 		if j.sources {
 			active, err := s.store.ListNewsSources(store.SourceActive)
 			if err != nil {

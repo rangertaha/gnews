@@ -2404,12 +2404,18 @@ type Source struct {
 	// Articles saved from it.
 	SavedArticles int64 `protobuf:"varint,13,opt,name=saved_articles,json=savedArticles,proto3" json:"saved_articles,omitempty"`
 	// What the last crawl learned about the site.
-	Brand         string   `protobuf:"bytes,14,opt,name=brand,proto3" json:"brand,omitempty"`
-	Description   string   `protobuf:"bytes,15,opt,name=description,proto3" json:"description,omitempty"`
-	Favicon       string   `protobuf:"bytes,16,opt,name=favicon,proto3" json:"favicon,omitempty"`
-	LogoUrl       string   `protobuf:"bytes,17,opt,name=logo_url,json=logoUrl,proto3" json:"logo_url,omitempty"`
-	Categories    []string `protobuf:"bytes,18,rep,name=categories,proto3" json:"categories,omitempty"`
-	Feeds         []string `protobuf:"bytes,19,rep,name=feeds,proto3" json:"feeds,omitempty"`
+	Brand       string   `protobuf:"bytes,14,opt,name=brand,proto3" json:"brand,omitempty"`
+	Description string   `protobuf:"bytes,15,opt,name=description,proto3" json:"description,omitempty"`
+	Favicon     string   `protobuf:"bytes,16,opt,name=favicon,proto3" json:"favicon,omitempty"`
+	LogoUrl     string   `protobuf:"bytes,17,opt,name=logo_url,json=logoUrl,proto3" json:"logo_url,omitempty"`
+	Categories  []string `protobuf:"bytes,18,rep,name=categories,proto3" json:"categories,omitempty"`
+	Feeds       []string `protobuf:"bytes,19,rep,name=feeds,proto3" json:"feeds,omitempty"`
+	// Its own cron schedule; empty when it is crawled on the shared sources
+	// schedule.
+	Schedule string `protobuf:"bytes,20,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	// Saved articles from it that a watch matched, and the last one.
+	WatchMatches  int32                  `protobuf:"varint,21,opt,name=watch_matches,json=watchMatches,proto3" json:"watch_matches,omitempty"`
+	LastMatchTime *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=last_match_time,json=lastMatchTime,proto3" json:"last_match_time,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2577,6 +2583,27 @@ func (x *Source) GetFeeds() []string {
 	return nil
 }
 
+func (x *Source) GetSchedule() string {
+	if x != nil {
+		return x.Schedule
+	}
+	return ""
+}
+
+func (x *Source) GetWatchMatches() int32 {
+	if x != nil {
+		return x.WatchMatches
+	}
+	return 0
+}
+
+func (x *Source) GetLastMatchTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastMatchTime
+	}
+	return nil
+}
+
 type ListSourcesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Only sources with this status; unspecified for all.
@@ -2669,8 +2696,11 @@ func (x *ListSourcesResponse) GetSources() []*Source {
 type AddSourceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The site's home page, any URL on it, or its domain.
-	Url           string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
-	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Url  string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// Its own cron schedule, e.g. "@hourly" or "*/30 * * * *"; empty for the
+	// shared sources schedule.
+	Schedule      string `protobuf:"bytes,3,opt,name=schedule,proto3" json:"schedule,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2715,6 +2745,13 @@ func (x *AddSourceRequest) GetUrl() string {
 func (x *AddSourceRequest) GetName() string {
 	if x != nil {
 		return x.Name
+	}
+	return ""
+}
+
+func (x *AddSourceRequest) GetSchedule() string {
+	if x != nil {
+		return x.Schedule
 	}
 	return ""
 }
@@ -2764,9 +2801,12 @@ func (x *AddSourceResponse) GetSource() *Source {
 }
 
 type UpdateSourceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Domain        string                 `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
-	Status        SourceStatus           `protobuf:"varint,2,opt,name=status,proto3,enum=newspaper.v1.SourceStatus" json:"status,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Domain string                 `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
+	// The new status; unspecified to keep it.
+	Status SourceStatus `protobuf:"varint,2,opt,name=status,proto3,enum=newspaper.v1.SourceStatus" json:"status,omitempty"`
+	// The new schedule, "" for the shared one; unset to keep it.
+	Schedule      *string `protobuf:"bytes,3,opt,name=schedule,proto3,oneof" json:"schedule,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2813,6 +2853,13 @@ func (x *UpdateSourceRequest) GetStatus() SourceStatus {
 		return x.Status
 	}
 	return SourceStatus_SOURCE_STATUS_UNSPECIFIED
+}
+
+func (x *UpdateSourceRequest) GetSchedule() string {
+	if x != nil && x.Schedule != nil {
+		return *x.Schedule
+	}
+	return ""
 }
 
 type UpdateSourceResponse struct {
@@ -3107,7 +3154,7 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\vnew_sources\x18\x02 \x01(\x05R\n" +
 	"newSources\x12\x1c\n" +
 	"\tactivated\x18\x03 \x01(\x05R\tactivated\x12#\n" +
-	"\x03run\x18\x04 \x01(\v2\x11.newspaper.v1.RunR\x03run\"\x9e\x05\n" +
+	"\x03run\x18\x04 \x01(\v2\x11.newspaper.v1.RunR\x03run\"\xa3\x06\n" +
 	"\x06Source\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x12\n" +
@@ -3131,19 +3178,25 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\n" +
 	"categories\x18\x12 \x03(\tR\n" +
 	"categories\x12\x14\n" +
-	"\x05feeds\x18\x13 \x03(\tR\x05feeds\"H\n" +
+	"\x05feeds\x18\x13 \x03(\tR\x05feeds\x12\x1a\n" +
+	"\bschedule\x18\x14 \x01(\tR\bschedule\x12#\n" +
+	"\rwatch_matches\x18\x15 \x01(\x05R\fwatchMatches\x12B\n" +
+	"\x0flast_match_time\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\rlastMatchTime\"H\n" +
 	"\x12ListSourcesRequest\x122\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x1a.newspaper.v1.SourceStatusR\x06status\"E\n" +
 	"\x13ListSourcesResponse\x12.\n" +
-	"\asources\x18\x01 \x03(\v2\x14.newspaper.v1.SourceR\asources\"8\n" +
+	"\asources\x18\x01 \x03(\v2\x14.newspaper.v1.SourceR\asources\"T\n" +
 	"\x10AddSourceRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"A\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
+	"\bschedule\x18\x03 \x01(\tR\bschedule\"A\n" +
 	"\x11AddSourceResponse\x12,\n" +
-	"\x06source\x18\x01 \x01(\v2\x14.newspaper.v1.SourceR\x06source\"a\n" +
+	"\x06source\x18\x01 \x01(\v2\x14.newspaper.v1.SourceR\x06source\"\x8f\x01\n" +
 	"\x13UpdateSourceRequest\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x122\n" +
-	"\x06status\x18\x02 \x01(\x0e2\x1a.newspaper.v1.SourceStatusR\x06status\"D\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x1a.newspaper.v1.SourceStatusR\x06status\x12\x1f\n" +
+	"\bschedule\x18\x03 \x01(\tH\x00R\bschedule\x88\x01\x01B\v\n" +
+	"\t_schedule\"D\n" +
 	"\x14UpdateSourceResponse\x12,\n" +
 	"\x06source\x18\x01 \x01(\v2\x14.newspaper.v1.SourceR\x06source\"-\n" +
 	"\x13DeleteSourceRequest\x12\x16\n" +
@@ -3283,52 +3336,53 @@ var file_newspaper_v1_newspaper_proto_depIdxs = []int32{
 	47, // 30: newspaper.v1.Source.first_seen_time:type_name -> google.protobuf.Timestamp
 	47, // 31: newspaper.v1.Source.last_seen_time:type_name -> google.protobuf.Timestamp
 	47, // 32: newspaper.v1.Source.last_crawl_time:type_name -> google.protobuf.Timestamp
-	2,  // 33: newspaper.v1.ListSourcesRequest.status:type_name -> newspaper.v1.SourceStatus
-	38, // 34: newspaper.v1.ListSourcesResponse.sources:type_name -> newspaper.v1.Source
-	38, // 35: newspaper.v1.AddSourceResponse.source:type_name -> newspaper.v1.Source
-	2,  // 36: newspaper.v1.UpdateSourceRequest.status:type_name -> newspaper.v1.SourceStatus
-	38, // 37: newspaper.v1.UpdateSourceResponse.source:type_name -> newspaper.v1.Source
-	5,  // 38: newspaper.v1.NewspaperService.ListArticles:input_type -> newspaper.v1.ListArticlesRequest
-	7,  // 39: newspaper.v1.NewspaperService.GetArticle:input_type -> newspaper.v1.GetArticleRequest
-	9,  // 40: newspaper.v1.NewspaperService.UpdateArticle:input_type -> newspaper.v1.UpdateArticleRequest
-	11, // 41: newspaper.v1.NewspaperService.DeleteArticle:input_type -> newspaper.v1.DeleteArticleRequest
-	13, // 42: newspaper.v1.NewspaperService.FetchArticle:input_type -> newspaper.v1.FetchArticleRequest
-	15, // 43: newspaper.v1.NewspaperService.ListSites:input_type -> newspaper.v1.ListSitesRequest
-	20, // 44: newspaper.v1.NewspaperService.ListJobs:input_type -> newspaper.v1.ListJobsRequest
-	22, // 45: newspaper.v1.NewspaperService.RunJob:input_type -> newspaper.v1.RunJobRequest
-	24, // 46: newspaper.v1.NewspaperService.ListRuns:input_type -> newspaper.v1.ListRunsRequest
-	26, // 47: newspaper.v1.NewspaperService.Collect:input_type -> newspaper.v1.CollectRequest
-	28, // 48: newspaper.v1.NewspaperService.GetRun:input_type -> newspaper.v1.GetRunRequest
-	30, // 49: newspaper.v1.NewspaperService.WatchRun:input_type -> newspaper.v1.WatchRunRequest
-	32, // 50: newspaper.v1.NewspaperService.ListFailures:input_type -> newspaper.v1.ListFailuresRequest
-	36, // 51: newspaper.v1.NewspaperService.AddArticles:input_type -> newspaper.v1.AddArticlesRequest
-	39, // 52: newspaper.v1.NewspaperService.ListSources:input_type -> newspaper.v1.ListSourcesRequest
-	41, // 53: newspaper.v1.NewspaperService.AddSource:input_type -> newspaper.v1.AddSourceRequest
-	43, // 54: newspaper.v1.NewspaperService.UpdateSource:input_type -> newspaper.v1.UpdateSourceRequest
-	45, // 55: newspaper.v1.NewspaperService.DeleteSource:input_type -> newspaper.v1.DeleteSourceRequest
-	6,  // 56: newspaper.v1.NewspaperService.ListArticles:output_type -> newspaper.v1.ListArticlesResponse
-	8,  // 57: newspaper.v1.NewspaperService.GetArticle:output_type -> newspaper.v1.GetArticleResponse
-	10, // 58: newspaper.v1.NewspaperService.UpdateArticle:output_type -> newspaper.v1.UpdateArticleResponse
-	12, // 59: newspaper.v1.NewspaperService.DeleteArticle:output_type -> newspaper.v1.DeleteArticleResponse
-	14, // 60: newspaper.v1.NewspaperService.FetchArticle:output_type -> newspaper.v1.FetchArticleResponse
-	16, // 61: newspaper.v1.NewspaperService.ListSites:output_type -> newspaper.v1.ListSitesResponse
-	21, // 62: newspaper.v1.NewspaperService.ListJobs:output_type -> newspaper.v1.ListJobsResponse
-	23, // 63: newspaper.v1.NewspaperService.RunJob:output_type -> newspaper.v1.RunJobResponse
-	25, // 64: newspaper.v1.NewspaperService.ListRuns:output_type -> newspaper.v1.ListRunsResponse
-	27, // 65: newspaper.v1.NewspaperService.Collect:output_type -> newspaper.v1.CollectResponse
-	29, // 66: newspaper.v1.NewspaperService.GetRun:output_type -> newspaper.v1.GetRunResponse
-	31, // 67: newspaper.v1.NewspaperService.WatchRun:output_type -> newspaper.v1.WatchRunResponse
-	33, // 68: newspaper.v1.NewspaperService.ListFailures:output_type -> newspaper.v1.ListFailuresResponse
-	37, // 69: newspaper.v1.NewspaperService.AddArticles:output_type -> newspaper.v1.AddArticlesResponse
-	40, // 70: newspaper.v1.NewspaperService.ListSources:output_type -> newspaper.v1.ListSourcesResponse
-	42, // 71: newspaper.v1.NewspaperService.AddSource:output_type -> newspaper.v1.AddSourceResponse
-	44, // 72: newspaper.v1.NewspaperService.UpdateSource:output_type -> newspaper.v1.UpdateSourceResponse
-	46, // 73: newspaper.v1.NewspaperService.DeleteSource:output_type -> newspaper.v1.DeleteSourceResponse
-	56, // [56:74] is the sub-list for method output_type
-	38, // [38:56] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	47, // 33: newspaper.v1.Source.last_match_time:type_name -> google.protobuf.Timestamp
+	2,  // 34: newspaper.v1.ListSourcesRequest.status:type_name -> newspaper.v1.SourceStatus
+	38, // 35: newspaper.v1.ListSourcesResponse.sources:type_name -> newspaper.v1.Source
+	38, // 36: newspaper.v1.AddSourceResponse.source:type_name -> newspaper.v1.Source
+	2,  // 37: newspaper.v1.UpdateSourceRequest.status:type_name -> newspaper.v1.SourceStatus
+	38, // 38: newspaper.v1.UpdateSourceResponse.source:type_name -> newspaper.v1.Source
+	5,  // 39: newspaper.v1.NewspaperService.ListArticles:input_type -> newspaper.v1.ListArticlesRequest
+	7,  // 40: newspaper.v1.NewspaperService.GetArticle:input_type -> newspaper.v1.GetArticleRequest
+	9,  // 41: newspaper.v1.NewspaperService.UpdateArticle:input_type -> newspaper.v1.UpdateArticleRequest
+	11, // 42: newspaper.v1.NewspaperService.DeleteArticle:input_type -> newspaper.v1.DeleteArticleRequest
+	13, // 43: newspaper.v1.NewspaperService.FetchArticle:input_type -> newspaper.v1.FetchArticleRequest
+	15, // 44: newspaper.v1.NewspaperService.ListSites:input_type -> newspaper.v1.ListSitesRequest
+	20, // 45: newspaper.v1.NewspaperService.ListJobs:input_type -> newspaper.v1.ListJobsRequest
+	22, // 46: newspaper.v1.NewspaperService.RunJob:input_type -> newspaper.v1.RunJobRequest
+	24, // 47: newspaper.v1.NewspaperService.ListRuns:input_type -> newspaper.v1.ListRunsRequest
+	26, // 48: newspaper.v1.NewspaperService.Collect:input_type -> newspaper.v1.CollectRequest
+	28, // 49: newspaper.v1.NewspaperService.GetRun:input_type -> newspaper.v1.GetRunRequest
+	30, // 50: newspaper.v1.NewspaperService.WatchRun:input_type -> newspaper.v1.WatchRunRequest
+	32, // 51: newspaper.v1.NewspaperService.ListFailures:input_type -> newspaper.v1.ListFailuresRequest
+	36, // 52: newspaper.v1.NewspaperService.AddArticles:input_type -> newspaper.v1.AddArticlesRequest
+	39, // 53: newspaper.v1.NewspaperService.ListSources:input_type -> newspaper.v1.ListSourcesRequest
+	41, // 54: newspaper.v1.NewspaperService.AddSource:input_type -> newspaper.v1.AddSourceRequest
+	43, // 55: newspaper.v1.NewspaperService.UpdateSource:input_type -> newspaper.v1.UpdateSourceRequest
+	45, // 56: newspaper.v1.NewspaperService.DeleteSource:input_type -> newspaper.v1.DeleteSourceRequest
+	6,  // 57: newspaper.v1.NewspaperService.ListArticles:output_type -> newspaper.v1.ListArticlesResponse
+	8,  // 58: newspaper.v1.NewspaperService.GetArticle:output_type -> newspaper.v1.GetArticleResponse
+	10, // 59: newspaper.v1.NewspaperService.UpdateArticle:output_type -> newspaper.v1.UpdateArticleResponse
+	12, // 60: newspaper.v1.NewspaperService.DeleteArticle:output_type -> newspaper.v1.DeleteArticleResponse
+	14, // 61: newspaper.v1.NewspaperService.FetchArticle:output_type -> newspaper.v1.FetchArticleResponse
+	16, // 62: newspaper.v1.NewspaperService.ListSites:output_type -> newspaper.v1.ListSitesResponse
+	21, // 63: newspaper.v1.NewspaperService.ListJobs:output_type -> newspaper.v1.ListJobsResponse
+	23, // 64: newspaper.v1.NewspaperService.RunJob:output_type -> newspaper.v1.RunJobResponse
+	25, // 65: newspaper.v1.NewspaperService.ListRuns:output_type -> newspaper.v1.ListRunsResponse
+	27, // 66: newspaper.v1.NewspaperService.Collect:output_type -> newspaper.v1.CollectResponse
+	29, // 67: newspaper.v1.NewspaperService.GetRun:output_type -> newspaper.v1.GetRunResponse
+	31, // 68: newspaper.v1.NewspaperService.WatchRun:output_type -> newspaper.v1.WatchRunResponse
+	33, // 69: newspaper.v1.NewspaperService.ListFailures:output_type -> newspaper.v1.ListFailuresResponse
+	37, // 70: newspaper.v1.NewspaperService.AddArticles:output_type -> newspaper.v1.AddArticlesResponse
+	40, // 71: newspaper.v1.NewspaperService.ListSources:output_type -> newspaper.v1.ListSourcesResponse
+	42, // 72: newspaper.v1.NewspaperService.AddSource:output_type -> newspaper.v1.AddSourceResponse
+	44, // 73: newspaper.v1.NewspaperService.UpdateSource:output_type -> newspaper.v1.UpdateSourceResponse
+	46, // 74: newspaper.v1.NewspaperService.DeleteSource:output_type -> newspaper.v1.DeleteSourceResponse
+	57, // [57:75] is the sub-list for method output_type
+	39, // [39:57] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_newspaper_v1_newspaper_proto_init() }
@@ -3340,6 +3394,7 @@ func file_newspaper_v1_newspaper_proto_init() {
 	file_newspaper_v1_newspaper_proto_msgTypes[10].OneofWrappers = []any{}
 	file_newspaper_v1_newspaper_proto_msgTypes[23].OneofWrappers = []any{}
 	file_newspaper_v1_newspaper_proto_msgTypes[33].OneofWrappers = []any{}
+	file_newspaper_v1_newspaper_proto_msgTypes[40].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -87,6 +87,7 @@ type Job struct {
 	// Set for the service's own runs, never in the file.
 	urls    []string // save these article URLs (search results)
 	sources bool     // crawl the active news sources
+	source  string   // crawl this news source, on its own schedule
 }
 
 // SourcesJob is the job that crawls the active news sources, on the
@@ -295,7 +296,7 @@ func validateJob(j Job) error {
 	switch {
 	case !jobNameRe.MatchString(j.Name):
 		return errors.New("name must be letters, digits, '.', '_' or '-'")
-	case j.Site == "" && len(j.urls) == 0 && !j.sources:
+	case j.Site == "" && len(j.urls) == 0 && !j.sources && j.source == "":
 		return errors.New("set site")
 	case j.Jitter < 0:
 		return errors.New("jitter must not be negative")

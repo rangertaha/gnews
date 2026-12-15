@@ -56,6 +56,20 @@ func (s *Service) runRecorded(ctx context.Context, j Job, trigger string, rec *s
 		s.crawlSources(ctx, j, rec)
 		return rec
 	}
+	if j.source != "" { // a source with its own schedule
+		site, err := s.store.GetNewsSource(j.source)
+		switch {
+		case err != nil:
+			rec.Error = err.Error()
+		case site.Status != store.SourceActive:
+			log.Info("source not active, skipped", "status", site.Status)
+		default:
+			if err := s.crawlSource(ctx, j, *site, rec); err != nil {
+				rec.Error = err.Error()
+			}
+		}
+		return rec
+	}
 	if err := s.crawl(ctx, j, rec); err != nil {
 		rec.Error = err.Error()
 	}
@@ -131,32 +145,46 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 // crawlSources crawls each active news source in turn. One failing does
 // not stop the others; the run fails only if every one does.
 func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
-	sites, err := s.store.ListNewsSources(store.SourceActive)
+	all, err := s.store.ListNewsSources(store.SourceActive)
 	if err != nil {
 		rec.Error = err.Error()
 		return
+	}
+	var sites []store.NewsSource
+	for _, src := range all {
+		if src.Schedule == "" { // the others have their own job
+			sites = append(sites, src)
+		}
 	}
 	var failed []string
 	for _, site := range sites {
 		if ctx.Err() != nil {
 			return
 		}
-		sj := j
-		sj.sources, sj.Site, sj.OnlyHomepage, sj.Limit = false, site.URL, s.cfg.Sources.OnlyHomepage, s.cfg.Sources.Limit
-		crawlErr := s.crawl(ctx, sj, rec)
-		msg := ""
-		if crawlErr != nil {
-			msg = crawlErr.Error()
-			failed = append(failed, site.Domain+": "+msg)
-			s.log.Warn("source crawl failed", "source", site.Domain, "err", crawlErr)
-		}
-		if err := s.store.MarkSourceCrawled(site.Domain, s.now(), msg); err != nil {
-			s.log.Error("cannot record crawl", "source", site.Domain, "err", err)
+		if err := s.crawlSource(ctx, j, site, rec); err != nil {
+			failed = append(failed, site.Domain+": "+err.Error())
 		}
 	}
 	if len(sites) > 0 && len(failed) == len(sites) {
 		rec.Error = fmt.Sprintf("all %d sources failed: %s", len(sites), strings.Join(failed, "; "))
 	}
+}
+
+// crawlSource crawls one news source and records the crawl.
+func (s *Service) crawlSource(ctx context.Context, j Job, site store.NewsSource, rec *store.JobRun) error {
+	sj := j
+	sj.sources, sj.source, sj.Site = false, "", site.URL
+	sj.OnlyHomepage, sj.Limit = s.cfg.Sources.OnlyHomepage, s.cfg.Sources.Limit
+	crawlErr := s.crawl(ctx, sj, rec)
+	msg := ""
+	if crawlErr != nil {
+		msg = crawlErr.Error()
+		s.log.Warn("source crawl failed", "source", site.Domain, "err", crawlErr)
+	}
+	if err := s.store.MarkSourceCrawled(site.Domain, s.now(), msg); err != nil {
+		s.log.Error("cannot record crawl", "source", site.Domain, "err", err)
+	}
+	return crawlErr
 }
 
 // discover lists the job's candidate articles, not yet downloaded: a site's,

@@ -581,8 +581,16 @@ func TestMCPSearchAndSources(t *testing.T) {
 		t.Error("bad status: want an error")
 	}
 	one = sourceResultOut{}
-	if res := callTool(t, cs, "add_source", map[string]any{"url": "https://gazette.example/x", "name": "Gazette"}, &one); res.IsError || one.Source.Origin != "manual" {
+	if res := callTool(t, cs, "add_source", map[string]any{"url": "https://gazette.example/x", "name": "Gazette", "schedule": "@hourly"}, &one); res.IsError ||
+		one.Source.Origin != "manual" || one.Source.Schedule != "@hourly" {
 		t.Errorf("add = %+v %s", one, errorText(res))
+	}
+	one = sourceResultOut{}
+	if res := callTool(t, cs, "set_source_status", map[string]any{"domain": "gazette.example", "schedule": ""}, &one); res.IsError || one.Source.Schedule != "" {
+		t.Errorf("shared schedule = %+v %s", one, errorText(res))
+	}
+	if res := callTool(t, cs, "set_source_status", map[string]any{"domain": "gazette.example"}, nil); !res.IsError {
+		t.Error("neither status nor schedule: want an error")
 	}
 	if res := callTool(t, cs, "remove_source", map[string]any{"domain": "gazette.example"}, nil); res.IsError {
 		t.Errorf("remove: %s", errorText(res))
