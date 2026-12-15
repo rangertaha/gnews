@@ -58,9 +58,44 @@ All tools are read-only (they fetch public pages and change nothing remote).
 
 \* only with `--db`.
 
-Results are structured (`structuredContent`) and also returned as JSON text.
+Every tool publishes a JSON Schema for its input and for its output. The input
+schemas carry the constraints as well as the types: enums for `extractor` and
+`topic`, URL and date formats, the `period` pattern, list sizes and minimums.
+The server checks arguments against them before running a tool, and a bad call
+returns a tool error that starts with `validating "arguments"` and names the
+problem, so the agent can correct itself.
+
+Results are structured (`structuredContent`, matching the output schema) and
+also returned as JSON text for clients that do not read structured content.
 Long article texts are cut at `max_chars` and flagged with `text_truncated: true`,
 to keep agents within their context budget.
+
+## Resources
+
+Resources are context an agent or its user can attach without a tool call.
+
+| URI | Type | Content |
+|---|---|---|
+| `newspaper://languages` | JSON | supported language codes |
+| `newspaper://article/{+url}` | Markdown | the article at `url`, downloaded and extracted: title, site, byline, date, summary, keywords and text, e.g. `newspaper://article/https://example.com/story` |
+| `newspaper://saved`* | JSON | the 50 most recently saved articles |
+| `newspaper://saved/{+url}`* | Markdown | a saved article, without downloading it again |
+
+\* only with `--db`.
+
+## Prompts
+
+Prompts are ready-made tasks; clients usually offer them as slash commands.
+
+| Prompt | Arguments | What it does |
+|---|---|---|
+| `summarize_article` | `url`, `length?` (sentences, default 5) | downloads the article and attaches it to the prompt, so the agent can summarize without a tool call |
+| `news_briefing` | `subject` (keywords or a topic such as `TECHNOLOGY`), `articles?` (default 5), `period?` (default `7d`) | searches Google News, reads the articles and writes a briefing with sources |
+| `compare_coverage` | `story`, `publishers?` (default 4) | compares how different publishers report the same story |
+| `site_digest` | `url`, `articles?` (default 8) | what a site or section is publishing now, grouped by theme |
+| `research_saved`* | `question` | answers from saved articles only, with citations |
+
+\* only with `--db`.
 
 ## Example prompts
 

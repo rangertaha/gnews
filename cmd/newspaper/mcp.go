@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/urfave/cli/v3"
 
@@ -236,24 +237,28 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store) *mcp.
 		Title:       "Extract article",
 		Description: "Download a news article and return its title, authors, publish date, clean body text, top image, keywords, summary and named entities.",
 		Annotations: readOnly,
+		InputSchema: articleSchema[extractArticleIn](),
 	}, t.extractArticle)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "extract_articles",
 		Title:       "Extract several articles",
 		Description: "extract_article for up to 50 URLs at once, downloaded in parallel. Failures are reported per URL.",
 		Annotations: readOnly,
+		InputSchema: articleSchema[extractArticlesIn](),
 	}, t.extractArticles)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "discover_source",
 		Title:       "Discover a news site",
 		Description: "Crawl a news site's homepage and sections and return its category pages, RSS/Atom feeds and article URLs. Does not download the articles.",
 		Annotations: readOnly,
+		InputSchema: discoverSchema(),
 	}, t.discover)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "search_google_news",
 		Title:       "Search Google News",
 		Description: "Find recent articles through Google News: top stories (no arguments), a keyword search, a topic, a location, or one publisher. Returns titles, publishers, dates and article URLs.",
 		Annotations: readOnly,
+		InputSchema: gnewsSchema(),
 	}, t.gnews)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "fulltext",
@@ -266,6 +271,7 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store) *mcp.
 		Title:       "Find topics across articles",
 		Description: "Download several articles and find their shared latent topics with LDA topic modeling.",
 		Annotations: readOnly,
+		InputSchema: topicsSchema(),
 	}, t.topics)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "list_languages",
@@ -281,14 +287,18 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store) *mcp.
 			Title:       "Search saved articles",
 			Description: "Search the articles saved in the local database (every article extracted through this server is saved). Returns titles, URLs, dates and summaries, newest first.",
 			Annotations: offline,
+			InputSchema: searchSavedSchema(),
 		}, t.searchSaved)
 		mcp.AddTool(srv, &mcp.Tool{
 			Name:        "get_saved_article",
 			Title:       "Get a saved article",
 			Description: "Return a saved article in full from the local database, without downloading it again.",
 			Annotations: offline,
+			InputSchema: getSavedSchema(),
 		}, t.getSaved)
 	}
+	t.addResources(srv)
+	t.addPrompts(srv)
 	return srv
 }
 
@@ -599,4 +609,77 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// Input schemas. Each starts from the schema inferred from the Go type and
+// adds the constraints the type cannot express (enums, ranges, formats), so
+// agents see them and the SDK rejects bad arguments before the handler runs.
+
+func schemaFor[T any](tweak func(p map[string]*jsonschema.Schema)) *jsonschema.Schema {
+	s, err := jsonschema.For[T](nil)
+	if err != nil {
+		panic(fmt.Sprintf("schema for %T: %v", *new(T), err))
+	}
+	tweak(s.Properties)
+	return s
+}
+
+func minimum(v float64) *float64 { return &v }
+
+func uriFormat(p *jsonschema.Schema) { p.Format = "uri" }
+
+func articleSchema[T any]() *jsonschema.Schema {
+	return schemaFor[T](func(p map[string]*jsonschema.Schema) {
+		if u, ok := p["url"]; ok {
+			uriFormat(u)
+		}
+		if u, ok := p["urls"]; ok {
+			u.MinItems, u.MaxItems = ptr(1), ptr(50)
+			uriFormat(u.Items)
+		}
+		p["extractor"].Enum = []any{"density", "hmm"}
+		p["max_chars"].Minimum = minimum(-1)
+		p["max_keywords"].Minimum = minimum(0)
+	})
+}
+
+func discoverSchema() *jsonschema.Schema {
+	return schemaFor[discoverIn](func(p map[string]*jsonschema.Schema) {
+		uriFormat(p["url"])
+		p["limit"].Minimum = minimum(0)
+	})
+}
+
+func gnewsSchema() *jsonschema.Schema {
+	return schemaFor[gnewsIn](func(p map[string]*jsonschema.Schema) {
+		var topics []any
+		for _, t := range newspaper.GoogleNewsTopics {
+			topics = append(topics, t, strings.ToLower(t))
+		}
+		p["topic"].Enum = topics
+		p["period"].Pattern = `^[1-9][0-9]*[hdmy]$`
+		p["start_date"].Format, p["end_date"].Format = "date", "date"
+		p["max_results"].Minimum = minimum(0)
+	})
+}
+
+func topicsSchema() *jsonschema.Schema {
+	return schemaFor[topicsIn](func(p map[string]*jsonschema.Schema) {
+		p["urls"].MinItems, p["urls"].MaxItems = ptr(2), ptr(50)
+		uriFormat(p["urls"].Items)
+		p["topics"].Minimum, p["words"].Minimum = minimum(0), minimum(0)
+	})
+}
+
+func searchSavedSchema() *jsonschema.Schema {
+	return schemaFor[searchSavedIn](func(p map[string]*jsonschema.Schema) {
+		p["since"].Format, p["until"].Format = "date", "date"
+		p["limit"].Minimum = minimum(0)
+	})
+}
+
+func getSavedSchema() *jsonschema.Schema {
+	return schemaFor[getSavedIn](func(p map[string]*jsonschema.Schema) {
+		p["max_chars"].Minimum = minimum(-1)
+	})
 }

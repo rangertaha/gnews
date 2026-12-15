@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/store"
+)
+
+// Resources give an agent articles and reference data as context it can
+// attach, and prompts are ready-made tasks that tell it which tools to use.
+
+const (
+	articleURIPrefix = "newspaper://article/"
+	savedURIPrefix   = "newspaper://saved/"
+	languagesURI     = "newspaper://languages"
+	savedRecentURI   = "newspaper://saved"
+)
+
+func (t *mcpTools) addResources(srv *mcp.Server) {
+	srv.AddResource(&mcp.Resource{
+		URI:         languagesURI,
+		Name:        "languages",
+		Title:       "Supported languages",
+		Description: "ISO-639-1 codes of the languages extraction and NLP support, as a JSON array.",
+		MIMEType:    "application/json",
+	}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		return jsonResource(languagesURI, newspaper.Languages())
+	})
+
+	srv.AddResourceTemplate(&mcp.ResourceTemplate{
+		URITemplate: articleURIPrefix + "{+url}",
+		Name:        "article",
+		Title:       "News article",
+		Description: "Downloads the article at url and returns its title, byline, date, summary and clean body text as Markdown, " +
+			"e.g. newspaper://article/https://example.com/story.",
+		MIMEType: "text/markdown",
+	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		raw := strings.TrimPrefix(req.Params.URI, articleURIPrefix)
+		a, err := t.article(raw, "", articleOpts{MaxChars: -1}, t.cfg.Clone())
+		if err != nil {
+			return nil, err
+		}
+		return markdownResource(req.Params.URI, articleMarkdown(a)), nil
+	})
+
+	if t.store == nil {
+		return
+	}
+	srv.AddResource(&mcp.Resource{
+		URI:         savedRecentURI,
+		Name:        "saved-articles",
+		Title:       "Recently saved articles",
+		Description: "The 50 most recently saved articles in the local database (URL, title, site, date, summary), as JSON.",
+		MIMEType:    "application/json",
+	}, func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		_, out, err := t.searchSaved(context.Background(), nil, searchSavedIn{Limit: 50})
+		if err != nil {
+			return nil, err
+		}
+		return jsonResource(savedRecentURI, out)
+	})
+	srv.AddResourceTemplate(&mcp.ResourceTemplate{
+		URITemplate: savedURIPrefix + "{+url}",
+		Name:        "saved-article",
+		Title:       "Saved article",
+		Description: "An article from the local database as Markdown, without downloading it again, " +
+			"e.g. newspaper://saved/https://example.com/story.",
+		MIMEType: "text/markdown",
+	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		raw := strings.TrimPrefix(req.Params.URI, savedURIPrefix)
+		_, a, err := t.getSaved(context.Background(), nil, getSavedIn{URL: raw, MaxChars: -1})
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, mcp.ResourceNotFoundError(req.Params.URI)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return markdownResource(req.Params.URI, articleMarkdown(a)), nil
+	})
+}
+
+func jsonResource(uri string, v any) (*mcp.ReadResourceResult, error) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "application/json", Text: string(b)}}}, nil
+}
+
+func markdownResource(uri, text string) *mcp.ReadResourceResult {
+	return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: uri, MIMEType: "text/markdown", Text: text}}}
+}
+
+// articleMarkdown renders an article as Markdown for an agent to read.
+func articleMarkdown(a *articleOut) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n", a.Title)
+	meta := []string{}
+	if a.SiteName != "" {
+		meta = append(meta, a.SiteName)
+	}
+	if len(a.Authors) > 0 {
+		meta = append(meta, "by "+strings.Join(a.Authors, ", "))
+	}
+	if a.PublishDate != "" {
+		meta = append(meta, a.PublishDate)
+	}
+	if len(meta) > 0 {
+		b.WriteString(strings.Join(meta, " · ") + "\n\n")
+	}
+	fmt.Fprintf(&b, "Source: <%s>\n\n", a.URL)
+	if a.Summary != "" {
+		fmt.Fprintf(&b, "## Summary\n\n%s\n\n", a.Summary)
+	}
+	if len(a.Keywords) > 0 {
+		fmt.Fprintf(&b, "Keywords: %s\n\n", strings.Join(a.Keywords, ", "))
+	}
+	b.WriteString("## Text\n\n")
+	b.WriteString(a.Text)
+	b.WriteString("\n")
+	return b.String()
+}
+
+// Prompts.
+
+type promptDef struct {
+	prompt  *mcp.Prompt
+	handler mcp.PromptHandler
+}
+
+func (t *mcpTools) addPrompts(srv *mcp.Server) {
+	defs := []promptDef{
+		{&mcp.Prompt{
+			Name:        "summarize_article",
+			Title:       "Summarize an article",
+			Description: "Download an article and ask for a summary of it, with the article attached as context.",
+			Arguments: []*mcp.PromptArgument{
+				{Name: "url", Description: "the article URL", Required: true},
+				{Name: "length", Description: "summary length in sentences (default 5)"},
+			},
+		}, t.summarizePrompt},
+		{&mcp.Prompt{
+			Name:        "news_briefing",
+			Title:       "News briefing",
+			Description: "A briefing on a subject from recent Google News coverage, with sources.",
+			Arguments: []*mcp.PromptArgument{
+				{Name: "subject", Description: "what the briefing is about, e.g. a keyword or a topic like TECHNOLOGY", Required: true},
+				{Name: "articles", Description: "how many articles to read (default 5, at most 20)"},
+				{Name: "period", Description: "how far back to look, e.g. 24h or 7d (default 7d)"},
+			},
+		}, textPrompt("A news briefing", func(args map[string]string) (string, error) {
+			n, err := intArg(args, "articles", 5, 1, 20)
+			if err != nil {
+				return "", err
+			}
+			period := orDefault(args["period"], "7d")
+			subject := args["subject"]
+			query := fmt.Sprintf(`{"keyword": %q, "period": %q, "max_results": %d}`, subject, period, n*2)
+			if isTopic(subject) {
+				query = fmt.Sprintf(`{"topic": %q, "max_results": %d}`, strings.ToUpper(subject), n*2)
+			}
+			return fmt.Sprintf("Write a news briefing on %q.\n\n"+
+				"1. Call search_google_news with %s.\n"+
+				"2. Pick the %d most relevant results from different publishers and call extract_articles on their URLs.\n"+
+				"3. Write a briefing: a three-sentence overview, then the main developments as bullet points. "+
+				"Cite every fact with the publisher and URL it came from, and point out where sources disagree.\n"+
+				"Skip results that fail to download or are not full articles (looks_like_full_article is false).",
+				subject, query, n), nil
+		})},
+		{&mcp.Prompt{
+			Name:        "compare_coverage",
+			Title:       "Compare coverage of a story",
+			Description: "How different publishers cover the same story: facts, framing and omissions.",
+			Arguments: []*mcp.PromptArgument{
+				{Name: "story", Description: "search terms that identify the story", Required: true},
+				{Name: "publishers", Description: "how many publishers to compare (default 4, at most 10)"},
+			},
+		}, textPrompt("Compare coverage", func(args map[string]string) (string, error) {
+			n, err := intArg(args, "publishers", 4, 2, 10)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Compare how different publishers cover this story: %q.\n\n"+
+				"1. Call search_google_news with {\"keyword\": %q, \"max_results\": %d}.\n"+
+				"2. Choose %d results from %d different publishers and call extract_articles on them.\n"+
+				"3. Compare them in a table (publisher, headline, date, main claim, sources quoted), then describe "+
+				"the facts they agree on, the facts only some report, and differences in framing or tone. "+
+				"Quote the articles rather than paraphrasing when you describe framing.",
+				args["story"], args["story"], n*3, n, n), nil
+		})},
+		{&mcp.Prompt{
+			Name:        "site_digest",
+			Title:       "Digest of a news site",
+			Description: "What a news site or section is publishing now.",
+			Arguments: []*mcp.PromptArgument{
+				{Name: "url", Description: "the site's home or section URL", Required: true},
+				{Name: "articles", Description: "how many articles to read (default 8, at most 30)"},
+			},
+		}, textPrompt("Site digest", func(args map[string]string) (string, error) {
+			if err := t.checkURL(args["url"]); err != nil {
+				return "", err
+			}
+			n, err := intArg(args, "articles", 8, 1, 30)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("Make a digest of what %s is publishing.\n\n"+
+				"1. Call discover_source with {\"url\": %q, \"only_in_path\": true, \"limit\": 100}.\n"+
+				"2. Pick %d article URLs that look like the newest distinct stories and call extract_articles with skip_nlp false.\n"+
+				"3. Group the stories by theme. For each story give the headline, date, one-sentence summary and URL.",
+				args["url"], args["url"], n), nil
+		})},
+	}
+	if t.store != nil {
+		defs = append(defs, promptDef{&mcp.Prompt{
+			Name:        "research_saved",
+			Title:       "Answer from saved articles",
+			Description: "Answer a question using only the articles saved in the local database, with citations.",
+			Arguments: []*mcp.PromptArgument{
+				{Name: "question", Description: "the question to answer", Required: true},
+			},
+		}, textPrompt("Research saved articles", func(args map[string]string) (string, error) {
+			return fmt.Sprintf("Answer this question using only the articles saved in the local database: %q.\n\n"+
+				"1. Call search_saved_articles with a few different sets of key words from the question.\n"+
+				"2. Call get_saved_article for the results that look relevant.\n"+
+				"3. Answer with citations (title and URL). If the saved articles do not answer the question, say so "+
+				"instead of using outside knowledge.", args["question"]), nil
+		})})
+	}
+	for _, d := range defs {
+		srv.AddPrompt(d.prompt, requireArgs(d.prompt, d.handler))
+	}
+}
+
+// summarizePrompt attaches the article itself, so the agent can answer
+// without a tool call.
+func (t *mcpTools) summarizePrompt(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+	args := req.Params.Arguments
+	n, err := intArg(args, "length", 5, 1, 30)
+	if err != nil {
+		return nil, err
+	}
+	a, err := t.article(args["url"], "", articleOpts{MaxChars: -1}, t.cfg.Clone())
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", args["url"], err)
+	}
+	return &mcp.GetPromptResult{
+		Description: "Summarize " + a.Title,
+		Messages: []*mcp.PromptMessage{
+			{Role: "user", Content: &mcp.EmbeddedResource{Resource: &mcp.ResourceContents{
+				URI: articleURIPrefix + a.URL, MIMEType: "text/markdown", Text: articleMarkdown(a),
+			}}},
+			{Role: "user", Content: &mcp.TextContent{Text: fmt.Sprintf(
+				"Summarize the attached article in %d sentences. Keep names, numbers and dates exact, "+
+					"and say who is quoted. End with the article's title, publisher and URL.", n)}},
+		},
+	}, nil
+}
+
+func textPrompt(desc string, build func(map[string]string) (string, error)) mcp.PromptHandler {
+	return func(_ context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		text, err := build(req.Params.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		return &mcp.GetPromptResult{
+			Description: desc,
+			Messages:    []*mcp.PromptMessage{{Role: "user", Content: &mcp.TextContent{Text: text}}},
+		}, nil
+	}
+}
+
+// requireArgs rejects a prompt request that lacks a required argument.
+func requireArgs(p *mcp.Prompt, h mcp.PromptHandler) mcp.PromptHandler {
+	return func(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
+		for _, a := range p.Arguments {
+			if a.Required && strings.TrimSpace(req.Params.Arguments[a.Name]) == "" {
+				return nil, fmt.Errorf("prompt %s: argument %q is required", p.Name, a.Name)
+			}
+		}
+		return h(ctx, req)
+	}
+}
+
+func intArg(args map[string]string, name string, def, lo, hi int) (int, error) {
+	v := strings.TrimSpace(args[name])
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < lo || n > hi {
+		return 0, fmt.Errorf("argument %q: want a whole number from %d to %d", name, lo, hi)
+	}
+	return n, nil
+}
+
+func orDefault(v, def string) string {
+	if strings.TrimSpace(v) == "" {
+		return def
+	}
+	return v
+}
+
+func isTopic(s string) bool {
+	for _, t := range newspaper.GoogleNewsTopics {
+		if strings.EqualFold(s, t) {
+			return true
+		}
+	}
+	return false
+}

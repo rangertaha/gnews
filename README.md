@@ -92,7 +92,7 @@ Add it to Claude Code, or any MCP client, as a stdio server:
 claude mcp add newspaper -- newspaper mcp --db ~/news.db
 ```
 
-It has tools to extract articles, crawl a site, search Google News, find topics and search the saved articles. `newspaper mcp --http localhost:8080` serves it over HTTP instead.
+It has tools to extract articles, crawl a site, search Google News, find topics and search the saved articles, each with a JSON Schema for its input and output. It also offers articles as resources (`newspaper://article/{url}`) and ready-made prompts such as `news_briefing` and `compare_coverage`. `newspaper mcp --http localhost:8080` serves it over HTTP instead.
 
 ## Benchmarks
 

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -159,4 +160,197 @@ func TestMCPBatchDiscoverTopics(t *testing.T) {
 	if len(langs.Languages) < 70 {
 		t.Errorf("got %d languages", len(langs.Languages))
 	}
+}
+
+// Every tool must describe its input and output with a JSON schema, so an
+// agent can call it and read the result without guessing.
+func TestMCPToolSchemas(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cs := mcpSessionWith(t, st)
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := map[string]map[string]any{}
+	for _, tool := range res.Tools {
+		if tool.InputSchema == nil || tool.OutputSchema == nil {
+			t.Errorf("%s: input or output schema missing", tool.Name)
+			continue
+		}
+		var in map[string]any
+		b, _ := json.Marshal(tool.InputSchema)
+		_ = json.Unmarshal(b, &in)
+		tools[tool.Name] = in
+	}
+	if len(tools) != 9 {
+		t.Errorf("got %d tools with schemas, want 9", len(tools))
+	}
+	prop := func(tool, name string) map[string]any {
+		p, _ := tools[tool]["properties"].(map[string]any)
+		v, _ := p[name].(map[string]any)
+		if v == nil {
+			t.Fatalf("%s: no property %s", tool, name)
+		}
+		return v
+	}
+	if e, _ := prop("extract_article", "extractor")["enum"].([]any); len(e) != 2 {
+		t.Errorf("extractor enum = %v", e)
+	}
+	if prop("extract_article", "language") == nil { // embedded options are inlined
+		t.Error("language missing")
+	}
+	if prop("extract_articles", "urls")["maxItems"] != float64(50) {
+		t.Errorf("urls maxItems = %v", prop("extract_articles", "urls")["maxItems"])
+	}
+	if e, _ := prop("search_google_news", "topic")["enum"].([]any); len(e) != 2*len(newspaper.GoogleNewsTopics) {
+		t.Errorf("topic enum = %v", e)
+	}
+	if req, _ := tools["extract_article"]["required"].([]any); len(req) != 1 || req[0] != "url" {
+		t.Errorf("extract_article required = %v", req)
+	}
+}
+
+func TestMCPSchemaRejectsBadArguments(t *testing.T) {
+	cs := mcpSession(t)
+	for name, c := range map[string]struct {
+		tool string
+		args map[string]any
+	}{
+		"missing url":     {"extract_article", map[string]any{}},
+		"unknown topic":   {"search_google_news", map[string]any{"topic": "WEATHER"}},
+		"bad period":      {"search_google_news", map[string]any{"period": "week"}},
+		"too many urls":   {"extract_articles", map[string]any{"urls": make([]string, 51)}},
+		"one topic url":   {"find_topics", map[string]any{"urls": []string{"https://a.example/x"}}},
+		"wrong type":      {"extract_article", map[string]any{"url": "https://a.example/x", "max_chars": "lots"}},
+		"negative limits": {"discover_source", map[string]any{"url": "https://a.example", "limit": -5}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res := callTool(t, cs, c.tool, c.args, nil)
+			if !res.IsError || !strings.Contains(errorText(res), "validating") {
+				t.Errorf("want a validation error, got %q", errorText(res))
+			}
+		})
+	}
+}
+
+func TestMCPResources(t *testing.T) {
+	base := site(t)
+	st, err := store.Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cs := mcpSessionWith(t, st)
+	ctx := context.Background()
+
+	rs, err := cs.ListResources(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs.Resources) != 2 {
+		t.Errorf("resources = %d, want 2", len(rs.Resources))
+	}
+	ts, err := cs.ListResourceTemplates(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ts.ResourceTemplates) != 2 {
+		t.Errorf("templates = %d, want 2", len(ts.ResourceTemplates))
+	}
+
+	read := func(uri string) *mcp.ResourceContents {
+		t.Helper()
+		r, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+		if err != nil {
+			t.Fatalf("%s: %v", uri, err)
+		}
+		return r.Contents[0]
+	}
+	var langs []string
+	if err := json.Unmarshal([]byte(read(languagesURI).Text), &langs); err != nil || len(langs) < 70 {
+		t.Errorf("languages = %d, %v", len(langs), err)
+	}
+
+	art := read(articleURIPrefix + base + testsite.TransitPath)
+	if art.MIMEType != "text/markdown" || !strings.HasPrefix(art.Text, "# City Council Approves New Transit Plan") {
+		t.Errorf("article resource = %q", head(art.Text, 200))
+	}
+	// Reading the article saved it, so it is now in the database.
+	saved := read(savedURIPrefix + base + testsite.TransitPath)
+	if !strings.Contains(saved.Text, "City Council Approves") {
+		t.Errorf("saved resource = %q", head(saved.Text, 200))
+	}
+	var recent searchSavedOut
+	if err := json.Unmarshal([]byte(read(savedRecentURI).Text), &recent); err != nil || recent.Total != 1 {
+		t.Errorf("recent = %+v, %v", recent, err)
+	}
+	if _, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: savedURIPrefix + "https://nowhere.example/x"}); err == nil {
+		t.Error("missing saved article: want an error")
+	}
+}
+
+func TestMCPPrompts(t *testing.T) {
+	base := site(t)
+	cs := mcpSession(t)
+	ctx := context.Background()
+
+	ps, err := cs.ListPrompts(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, p := range ps.Prompts {
+		names[p.Name] = true
+	}
+	for _, want := range []string{"summarize_article", "news_briefing", "compare_coverage", "site_digest"} {
+		if !names[want] {
+			t.Errorf("missing prompt %s", want)
+		}
+	}
+	if names["research_saved"] {
+		t.Error("research_saved offered without a database")
+	}
+
+	r, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "summarize_article", Arguments: map[string]string{"url": base + testsite.TransitPath, "length": "3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Messages) != 2 {
+		t.Fatalf("messages = %d", len(r.Messages))
+	}
+	if er, ok := r.Messages[0].Content.(*mcp.EmbeddedResource); !ok || !strings.Contains(er.Resource.Text, "Transit Plan") {
+		t.Errorf("first message is not the article: %#v", r.Messages[0].Content)
+	}
+	if tc, ok := r.Messages[1].Content.(*mcp.TextContent); !ok || !strings.Contains(tc.Text, "3 sentences") {
+		t.Errorf("instruction = %#v", r.Messages[1].Content)
+	}
+
+	r, err = cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "news_briefing", Arguments: map[string]string{"subject": "technology"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tc := r.Messages[0].Content.(*mcp.TextContent); !strings.Contains(tc.Text, `"topic": "TECHNOLOGY"`) {
+		t.Errorf("briefing = %q", tc.Text)
+	}
+
+	for name, args := range map[string]map[string]string{
+		"summarize_article": {},
+		"news_briefing":     {"subject": "x", "articles": "500"},
+		"site_digest":       {"url": "ftp://x"},
+	} {
+		if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: name, Arguments: args}); err == nil {
+			t.Errorf("%s %v: want an error", name, args)
+		}
+	}
+}
+
+func head(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
