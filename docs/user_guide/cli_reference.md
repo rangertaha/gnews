@@ -16,6 +16,7 @@ newspaper <command> [options] [arguments...]
 | `build`     | discover a site's categories, feeds and article URLs                 |
 | `search`    | find articles by subject through a search provider                   |
 | `providers` | list the search providers                                            |
+| `sources`   | list and manage a server's news sources ([service](service.md#news-sources)) |
 | `fulltext`  | print the body of an HTML file, offline                              |
 | `topics`    | LDA topics across several articles                                   |
 | `db`        | query, export and manage saved articles ([storage](storage.md))      |
@@ -126,8 +127,10 @@ Without `--download`, `-of` is `pretty` (default), `json` or `text` (one URL per
 ### `search [WORDS...]`
 
 Finds news articles by subject, topic, place or publisher through a search
-provider: Google News by default, or another with `--provider` (see
-`providers`).
+provider, here on this machine: the one in the `search` section of
+`client.yaml`, else Google News, or another with `--provider` (see
+`providers`). `--save` sends the results to a newspaper server, which saves
+the articles and from then on crawls their sites as news sources.
 
 ```console
 $ newspaper search                                  # top stories
@@ -137,12 +140,13 @@ $ newspaper search --site reuters.com --start-date 2026-12-01 --end-date 2026-12
 $ newspaper search election --download -of jsonl --db news.db
 $ newspaper search offshore wind --period 30d --publishers   # who covers it
 $ newspaper search heat pumps -p gdelt --period 7d
+$ newspaper search heat pumps --period 7d --save -s home  # save on the home server
 ```
 
 | Option | Description |
 |---|---|
 | `WORDS`, or `--keyword`, `-k`, `-q` | search terms |
-| `--provider`, `-p` | search provider (default `google-news`, or `$NEWSPAPER_PROVIDER`) |
+| `--provider`, `-p` | search provider (default: `client.yaml`'s, else `google-news`; or `$NEWSPAPER_PROVIDER`) |
 | `--topic` | one of the provider's topics; for Google News `WORLD`, `NATION`, `BUSINESS`, `TECHNOLOGY`, `ENTERTAINMENT`, `SPORTS`, `SCIENCE`, `HEALTH` |
 | `--location` | headlines for a place |
 | `--site` | one publisher |
@@ -153,9 +157,24 @@ $ newspaper search heat pumps -p gdelt --period 7d
 | `--exclude DOMAIN` | repeatable |
 | `--keep-links` | keep the provider's links instead of resolving the publishers' URLs (faster) |
 | `--publishers` | list the publishers found, most stories first, instead of the stories |
+| `--save` | send the results to a server, which saves them and crawls their sites; prints what it did on stderr |
+| `--server`, `-s` | with `--save`, the server's name in `client.yaml` or its URL (default: the first) |
+| `--client-config FILE` | the client configuration (default `~/.config/newspaper/client.yaml`) |
 | `--download` and friends | as for `build` |
 
-A provider that does not support an option says so before searching.
+A provider that does not support an option says so before searching. Options
+left empty take the provider's settings in `client.yaml`:
+
+```yaml
+search:
+  provider: google-news   # the default provider
+  providers:
+    google-news: {country: GB, language: en, period: 7d}
+    gdelt: {max_results: 100, exclude: [example.com]}
+    some-provider:
+      options: {api_key: "${SOME_PROVIDER_KEY}"}  # provider-specific, from the environment
+```
+
 `newspaper gnews` is the old name; it always uses Google News.
 
 ### `providers`
@@ -167,6 +186,24 @@ topics (`-of json` for scripts).
 |---|---|
 | `google-news` | Google News's public RSS feeds: top stories, searches, topics, places and publishers, for any country and language edition. Free and without a key, but not an official API. |
 | `gdelt` | The [GDELT Project](https://www.gdeltproject.org)'s DOC 2.0 API: world news from the last three months, with each article's domain and country. Free and documented; it asks for at most one request every five seconds. Supports keyword, site, period (hours or days), dates and exclusions. |
+
+### `sources`
+
+Lists and manages a server's news sources: the sites it crawls on its
+`sources` schedule (see [News sources](service.md#news-sources)).
+
+```console
+$ newspaper sources                           # list, on the default server
+$ newspaper sources list --status candidate -s home
+$ newspaper sources approve heatpumpmonthly.example
+$ newspaper sources pause example.com
+$ newspaper sources reject spam.example
+$ newspaper sources add https://www.bbc.co.uk/news --name BBC
+$ newspaper sources remove example.com      # its saved articles stay
+```
+
+`list` takes `--status` and `-of table|json|text`; every subcommand takes
+`--server` and `--client-config`.
 
 ### `fulltext [FILE|-]`
 

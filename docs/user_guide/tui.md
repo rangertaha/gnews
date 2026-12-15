@@ -54,7 +54,7 @@ selected one. The first row, **All servers**, reads them all as one list:
   words, is the one shown.
 - Starring, marking read and deleting act on every copy. An article is
   shown read, or starred, when any copy is.
-- Articles added with `a`, `:gnews` or `R` are saved on the first server in
+- Articles added with `a`, `:find` or `R` are saved on the first server in
   `client.yaml`.
 - Totals are estimates (the servers' totals less the duplicates found so
   far) until the end of the list has loaded.
@@ -105,11 +105,13 @@ filter.
 | Key | Action |
 |---|---|
 | `a` | download an article by URL, save it and open it |
-| `:gnews WORDS` | search Google News and save the first 30 results |
+| `:find WORDS` | search the news here, with the provider in `client.yaml`, and send the first 30 results to the server to save |
 | `R` | build the current article's site (or, in Sites, the selected site) and save the articles not saved yet |
 
-The server does the downloading, under its own rules: robots.txt, retries
-and the per-site rate limit.
+The search runs in the reader; the server does the downloading, under its own
+rules: robots.txt, retries and the per-site rate limit. The sites of the
+articles added with `a` and `:find` become the server's news sources, which it
+then crawls on its schedule (see [News sources](service.md#news-sources)).
 
 ## Keys
 
@@ -158,7 +160,7 @@ The mouse wheel scrolls whichever side it is over.
 | `:q`, `:qa`, `:x` | quit |
 | `:42` | go to row 42 |
 | `:e URL`, `:open URL` | download an article, save it and open it |
-| `:gnews WORDS` | search Google News and save the first 30 results |
+| `:find WORDS`, `:f WORDS` | search the news and save the first 30 results |
 | `:s WORDS`, `:search WORDS` | search, as `/` |
 | `:noh`, `:clear` | clear the search and filters |
 | `:unread`, `:starred` | only unread / only starred, toggled |

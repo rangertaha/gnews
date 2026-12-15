@@ -1,8 +1,11 @@
 # Service: scheduled crawling and an API
 
-`newspaper serve` runs as a long-lived service. It builds news sites and runs
-Google News queries on cron schedules, downloads the articles it has not saved
-yet, and stores them in SQLite. One API serves the articles and job status in
+`newspaper serve` runs as a long-lived service that crawls news sites: the
+sites in its jobs, each on its own cron schedule, and its news sources, the
+sites of the articles clients send it. It downloads the articles it has not
+saved yet and stores them in SQLite. It does not search the news itself:
+clients do that on their own machines (`newspaper search --save`, the
+reader's `:find`, the MCP tool `search_news`) and send it the results. One API serves the articles and job status in
 two ways: gRPC on a Unix socket for clients on the same machine, and HTTP
 with JSON for clients anywhere. Health checks, Prometheus metrics and
 optionally MCP come with it.
@@ -13,12 +16,12 @@ $ newspaper serve
 
 The first run writes a default configuration with no jobs (see
 [Files](#files)) and serves clients straight away; add jobs to the file and
-restart.
+restart, or just send it articles (see [News sources](#news-sources)).
 
 What it does on each run of a job:
 
 1. Discover article URLs: the site's homepage, section pages and RSS/Atom
-   feeds, or the Google News results.
+   feeds.
 2. Drop the URLs already in the database, those waiting for a retry, those it
    gave up on, and those on hosts that recently blocked it. Keep at most the
    job's `limit` of the rest.
@@ -89,9 +92,12 @@ jobs:
     site: https://www.theguardian.com
     schedule: "*/30 * * * *"
     limit: 100
-  - name: heat-pumps
-    gnews: { keyword: "heat pumps", period: 1d }
-    schedule: "0 * * * *"
+
+sources:
+  schedule: "@every 6h"  # crawl the active news sources; "off" for never
+  limit: 20              # new articles per source per crawl
+  activate_after: 1      # articles a new source needs before it is crawled
+  exclude: [example.com] # domains never made sources
 ```
 
 ### Jobs
@@ -103,11 +109,43 @@ jobs:
 | `site` | a news site's home or section URL to build |
 | `only_homepage` | take links from the homepage only |
 | `only_in_path` | keep only articles under the site URL's path, e.g. one section |
-| `gnews` | a Google News query: `keyword`, `topic`, `location`, `site`, `country`, `language`, `period`, `max_results`, `exclude_websites` (as the `gnews` command) |
 | `language` | ISO-639-1 code; default detected per article |
 | `limit`, `nlp`, `jitter` | override the defaults |
 
-Each job has exactly one of `site` and `gnews`.
+`sources` and `client` are reserved names: the crawl of the news sources, and
+the runs saving articles clients send.
+
+### News sources
+
+Articles a client sends (`AddArticles`, or `FetchArticle` for one URL) are
+saved in the background, and each one's site is recorded as a news source,
+with how many distinct articles came from it and the searches that found
+them. A source becomes **active** once `activate_after` of its articles have
+been sent (1 by default: at once; 0 to approve each by hand) and is then
+crawled on the `sources` schedule like a job, homepage first, `limit` new
+articles at a time. Until then it is a **candidate**.
+
+| Status | Crawled | How it gets there |
+|---|---|---|
+| `candidate` | no | first article from it sent, below `activate_after` |
+| `active` | yes | enough articles sent, approved, or added by hand |
+| `paused` | no | paused by hand |
+| `rejected` | no, and never made active again by articles sent | rejected by hand |
+
+The sites in `jobs` are listed as sources too (origin `job`), and are not
+recorded again. Manage the sources with `newspaper sources`, the MCP tools
+`list_sources`, `add_source`, `set_source_status` and `remove_source`, or the
+RPCs below:
+
+```console
+$ newspaper search "heat pumps" --period 7d --save   # search here, save on the server
+$ newspaper sources
+SOURCE                       STATUS    ORIGIN  SENT  SAVED  CRAWLED    NAME
+theguardian.com              active    job        0    212  2026-12-15 
+heatpumpmonthly.example      active    client     4      9  2026-12-15 Heat Pump Monthly
+$ newspaper sources pause heatpumpmonthly.example
+$ newspaper sources add https://www.bbc.co.uk/news
+```
 
 ### Failures and retries
 
@@ -165,11 +203,12 @@ proxy that checks who is asking in front of it.
 |---|---|
 | `ListArticles` | saved articles without their text, newest first. Filters `site`, `language`, `search`, `since`, `until`, `unreadOnly`, `starredOnly`; `order`; `pageSize` (1–500, default 50) and `pageToken`; `view: ARTICLE_VIEW_FULL` for the text |
 | `GetArticle`, `UpdateArticle`, `DeleteArticle` | one article; set `read` and `starred` |
-| `FetchArticle` | download and save one URL |
+| `FetchArticle` | download and save one URL, and record its site as a news source |
 | `ListSites` | articles and unread articles per site |
-| `ListSources` | the news sites built, with their feeds and categories |
-| `ListJobs`, `RunJob`, `ListRuns` | the configured jobs, start one now, its recent runs |
-| `Collect`, `GetRun`, `WatchRun` | collect a site or a Google News search once, and follow the run; `WatchRun` streams the run's counts until it finishes |
+| `AddArticles` | save articles a client found, in the background, and record their sites as news sources |
+| `ListSources`, `AddSource`, `UpdateSource`, `DeleteSource` | the news sources: list (by `status`), add one to crawl, approve, pause or reject one, forget one; each with what its last crawl learned (feeds, categories) |
+| `ListJobs`, `RunJob`, `ListRuns` | the configured jobs and `sources`, start one now, its recent runs |
+| `Collect`, `GetRun`, `WatchRun` | crawl a site once, and follow the run; `WatchRun` streams the run's counts until it finishes |
 | `ListFailures` | failed URLs and their next attempt |
 
 Each RPC is a `POST` to `/newspaper.v1.NewspaperService/<RPC>`:
@@ -234,6 +273,28 @@ if err != nil {
 }
 run, err = c.Wait(ctx, run.ID)
 fmt.Printf("saved %d of %d new\n", run.Saved, run.New)
+```
+
+News search runs in the client, with the providers and settings in
+`client.yaml`; the results go to the server, which saves the articles and
+crawls their sites from then on:
+
+```go
+q := newspaper.SearchQuery{Keyword: "heat pumps", Period: "7d"}
+provider, q := cfg.SearchQuery("", q) // the configured provider and its settings
+found, err := newspaper.SearchNews(ctx, provider, nil, q)
+if err != nil {
+	return err
+}
+added, err := c.AddArticles(ctx, client.QueryLabel(provider, q), client.Links(found), false)
+if err != nil {
+	return err
+}
+fmt.Println(added.NewSources, "new sources")
+run, err = c.Wait(ctx, added.Run.ID)
+
+sources, err := c.Sources(ctx, client.SourceCandidate)   // waiting for approval
+_, err = c.SetSourceStatus(ctx, "example.com", client.SourceActive)
 ```
 
 Errors from a server match `client.ErrNotFound`, `ErrInvalidArgument`,

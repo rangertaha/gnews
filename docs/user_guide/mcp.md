@@ -2,9 +2,9 @@
 
 `newspaper mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io)
 server, so that AI agents (Claude Code, Claude Desktop, Cursor, VS Code, and
-others) can read the news: extract articles, crawl sites, search Google News,
+others) can read the news: extract articles, crawl sites, search the news,
 model topics, and search, review and collect articles on your
-[newspaper servers](service.md).
+[newspaper servers](service.md), and manage the news sources they crawl.
 
 ## Setup
 
@@ -62,7 +62,6 @@ tool runs.
 | `extract_article` | `url`, `html?` (parse this instead of downloading), `language?`, `skip_nlp?`, `max_chars?` (default 20000, -1 for no limit), `include_html?`, `read_more_xpath?`, `extractor?` (`density` or `hmm`), `max_keywords?` | title, authors, date, text, top image, keywords, summary, entities, word count, and whether it looks like a full article |
 | `extract_articles` | `urls` (1–50), and the options above except `url` and `html` | one result per URL; failures are reported per URL |
 | `discover_source` | `url`, `only_homepage?`, `only_in_path?`, `limit?` (default 200) | brand, description, categories, feeds, article URLs |
-| `search_google_news` | `keyword?`, `topic?`, `location?`, `site?`, `country?`, `language?`, `period?`, `start_date?`, `end_date?`, `max_results?`, `exclude_websites?` | titles, publishers, dates, decoded article URLs |
 | `fulltext` | `html`, `language?` | body text of HTML you already have; no network |
 | `find_topics` | `urls` (2–50), `topics?`, `words?` | LDA topics across the articles |
 | `list_languages` | | supported language codes |
@@ -71,17 +70,23 @@ tool runs.
 | `review_article` | `url`, `read?`, `starred?` | marks it read or unread and stars or unstars it, on every server that has it |
 | `list_servers`† | | each server's name and URL, which is the default, and whether it answers |
 | `save_article`† | `url`, `skip_nlp?`, `max_chars?`, `server?` | the server downloads and saves the article and returns it |
-| `collect_articles`† | `site`, or `gnews_keyword` / `gnews_topic` (with `gnews_period?`); `limit?`, `only_homepage?`, `server?` | the server saves the new articles; waits and returns the counts |
+| `search_news`† | `provider?` (default: `client.yaml`'s), `keyword?`, `topic?`, `location?`, `site?`, `country?`, `language?`, `period?`, `start_date?`, `end_date?`, `max_results?` (default 20), `exclude_websites?`, `save?`, `server?` | searches here, with the provider's settings in `client.yaml`: titles, publishers, dates, article URLs. With `save`, sends them to the server, which saves the articles and crawls their sites from then on; returns the run and the sources |
+| `collect_articles`† | `site`, `limit?`, `only_homepage?`, `server?` | the server crawls the site once and saves the new articles; waits and returns the counts |
+| `list_sources`† | `status?`, `server?` | the server's news sources: status, origin, articles sent and saved, last crawl |
+| `add_source`† | `url`, `name?`, `server?` | the server crawls the site on its schedule from now on |
+| `set_source_status`† | `domain`, `status` (`active`, `paused`, `rejected`, `candidate`), `server?` | approves, pauses or rejects a source |
+| `remove_source`† | `domain`, `server?` | forgets a source; its saved articles stay |
 | `list_jobs`† | `server?` | the server's scheduled jobs, next and last run |
 | `run_job`† | `name`, `server?` | starts a job now |
 
-† only in `newspaper mcp`, not at the service's `/mcp`. `server` is one of the
+† only in `newspaper mcp`, not at the service's `/mcp`: searching is the
+client's job, and the server only crawls. `server` is one of the
 names in `client.yaml` (the schema lists them); without it, a search covers
 every server and the other tools use the default server.
 
 Every tool publishes a JSON Schema for its input and for its output. The input
-schemas carry the constraints as well as the types: enums for `extractor` and
-`topic`, URL and date formats, the `period` pattern, list sizes and minimums.
+schemas carry the constraints as well as the types: enums for `extractor`,
+`provider`, `topic` and `status`, URL and date formats, the `period` pattern, list sizes and minimums.
 The server checks arguments against them before running a tool, and a bad call
 returns a tool error that starts with `validating "arguments"` and names the
 problem, so the agent can correct itself.
@@ -109,8 +114,8 @@ Prompts are ready-made tasks; clients usually offer them as slash commands.
 | Prompt | Arguments | What it does |
 |---|---|---|
 | `summarize_article` | `url`, `length?` (sentences, default 5) | downloads the article and attaches it to the prompt, so the agent can summarize without a tool call |
-| `news_briefing` | `subject` (keywords or a topic such as `TECHNOLOGY`), `articles?` (default 5), `period?` (default `7d`) | searches Google News, reads the articles and writes a briefing with sources |
-| `compare_coverage` | `story`, `publishers?` (default 4) | compares how different publishers report the same story |
+| `news_briefing`† | `subject` (keywords or a topic such as `TECHNOLOGY`), `articles?` (default 5), `period?` (default `7d`) | searches the news, reads the articles and writes a briefing with sources |
+| `compare_coverage`† | `story`, `publishers?` (default 4) | compares how different publishers report the same story |
 | `site_digest` | `url`, `articles?` (default 8) | what a site or section is publishing now, grouped by theme |
 | `research_saved` | `question` | answers from saved articles only, with citations |
 | `catch_up` | `limit?` (default 20), `search?` | briefs the unread saved articles by theme, then marks them read and stars the ones worth coming back to |
@@ -122,4 +127,5 @@ Prompts are ready-made tasks; clients usually offer them as slash commands.
 - *"Find coverage of the port strike from the last 3 days on reuters.com and apnews.com and compare the two."*
 - *"What have I saved about heat pumps this month?"*
 - *"Catch me up on my unread articles."*
-- *"Collect today's science stories from Google News on the home server."*
+- *"Find today's science stories and save them on the home server."*
+- *"Which news sources is the home server crawling, and which are waiting for approval?"*

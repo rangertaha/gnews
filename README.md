@@ -92,11 +92,11 @@ Add it to Claude Code, or any MCP client, as a stdio server:
 claude mcp add newspaper -- newspaper mcp
 ```
 
-It has tools to extract articles, crawl a site, search Google News and find topics, and to search, review (read, star) and collect articles on the newspaper servers in `client.yaml`, all of them at once, each with a JSON Schema for its input and output. It also offers articles as resources (`newspaper://article/{url}`) and ready-made prompts such as `news_briefing` and `compare_coverage`. `newspaper mcp --http localhost:8080` serves it over HTTP instead.
+It has tools to extract articles, crawl a site and find topics, and to search the news, search, review (read, star) and collect articles, and manage news sources on the newspaper servers in `client.yaml`, all of them at once, each with a JSON Schema for its input and output. It also offers articles as resources (`newspaper://article/{url}`) and ready-made prompts such as `news_briefing` and `compare_coverage`. `newspaper mcp --http localhost:8080` serves it over HTTP instead.
 
 ### Service
 
-`newspaper serve` crawls sites and Google News queries on cron schedules and saves new articles to SQLite, with retries, per-site rate limits and bot-protection backoff. Its API is gRPC on a local socket for every user on the machine, and HTTP with JSON for clients elsewhere, with a Go client (`github.com/rangertaha/newspaper/client`), health checks, Prometheus metrics and, optionally, MCP. The first run writes `~/.config/newspaper/service.yaml` to add jobs to:
+`newspaper serve` crawls news sites on cron schedules and saves new articles to SQLite: the sites in its jobs, and its news sources, the sites of the articles clients send it (`newspaper search --save`, the reader's `:find`), crawled from then on. It does this with retries, per-site rate limits and bot-protection backoff. Its API is gRPC on a local socket for every user on the machine, and HTTP with JSON for clients elsewhere, with a Go client (`github.com/rangertaha/newspaper/client`), health checks, Prometheus metrics and, optionally, MCP. The first run writes `~/.config/newspaper/service.yaml` to add jobs to:
 
 ```bash
 newspaper serve
@@ -107,7 +107,7 @@ See the [service guide](https://rangertaha.github.io/newspaper/user_guide/servic
 
 ### Terminal reader
 
-`newspaper tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or Google News search, and reads from the servers in `~/.config/newspaper/client.yaml`: the local service over gRPC, or others over HTTP.
+`newspaper tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or a news search (`:find`), and reads from the servers in `~/.config/newspaper/client.yaml`: the local service over gRPC, or others over HTTP.
 
 ![newspaper tui](docs/_static/tui-pane.svg)
 
