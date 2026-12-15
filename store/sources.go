@@ -47,6 +47,11 @@ type NewsSource struct {
 	LastSeen  time.Time  `json:"last_seen"`
 	LastCrawl *time.Time `json:"last_crawl,omitempty"`
 	LastError string     `json:"last_error,omitempty"`
+	// Schedule is its own cron schedule; empty for the shared sources
+	// schedule.
+	Schedule  string     `json:"schedule,omitempty"`
+	Matches   int        `json:"matches"` // saved articles from it that a watch matched
+	LastMatch *time.Time `json:"last_match,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 }
@@ -235,6 +240,17 @@ func (s *Store) SetNewsSourceStatus(domainOrURL, status string) (*NewsSource, er
 	}
 	site.Status = status
 	return site, s.db.Model(site).Update("status", status).Error
+}
+
+// SetNewsSourceSchedule sets a site's own crawl schedule; "" for the shared
+// one. The caller checks the schedule.
+func (s *Store) SetNewsSourceSchedule(domainOrURL, schedule string) (*NewsSource, error) {
+	site, err := s.GetNewsSource(domainOrURL)
+	if err != nil {
+		return nil, err
+	}
+	site.Schedule = schedule
+	return site, s.db.Model(site).Update("schedule", schedule).Error
 }
 
 // DeleteNewsSource forgets a site and its sightings; its articles stay.

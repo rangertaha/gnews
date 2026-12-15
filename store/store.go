@@ -134,7 +134,7 @@ func Open(path string) (*Store, error) {
 func migrate(db *gorm.DB) error {
 	var err error
 	for attempt := 1; attempt <= 20; attempt++ {
-		if err = db.AutoMigrate(&Article{}, &Source{}, &JobRun{}, &FetchFailure{}, &HostBlock{}, &NewsSource{}, &SourceHit{}); err == nil || !transient(err) {
+		if err = db.AutoMigrate(&Article{}, &Source{}, &JobRun{}, &FetchFailure{}, &HostBlock{}, &NewsSource{}, &SourceHit{}, &WatchMatch{}); err == nil || !transient(err) {
 			return err
 		}
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
@@ -275,8 +275,9 @@ type Query struct {
 	// Order is "published" (newest first, the default), "saved" (most
 	// recently saved first), or "title".
 	Order   string
-	Unread  bool // only articles not marked read
-	Starred bool // only starred articles
+	Unread  bool   // only articles not marked read
+	Starred bool   // only starred articles
+	Watch   string // only articles this watch matched
 }
 
 // ListArticles returns the articles matching q.
@@ -332,6 +333,9 @@ func (s *Store) filter(q Query) *gorm.DB {
 	if q.Starred {
 		tx = tx.Where("starred = ?", true)
 	}
+	if q.Watch != "" {
+		tx = tx.Where("id IN (SELECT article_id FROM watch_matches WHERE watch = ?)", q.Watch)
+	}
 	for _, w := range strings.Fields(q.Search) {
 		like := "%" + escapeLike(w) + "%"
 		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR text LIKE ? ESCAPE '\')`, like, like)
@@ -346,8 +350,14 @@ func escapeLike(s string) string {
 // DeleteArticle removes the article with this URL. It reports whether one was
 // deleted.
 func (s *Store) DeleteArticle(rawURL string) (bool, error) {
-	res := s.db.Where("url = ?", rawURL).Delete(&Article{})
-	return res.RowsAffected > 0, res.Error
+	var a Article
+	if err := s.db.Select("id").Where("url = ?", rawURL).First(&a).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return s.DeleteArticleByID(a.ID)
 }
 
 // SetFlags changes an article's read and starred flags; nil leaves a flag
@@ -376,8 +386,16 @@ func (s *Store) SetFlags(id uint, read, starred *bool) error {
 // DeleteArticleByID removes the article with this ID. It reports whether one
 // was deleted.
 func (s *Store) DeleteArticleByID(id uint) (bool, error) {
-	res := s.db.Delete(&Article{}, id)
-	return res.RowsAffected > 0, res.Error
+	var n int64
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("article_id = ?", id).Delete(&WatchMatch{}).Error; err != nil {
+			return err
+		}
+		res := tx.Delete(&Article{}, id)
+		n = res.RowsAffected
+		return res.Error
+	})
+	return n > 0, err
 }
 
 // SiteSummary is one site's articles: how many, how many unread, and the
