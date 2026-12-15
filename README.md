@@ -1,104 +1,123 @@
 # newspaper
 
-A Go implementation of Python's [newspaper3k](https://github.com/codelucas/newspaper):
-download a web page and extract the **article** — its title, authors, publish
-date, full text, lead image, keywords, and summary — while throwing away the
-navigation, ads, and boilerplate around it.
+[![CI](https://github.com/rangertaha/newspaper/actions/workflows/ci.yml/badge.svg)](https://github.com/rangertaha/newspaper/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/rangertaha/newspaper.svg)](https://pkg.go.dev/github.com/rangertaha/newspaper)
+[![Go version](https://img.shields.io/github/go-mod/go-version/rangertaha/newspaper)](go.mod)
+[![Docs](https://img.shields.io/badge/docs-github%20pages-blue)](https://rangertaha.github.io/newspaper/)
+[![License](https://img.shields.io/github/license/rangertaha/newspaper)](LICENSE)
 
-Both a **library** and a **CLI**.
+A news article scraper and extractor written in Go. It downloads articles and pulls out the title, authors, publish date, text, images, keywords, summary and named entities.
 
-```go
-a := newspaper.NewArticle("https://example.com/some-story")
-if err := a.Build(); err != nil { // Build = Download + Parse + NLP
-    log.Fatal(err)
-}
-fmt.Println(a.Title)     // "City Council Approves New Transit Plan"
-fmt.Println(a.Authors)   // ["Jane Reporter"]
-fmt.Println(a.Text)      // the clean article body
-fmt.Println(a.Keywords)  // ["transit", "council", "city", ...]
-fmt.Println(a.Summary)   // an extractive summary
-fmt.Println(a.Entities)  // [{Patricia Gonzalez PERSON} {Riverside Coalition ORG} ...]
+It's a Go version of Python's [newspaper4k](https://github.com/AndyTheFactory/newspaper4k). The CLI takes the same options and prints the same JSON, so scripts written for one work with the other. It also runs as an MCP server so AI agents can read the news.
+
+* Single static binary, no Python or NLTK data to install
+* Crawls whole news sites: categories, RSS/Atom feeds and article links
+* Google News search, topics and locations, with the links decoded to the publisher's URL
+* 79 languages, including Chinese, Japanese and Thai, detected when the page doesn't say
+* Reads JSON-LD metadata and legacy encodings such as windows-1251 and Shift_JIS
+* Saves results to SQLite and can search and export them
+* Keywords, summaries, named entities and LDA topics
+* Two body extractors: the newspaper stopword-density method and an HMM
+
+## Requirements
+
+* [Go](https://go.dev/doc/install) 1.27 or newer, to build from source
+
+## Installation
+
+Download a `.deb`, `.rpm` or archive from the [releases](https://github.com/rangertaha/newspaper/releases) page:
+
+```bash
+sudo apt install ./newspaper_<version>_linux_amd64.deb   # Debian, Ubuntu
+sudo dnf install ./newspaper_<version>_linux_amd64.rpm   # Fedora, RHEL
 ```
 
-## What's included
+Or install with Go:
 
-- **Article extraction** — title, authors, publish date, body text, top image,
-  description, canonical URL, favicon, tags, language.
-- **Two body extractors** — the newspaper3k-faithful stopword-**density**
-  heuristic and a train-free **HMM** (Viterbi) that adds a contiguity prior.
-  Swap with `cfg.Extractor = newspaper.ExtractorHMM`.
-- **NLP** — frequency keywords, extractive summary, and heuristic **named-entity
-  recognition** (PERSON / ORG / LOCATION).
-- **Topic modeling** — unsupervised **LDA** (collapsed Gibbs) over a *corpus*.
-- **Source crawling** — discover a site's sections, RSS/Atom feeds, and article
-  URLs (built on [Colly](https://github.com/gocolly/colly)).
-- **Multi-language** — bundled stopword sets drive extraction and NLP per locale.
-- **Fully swappable** — every stage is an interface on `Config`; override any one
-  (downloader, extractor, keyworder, NER, …). See [docs/extending.md](./docs/extending.md).
-
-## How it works (the 30-second tour)
-
-A news page is ~95% template and ~5% story. Extraction is the craft of keeping
-the 5%. The pipeline has three verbs, inherited from newspaper3k:
-
-1. **Download** — fetch raw HTML over HTTP.
-2. **Parse** — load the HTML into a DOM and run focused *extractors*:
-   metadata (title/author/date/meta), the main body text (via a text-density
-   heuristic), and media (top image).
-3. **NLP** — derive keywords and an extractive summary from the clean text.
-
-Everything is driven by **stopwords** (the ultra-common words of a language).
-Real prose is dense with them; menus and link-lists are not — so counting
-stopwords per DOM node is a cheap, language-agnostic signal for "this is an
-article paragraph." The same lists let NLP filter noise out of keywords.
-
-See [`doc.go`](./doc.go) for the full annotated mental model.
-
-## Install
-
-```sh
+```bash
 go install github.com/rangertaha/newspaper/cmd/newspaper@latest
 ```
 
-Or build from source:
+Or build it:
 
-```sh
-make build   # → bin/newspaper
+```bash
+make build   # bin/newspaper
 ```
 
-## CLI
+## Usage
 
-```sh
-# Extract one article (pretty output)
-newspaper article https://example.com/story
+Extract an article:
 
-# JSON for scripting; choose the HMM body extractor; force a language
-newspaper article --json --extractor hmm -l en https://example.com/story
-
-# Discover sections, feeds, and article links on a whole site
-newspaper build https://example.com
-
-# Model latent topics across several articles (a corpus method)
-newspaper topics https://example.com/a https://example.com/b https://example.com/c -k 5
-
-# List the bundled stopword languages
-newspaper languages
+```bash
+newspaper -u https://www.theguardian.com/world/2026/dec/14/some-story -of pretty
 ```
 
-## Library layout
+The newspaper4k options work as they are: `-u`, `-uf` (URLs from a file), `-us` (from stdin), `-hf` (HTML from a file), `-l`, `-of json|jsonl|csv|text|pretty`, `-o`, `--skip-nlp` and so on.
 
-| Path                    | Responsibility                                       |
-|-------------------------|------------------------------------------------------|
-| `config.go`             | `Config`: timeouts, user-agent, language, limits     |
-| `network.go`            | HTTP fetching                                         |
-| `article.go`            | `Article`: Download / Parse / NLP orchestration      |
-| `source.go`             | `Source`: site crawling & feed discovery             |
-| `internal/extractors`   | body (density + HMM), metadata, media extraction      |
-| `internal/stopwords`    | embedded per-language stopword sets + tokenizer       |
-| `internal/nlp`          | keywords, summary, named-entity recognition           |
-| `internal/topics`       | LDA topic modeling (collapsed Gibbs sampling)         |
-| `internal/urls`         | URL classification (is this link an article?)         |
+```bash
+newspaper -uf urls.txt -of jsonl -o articles.jsonl
+newspaper build https://www.bbc.com --download -n 20 -of text
+newspaper gnews -k "heat pumps" --period 7d
+newspaper gnews --topic SCIENCE --download --db news.db
+```
+
+Save results with `--db` (or `NEWSPAPER_DB`), then search them:
+
+```bash
+newspaper db list --db news.db -q "heat pump" --since 2026-12-01
+newspaper db export --db news.db -of csv -o articles.csv
+```
+
+`newspaper help` lists every command, and `newspaper help <command>` its options.
+
+### Library
+
+```go
+a, err := newspaper.FetchArticle("https://example.com/2026/03/14/city-council-transit-plan", nil)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(a.Title, a.Authors, a.PublishDate)
+fmt.Println(a.Text)
+
+_ = a.NLP()
+fmt.Println(a.Keywords, a.Summary)
+```
+
+### MCP server
+
+Add it to Claude Code, or any MCP client, as a stdio server:
+
+```bash
+claude mcp add newspaper -- newspaper mcp --db ~/news.db
+```
+
+It has tools to extract articles, crawl a site, search Google News, find topics and search the saved articles. `newspaper mcp --http localhost:8080` serves it over HTTP instead.
+
+## Benchmarks
+
+`make compare` runs this CLI and newspaper4k side by side on the same pages. From the last run (newspaper4k 0.9.6.1, 32 live articles from Google News, December 2026):
+
+| | newspaper | newspaper4k |
+|---|---|---|
+| text F1 against labelled pages | 0.995 | 0.994 |
+| live articles extracted | 25 of 32 | 24 of 32 |
+| time per article (mean) | 0.42 s | 5.2 s |
+| peak memory | 37 MiB | 81 MiB |
+
+The rest of the numbers and how they're measured are in the [benchmarks](https://rangertaha.github.io/newspaper/user_guide/benchmarks.html) page.
+
+## Documentation
+
+The docs are at [rangertaha.github.io/newspaper](https://rangertaha.github.io/newspaper/): quickstart, CLI reference, examples, storage, MCP, API and how extraction works. `make docs` builds them locally.
+
+## TODO
+
+* Better extraction and NLP with vector-space methods ([#7](https://github.com/rangertaha/newspaper/issues/7))
+* Service with scheduled crawling and an HTTP API ([#9](https://github.com/rangertaha/newspaper/issues/9))
+* TUI for reading the news ([#10](https://github.com/rangertaha/newspaper/issues/10))
+* Bigger fixture set and a weekly comparison run against newspaper4k ([#12](https://github.com/rangertaha/newspaper/issues/12))
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT, see [LICENSE](LICENSE). The extraction pipeline follows newspaper3k and newspaper4k (both MIT), and the stopword lists come from newspaper4k.

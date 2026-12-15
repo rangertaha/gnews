@@ -1,0 +1,23 @@
+# Changelog
+
+## [Unreleased]
+
+### Added
+- CLI with the same options and JSON output as newspaper4k, plus `jsonl` and `pretty` output
+- `build`, `gnews`, `fulltext`, `topics`, `languages`, `popular`, `hot` and `cache` commands
+- MCP server (`newspaper mcp`, stdio or HTTP)
+- SQLite storage with GORM (`--db`, `newspaper db ...`)
+- Google News search, topics and locations, with URL decoding
+- 71 more languages (79 in all), CJK segmentation and language detection
+- JSON-LD metadata, `<meta charset>` decoding, read-more links, meta refresh, proxies and cookies
+- Side-by-side comparison with newspaper4k (`make compare`)
+- Sphinx docs on GitHub Pages, `.deb` and `.rpm` packages
+
+### Changed
+- Go 1.27
+- Default User-Agent is `newspaper/<version>`
+
+### Fixed
+- Article bodies split across sibling blocks were cut short
+- Authors picked up site names, URL slugs and related-story bylines
+- Sentence splitting on abbreviations (p.m., U.S., Jan.)

@@ -1,0 +1,191 @@
+# Command Line Interface (CLI)
+
+`newspaper` accepts the same options as newspaper4k's `python -m newspaper`, so
+existing scripts keep working, and adds commands for crawling sites, searching
+Google News, topic modeling, storage and the MCP server.
+
+```text
+newspaper [options] --url URL | --urls-from-file FILE | --urls-from-stdin
+newspaper <command> [options] [arguments...]
+```
+
+| Command     | Does                                                                 |
+|-------------|----------------------------------------------------------------------|
+| *(none)*    | extract articles (newspaper4k-compatible); same as `article`         |
+| `article`   | extract one or more articles; URLs may also be given as arguments    |
+| `build`     | discover a site's categories, feeds and article URLs                 |
+| `gnews`     | find articles through Google News                                    |
+| `fulltext`  | print the body of an HTML file, offline                              |
+| `topics`    | LDA topics across several articles                                   |
+| `db`        | query, export and manage saved articles ([storage](storage.md))      |
+| `mcp`       | run the MCP server for AI agents ([MCP](mcp.md))                     |
+| `languages` | list supported language codes                                        |
+| `popular`   | list well-known news sites                                           |
+| `hot`       | list trending Google searches                                        |
+| `cache`     | clear memoized URLs                                                  |
+| `version`   | print the version                                                    |
+
+`newspaper help <command>` shows each command's options.
+
+## Named Arguments
+
+The newspaper4k-compatible options, accepted by the bare command and by
+`article`. Short forms with two letters (`-uf`) work with one dash or two.
+
+| Option | Short | Default | Description |
+|---|---|---|---|
+| `--url URL` | `-u` | | article to download and parse |
+| `--urls-from-file FILE` | `-uf` | | URLs, one per line (`#` comments and blank lines skipped) |
+| `--urls-from-stdin` | `-us` | | read URLs from stdin |
+| `--html-from-file FILE` | `-hf` | | parse this HTML instead of downloading the first URL; `-` reads stdin |
+| `--language CODE` | `-l` | detect | ISO-639-1 code; otherwise the page's declared language, else `en` |
+| `--output-format F` | `-of` | `json` | `json`, `jsonl`, `csv`, `text` or `pretty` |
+| `--output-file FILE` | `-o` | stdout | overwritten if it exists |
+| `--read-more-link XPATH` | | | follow this "read more" link to the full article |
+| `--skip-fetch-images` | | | skip the image scan; `top_image` falls back to the meta image |
+| `--follow-meta-refresh` | | | follow one `<meta http-equiv="refresh">` redirect |
+| `--browser-user-agent UA` | `-ua` | `newspaper/<version>` | User-Agent header |
+| `--proxy URL` | | | `http://host:port` or `socks5://host:port` |
+| `--request-timeout SECONDS` | | `20` | per request |
+| `--cookies STRING` | | | `name=value; name2=value2` |
+| `--skip-ssl-verify` | | | do not verify TLS certificates |
+| `--max-nr-keywords N` | | `10` | keywords to keep |
+| `--skip-nlp` | | | no keywords, summary or entities |
+
+## Arguments Reference
+
+### Input Source
+
+A URL without a scheme is taken as `https://` (`newspaper bbc.com/news/x`),
+and the path of an existing local file as that file. URLs come from `--url`, `--urls-from-file`, `--urls-from-stdin` (use one of the
+three) and from positional arguments. Output keeps the input order, although
+downloads run in parallel.
+
+### HTML Content
+
+`--html-from-file` applies to the first URL only. Without any URL the file is
+parsed as `file://<path>`. `file://` URLs are read from disk.
+
+### Output
+
+| Format | Shape |
+|---|---|
+| `json` | an indented array of article objects, the same keys and order as newspaper4k's `Article.to_json`, followed by `keyword_scores` and `entities` |
+| `jsonl` | one compact object per line, good for streaming and `jq -c` |
+| `csv` | a header row of the 20 newspaper4k fields, then one row per article; list fields are JSON arrays |
+| `text` | the title, a blank line, the body; articles separated by blank lines |
+| `pretty` | a readable report: metadata, keywords, entities, summary, wrapped text |
+
+The JSON fields are: `url`, `read_more_link`, `language`, `title`, `top_image`,
+`meta_img`, `images`, `movies`, `keywords`, `meta_keywords`, `tags`, `authors`,
+`publish_date` (RFC 3339 or `null`), `summary`, `meta_description`, `meta_lang`,
+`meta_favicon`, `meta_site_name`, `canonical_link`, `text`, then
+`keyword_scores` and `entities` (`{"text", "type", "count"}`).
+
+### Network & HTTP
+
+| Option | Short | Description |
+|---|---|---|
+| `--header "Name: value"` | `-H` | extra request header; repeatable |
+| `--ignore-robots` | | ignore robots.txt while crawling (`build`); single articles never consult it |
+| `--threads N` | `-t` | articles downloaded in parallel (default 4) |
+
+### Content Parsing
+
+| Option | Default | Description |
+|---|---|---|
+| `--extractor` | `density` | body extractor: `density` (newspaper's heuristic) or `hmm` (see [HMM](../internals/hmm.md)) |
+| `--max-summary-sent N` | `5` | sentences in the summary |
+| `--db PATH` | | also save the articles in a SQLite database (`NEWSPAPER_DB`) |
+
+## Commands
+
+### `build SITE_URL`
+
+```console
+$ newspaper build https://www.bbc.com                 # categories, feeds, article URLs
+$ newspaper build https://www.bbc.com --feeds -of text
+$ newspaper build https://www.bbc.com/sport --only-in-path -n 20 -of text
+$ newspaper build https://www.bbc.com --download -of jsonl > bbc.jsonl
+```
+
+| Option | Description |
+|---|---|
+| `--feeds`, `--categories` | list only feeds, or only category pages |
+| `--limit N`, `-n` | at most N articles |
+| `--only-homepage` | do not visit category pages |
+| `--only-in-path` | only articles under the URL's path |
+| `--memoize`, `--cache-dir DIR` | skip URLs returned by earlier runs |
+| `--download`, `-d` | download and parse the articles and print them (any article output format) |
+| `--keep-all` | with `--download`, keep pages that fail `IsValidBody` |
+| `--skip-nlp`, `--threads`, `--db`, `-of`, `-o`, network options | as above |
+
+Without `--download`, `-of` is `pretty` (default), `json` or `text` (one URL per line).
+
+### `gnews`
+
+```console
+$ newspaper gnews                                  # top stories
+$ newspaper gnews -k "heat pumps" --period 7d
+$ newspaper gnews --topic SCIENCE --country GB -l en -n 20
+$ newspaper gnews --site reuters.com --start-date 2026-12-01 --end-date 2026-12-08
+$ newspaper gnews -k election --download -of jsonl --db news.db
+```
+
+| Option | Description |
+|---|---|
+| `--keyword`, `-k`, `-q` | search terms |
+| `--topic` | `WORLD`, `NATION`, `BUSINESS`, `TECHNOLOGY`, `ENTERTAINMENT`, `SPORTS`, `SCIENCE`, `HEALTH` |
+| `--location` | headlines for a place |
+| `--site` | one publisher |
+| `--country`, `--language` | edition (default `US`, `en`) |
+| `--period` | last `Nh`, `Nd`, `Nm`, `Ny` |
+| `--start-date`, `--end-date` | `YYYY-MM-DD`; override `--period` |
+| `--max-results`, `-n` | default 100 |
+| `--exclude DOMAIN` | repeatable |
+| `--no-decode` | keep `news.google.com` links |
+| `--download` and friends | as for `build` |
+
+### `fulltext [FILE|-]`
+
+Prints the article body of an HTML file (stdin by default), without metadata or
+network access. `-l` sets the language.
+
+### `topics URL...`
+
+Downloads the articles and prints `-k` topics (default 5) of `-w` words (default
+8), found with LDA. Also takes `-uf`/`-us`. `-of json` for machine output.
+
+### `db`, `mcp`
+
+See [Storage](storage.md) and [MCP server](mcp.md).
+
+### `languages`, `popular`, `hot`, `cache clean [SITE_URL]`, `version`
+
+Self-explanatory; `cache clean` forgets the URLs remembered by `build --memoize`.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | at least one URL failed (download error, blocked, no article content) or an I/O error; the rest is still printed, and failures are listed on stderr |
+| 2 | usage error: unknown flag, bad value, missing argument |
+
+## Examples
+
+```console
+# newspaper4k-style
+$ newspaper --url=https://example.com/story --output-format=json --output-file=article.json
+$ newspaper --urls-from-file=url_list.txt --output-format=csv --output-file=articles.csv
+$ grep "cnn" list.txt | newspaper --urls-from-stdin --output-format=csv
+$ newspaper --url=file:///path/to/file.html --output-format=json
+$ newspaper --url=https://lemonde.fr/... --language=fr --skip-nlp --output-format=text
+
+# beyond newspaper4k
+$ newspaper article -of jsonl -t 8 $(cat urls.txt) | jq -r .title
+$ newspaper -u https://example.com/story -of pretty
+$ curl -s https://example.com/story | newspaper -hf - -u https://example.com/story
+$ newspaper build https://www.theguardian.com --download --db news.db -of text > /dev/null
+$ newspaper db list --db news.db -q "climate" --since 2026-12-01
+```

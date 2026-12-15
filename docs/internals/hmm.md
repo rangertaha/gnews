@@ -29,12 +29,12 @@ these together with three probability tables:
 
 The transition table is where the magic is: we set `P(C→C)` high (staying in the
 article is cheap) and `P(C→B)` / `P(B→C)` low (switching is expensive). That
-single assumption encodes "content comes in one contiguous run" — exactly what
+single assumption encodes "content comes in one contiguous run", which is exactly what
 the per-block heuristic lacks.
 
 ## Train-free parameters
 
-A classic HMM is *trained* from labeled data. We deliberately **do not** train —
+A classic HMM is *trained* from labeled data. We deliberately **do not** train:
 it would break this project's zero-data philosophy and require per-language model
 files. Instead we **hand-set** the parameters from domain knowledge:
 
@@ -68,8 +68,8 @@ underflow) the recurrence is:
 ```
 
 Backtrack from the best final state through `ψ` to recover the label of every
-block. The blocks labeled **Content** — almost always one clean contiguous run,
-thanks to the transition penalties — are joined into the article text.
+block. The blocks labeled **Content** (almost always one clean contiguous run,
+thanks to the transition penalties) are joined into the article text.
 
 ## Why this beats independent scoring
 

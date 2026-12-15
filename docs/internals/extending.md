@@ -33,7 +33,7 @@ cfg := newspaper.DefaultConfig()
 cfg.Extractor = newspaper.ExtractorHMM      // default is ExtractorDensity
 ```
 
-Or provide a completely custom one — e.g. a trained CRF — by implementing the
+Or provide a completely custom one (a trained CRF, say) by implementing the
 interface:
 
 ```go
@@ -60,11 +60,11 @@ also supply a custom `Tokenizer`.
 
 ## Other common overrides
 
-- **`Downloader`** — read from a local cache, a headless browser, or fixtures in
+- `Downloader`: read from a local cache, a headless browser, or fixtures in
   tests (`Article.SetHTML` is the zero-network path).
-- **`Keyworder` / `Summarizer`** — route to an LLM or a different algorithm while
+- `Keyworder` / `Summarizer`: route to an LLM or a different algorithm while
   keeping the rest of the pipeline intact.
-- **`URLClassifier`** — tune which links a `Source` crawl treats as articles.
+- `URLClassifier`: tune which links a `Source` crawl treats as articles.
 
 ## Design rule
 

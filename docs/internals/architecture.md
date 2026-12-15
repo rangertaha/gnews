@@ -72,6 +72,6 @@ by `Config.Language`. See [extraction.md](./extraction.md).
 ## Why `internal/`?
 
 The `internal/` packages are implementation detail. Putting them under
-`internal/` means external code cannot import them directly — callers depend
+`internal/` means external code cannot import them directly; callers depend
 only on the stable root-package API (`Article`, `Source`, `Config`). We are free
 to refactor the algorithms without breaking anyone.

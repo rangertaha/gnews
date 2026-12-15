@@ -2,7 +2,7 @@
 
 **Stopwords** are the ultra-common, low-information words of a language:
 *the, is, a, and, of, to* in English; *el, la, de, que, y* in Spanish. Search
-engines historically ignored them. We use them as a signal — and they turn out
+engines historically ignored them. We use them as a signal, and they turn out
 to power *both* halves of this library.
 
 ## Why they matter for extraction
@@ -19,7 +19,7 @@ The key empirical fact:
 | **Article sentence** | `The senator said that he would not support the bill.`  | many      |
 
 So to find the article, walk the DOM and **count stopwords per node**. The body
-lights up; the chrome stays dark. No training data, no model — just a word list.
+lights up; the chrome stays dark. No training data, no model, just a word list.
 
 Because the signal is "how many words from *this language's* common-word list
 appear", switching languages is just switching the list. One algorithm, dozens
@@ -27,7 +27,7 @@ of languages.
 
 ## Why they matter for NLP
 
-Keywords are the *opposite* of stopwords — they are the rare, content-bearing
+Keywords are the *opposite* of stopwords: they are the rare, content-bearing
 words. So before ranking term frequency for keywords, we **remove** stopwords;
 otherwise "the" would be every document's top "keyword". Same list, inverse use.
 
@@ -60,14 +60,23 @@ scores against and what NLP uses to filter.
 ## Adding a language
 
 1. Create `internal/stopwords/data/stopwords-XX.txt` (XX = ISO-639-1 code).
-2. That's it — `//go:embed` picks it up on the next build, and
+2. That's it. `//go:embed` picks it up on the next build, and
    `Config.Language = "XX"` activates it.
 
 See [extending.md](./extending.md).
 
-## A caveat: languages without spaces
+## Languages without spaces
 
-Tokenizing by whitespace assumes words are space-separated. That breaks for
-Chinese, Japanese, and Thai, which need a *segmenter*. The architecture leaves
-room for a pluggable tokenizer per language; the bundled tokenizer targets
-space-delimited scripts.
+Tokenizing by whitespace assumes words are space-separated. Chinese, Japanese,
+Thai, Lao, Khmer and Burmese are not, so `Set.Tokenize` segments runs of those
+scripts itself: at each position it takes the longest stopword that matches
+(up to the longest entry in the list), and otherwise emits a single character.
+
+That is enough for extraction, because the density score only needs to count
+stopwords: a paragraph of real Chinese prose is dense in 的, 了, 是, 在 and the
+like, while a navigation bar is not. For keywords, the runs of single
+characters left between stopwords are turned into overlapping two-character
+terms (most Chinese and Japanese words are two characters long), which is a
+dictionary-free approximation of word frequency. See [nlp.md](./nlp.md).
+
+The 79 lists come from newspaper4k (stopwords-iso), one file per language.
