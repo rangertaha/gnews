@@ -45,6 +45,10 @@ type Config struct {
 	Watches    []Watch    `yaml:"watches"`
 	Notify     Notify     `yaml:"notify"`
 	Jobs       []Job      `yaml:"jobs"`
+	// RunOverdue starts, when the service starts, the jobs whose last run is
+	// older than their schedule or that never ran (default true), instead of
+	// waiting a whole interval.
+	RunOverdue *bool `yaml:"run_overdue"`
 }
 
 // Politeness limits how hard the service hits each site.
@@ -228,6 +232,10 @@ func (c *Config) setDefaults() {
 	}
 	for i := range c.Jobs {
 		c.jobDefaults(&c.Jobs[i])
+	}
+	if c.RunOverdue == nil {
+		t := true
+		c.RunOverdue = &t
 	}
 	if c.Notify.MaxPerHour == 0 {
 		c.Notify.MaxPerHour = 30

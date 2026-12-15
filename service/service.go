@@ -128,7 +128,56 @@ func (s *Service) Start() error {
 	}
 	s.cron.Start()
 	s.log.Info("scheduler started", "jobs", len(s.jobOrder()))
+	if *s.cfg.RunOverdue {
+		s.startOverdue()
+	}
 	return nil
+}
+
+// overdueGap spaces out the overdue jobs started with the service, so a
+// restart does not open every site at once.
+var overdueGap = 2 * time.Second
+
+// startOverdue starts the jobs that never ran or missed a scheduled run
+// while the service was down, one every overdueGap, in job order.
+func (s *Service) startOverdue() {
+	last, err := s.store.LastRuns()
+	if err != nil {
+		s.log.Error("cannot read the last runs", "err", err)
+		return
+	}
+	now := s.now()
+	var due []string
+	for _, j := range s.jobOrder() {
+		sched, err := cronParser.Parse(j.Schedule)
+		if err != nil {
+			continue
+		}
+		if r, ran := last[j.Name]; ran && sched.Next(r.StartedAt).After(now) {
+			continue
+		}
+		due = append(due, j.Name)
+	}
+	if len(due) == 0 {
+		return
+	}
+	s.log.Info("starting overdue jobs", "jobs", due)
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		for i, name := range due {
+			if i > 0 {
+				select {
+				case <-time.After(overdueGap):
+				case <-s.runCtx.Done():
+					return
+				}
+			}
+			if err := s.start(name, "overdue"); err != nil && !errors.Is(err, ErrJobRunning) {
+				s.log.Warn("cannot start overdue job", "job", name, "err", err)
+			}
+		}
+	}()
 }
 
 // Stop stops scheduling, asks running jobs to finish the article they are on,

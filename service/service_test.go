@@ -81,6 +81,7 @@ func newFakeSite(t *testing.T) *fakeSite {
 func testConfig(t *testing.T, jobs string) *Config {
 	t.Helper()
 	cfg, err := Parse(`
+run_overdue: false
 politeness: {per_host: 4, delay: 1ms, concurrency: 2, timeout: 5s}
 retry: {attempts: 3, backoff: 1ms, later: 1h, max_attempts: 3}
 defaults: {nlp: false}
@@ -332,5 +333,34 @@ func TestDefaultConfig(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != "jobs: []\n# mine\n" {
 		t.Error("replaced an existing file")
+	}
+}
+
+func TestRunOverdue(t *testing.T) {
+	site := newFakeSite(t)
+	cfg := testConfig(t, fmt.Sprintf("  - {name: a, site: %q, schedule: '@yearly', only_homepage: true}\n  - {name: b, site: %q, schedule: '@yearly', only_homepage: true}", site.URL, site.URL))
+	on := true
+	cfg.RunOverdue = &on
+	overdueGap = time.Millisecond
+	s, st := newTestService(t, cfg)
+	// b ran recently: only a, which never ran, is overdue.
+	r, _ := st.StartRun("b", "test", time.Now())
+	_ = st.FinishRun(r)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		last, _ := st.LastRuns()
+		if a, ok := last["a"]; ok && a.FinishedAt != nil {
+			if a.Trigger != "overdue" || last["b"].Trigger != "test" {
+				t.Errorf("runs = %+v", last)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("overdue job a never ran")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

@@ -63,6 +63,10 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   activate_after: 1      # articles a source needs before it is crawled; 0: approve by hand
 #   exclude: []            # domains never made sources
 
+# Start, when the service starts, the jobs that never ran or missed a run
+# while it was down, instead of waiting a whole interval.
+run_overdue: true
+
 # Jobs crawl a news site on a cron schedule and save the articles not saved
 # yet.
 jobs: []

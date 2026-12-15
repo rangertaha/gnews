@@ -193,6 +193,13 @@ terminal); a system service has no desktop to show them on, so use `command`
 there. `newspaper watches` lists the watches and their matches, and
 `ListArticles` with `watch` a watch's articles.
 
+### Starting up
+
+When the service starts, jobs that never ran, or whose last run is older than
+their schedule (it was down when one was due), start right away, two seconds
+apart, instead of waiting a whole interval. Set `run_overdue: false` to wait
+for the schedule.
+
 ### Failures and retries
 
 Every URL that fails is recorded with its cause and the time of its next
