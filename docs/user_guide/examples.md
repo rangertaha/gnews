@@ -157,7 +157,7 @@ func (r *rotating) Download(u string) (string, string, error) {
 Collect a topic every hour, keep everything in SQLite, and query it later:
 
 ```console
-$ newspaper gnews -k "offshore wind" --period 1d --download --db wind.db -of text > /dev/null
+$ newspaper search offshore wind --period 1d --download --db wind.db -of text > /dev/null
 $ newspaper db list --db wind.db --since 2026-12-01
 $ newspaper db export --db wind.db -of csv -o wind.csv
 ```

@@ -57,8 +57,8 @@ The newspaper4k options work as they are: `-u`, `-uf` (URLs from a file), `-us` 
 ```bash
 newspaper -uf urls.txt -of jsonl -o articles.jsonl
 newspaper build https://www.bbc.com --download -n 20 -of text
-newspaper gnews -k "heat pumps" --period 7d
-newspaper gnews --topic SCIENCE --download --db news.db
+newspaper search heat pumps --period 7d
+newspaper search --topic SCIENCE --download --db news.db
 ```
 
 Save results with `--db` (or `NEWSPAPER_DB`), then search them:

@@ -11,6 +11,8 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -431,19 +433,51 @@ func TestBuild(t *testing.T) {
 	})
 }
 
-func TestGNews(t *testing.T) {
-	base := site(t)
+func TestSearch(t *testing.T) {
+	feed := `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
+<item><title>Transit plan approved</title><link>https://news.google.com/rss/articles/a</link>
+<source url="https://www.citypaper.example">City Paper</source></item>
+<item><title>Transit fares frozen</title><link>https://news.google.com/rss/articles/b</link>
+<source url="https://citypaper.example">City Paper</source></item>
+<item><title>Bus lanes open</title><link>https://news.google.com/rss/articles/c</link>
+<source url="https://herald.example">Herald</source></item></channel></rss>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(feed))
+	}))
+	t.Cleanup(srv.Close)
 	old := newspaper.GoogleNewsBaseURL
-	newspaper.GoogleNewsBaseURL = base + "/gnews-rss"
+	newspaper.GoogleNewsBaseURL = srv.URL + "/rss"
 	t.Cleanup(func() { newspaper.GoogleNewsBaseURL = old })
 
-	// The fake site has no Google News endpoint, so the build fails with a
-	// runtime (not usage) error.
-	if r := runCLI(t, "", "gnews", "--keyword", "transit", "--no-decode"); r.code != exitRuntime {
-		t.Errorf("exit %d, want %d", r.code, exitRuntime)
+	r := runCLI(t, "", "search", "transit", "--keep-links")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "Transit plan approved\n  City Paper") {
+		t.Errorf("search = %q", r.stdout)
 	}
-	if r := runCLI(t, "", "gnews", "--start-date", "yesterday"); r.code != exitUsage {
-		t.Errorf("bad date: exit %d, want %d", r.code, exitUsage)
+	r = runCLI(t, "", "search", "transit", "--publishers")
+	mustOK(t, r)
+	if !strings.HasPrefix(r.stdout, "   2  citypaper.example") || !strings.Contains(r.stdout, "herald.example") {
+		t.Errorf("publishers = %q", r.stdout)
+	}
+	r = runCLI(t, "", "gnews", "--keyword", "transit", "--no-decode", "-of", "text") // the old name
+	mustOK(t, r)
+	if len(strings.Fields(r.stdout)) != 3 {
+		t.Errorf("gnews = %q", r.stdout)
+	}
+	for _, args := range [][]string{
+		{"search", "--start-date", "yesterday"},
+		{"search", "x", "--keyword", "y"},
+		{"search", "x", "--provider", "gdelt", "--topic", "SCIENCE"},
+		{"search", "--provider", "nope", "x"},
+	} {
+		if r := runCLI(t, "", args...); r.code != exitUsage {
+			t.Errorf("%v: exit %d, want %d (%s)", args, r.code, exitUsage, r.stderr)
+		}
+	}
+	r = runCLI(t, "", "providers")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "google-news (default) — Google News") || !strings.Contains(r.stdout, "gdelt — GDELT") {
+		t.Errorf("providers = %q", r.stdout)
 	}
 }
 

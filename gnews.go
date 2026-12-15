@@ -3,6 +3,7 @@
 package newspaper
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
@@ -354,4 +355,62 @@ func decodeGNewsID(id string) string {
 		return ""
 	}
 	return u
+}
+
+func init() {
+	RegisterSearchProvider(SearchProviderInfo{
+		Name:  "google-news",
+		Title: "Google News",
+		Description: "Google News's public RSS feeds: top stories, searches, topics, places and publishers, " +
+			"with links resolved to the publishers' URLs. Free and without a key, but not an official API.",
+		Fields: []string{FieldKeyword, FieldTopic, FieldLocation, FieldSite, FieldCountry, FieldLanguage,
+			FieldPeriod, FieldDates, FieldExclude},
+		Topics: GoogleNewsTopics,
+		New:    func(cfg *Config) SearchProvider { return &googleNewsProvider{cfg: cfg} },
+	})
+}
+
+// googleNewsProvider is GoogleNewsSource as a SearchProvider.
+type googleNewsProvider struct{ cfg *Config }
+
+func (p *googleNewsProvider) source(q SearchQuery) (*GoogleNewsSource, GoogleNewsQuery) {
+	g := NewGoogleNewsSource(p.cfg)
+	if q.Country != "" {
+		g.Country = q.Country
+	}
+	if q.Language != "" {
+		g.Language = q.Language
+	}
+	g.Period, g.StartDate, g.EndDate, g.ExcludeWebsites = q.Period, q.Start, q.End, q.Exclude
+	if q.MaxResults > 0 {
+		g.MaxResults = q.MaxResults
+	}
+	g.DecodeURLs = !q.KeepLinks
+	return g, GoogleNewsQuery{Keyword: q.Keyword, Topic: q.Topic, Location: q.Location, Site: q.Site}
+}
+
+// Check builds the feed URL, which catches what the feeds cannot answer.
+func (p *googleNewsProvider) Check(q SearchQuery) error {
+	g, gq := p.source(q)
+	_, err := g.FeedURL(gq)
+	return err
+}
+
+func (p *googleNewsProvider) Search(ctx context.Context, q SearchQuery) ([]SearchResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	g, gq := p.source(q)
+	if err := g.Build(gq); err != nil {
+		return nil, err
+	}
+	out := make([]SearchResult, len(g.Results))
+	for i, r := range g.Results {
+		out[i] = SearchResult{Title: r.Title, URL: r.URL, Published: r.Published, Publisher: r.Publisher,
+			PublisherURL: r.PublisherURL}
+		if r.GoogleURL != r.URL {
+			out[i].ProviderURL = r.GoogleURL
+		}
+	}
+	return out, nil
 }

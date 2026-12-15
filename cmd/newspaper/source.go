@@ -96,43 +96,63 @@ func buildCommand() *cli.Command {
 	}
 }
 
-func gnewsCommand() *cli.Command {
+// searchCommand is "newspaper search"; with hidden set it is the old
+// "newspaper gnews", which always uses Google News.
+func searchCommand(name string, hidden bool) *cli.Command {
 	flags := []cli.Flag{
-		&cli.StringFlag{Name: "keyword", Aliases: []string{"k", "q"}, Usage: "search for `TERMS`"},
-		&cli.StringFlag{Name: "topic", Usage: "one of " + strings.Join(newspaper.GoogleNewsTopics, ", ")},
+		&cli.StringFlag{Name: "provider", Aliases: []string{"p"}, Value: newspaper.DefaultSearchProvider,
+			Sources: cli.EnvVars("NEWSPAPER_PROVIDER"), Usage: "search `PROVIDER` (see newspaper providers)"},
+		&cli.StringFlag{Name: "keyword", Aliases: []string{"k", "q"}, Usage: "search for `TERMS` (or give them as arguments)"},
+		&cli.StringFlag{Name: "topic", Usage: "a provider `TOPIC`, e.g. SCIENCE (see newspaper providers)"},
 		&cli.StringFlag{Name: "location", Usage: "headlines for a `PLACE`"},
 		&cli.StringFlag{Name: "site", Usage: "only articles from `DOMAIN`"},
-		&cli.StringFlag{Name: "country", Value: "US", Usage: "country `CODE`"},
-		&cli.StringFlag{Name: "language", Aliases: []string{"l"}, Value: "en", Usage: "language `CODE`"},
+		&cli.StringFlag{Name: "country", Usage: "country `CODE` (provider default when empty)"},
+		&cli.StringFlag{Name: "language", Aliases: []string{"l"}, Usage: "language `CODE` (provider default when empty)"},
 		&cli.StringFlag{Name: "period", Usage: "only the last `N`h/d/m/y, e.g. 7d"},
 		&cli.StringFlag{Name: "start-date", Usage: "only articles after `YYYY-MM-DD`"},
 		&cli.StringFlag{Name: "end-date", Usage: "only articles before `YYYY-MM-DD`"},
-		&cli.IntFlag{Name: "max-results", Aliases: []string{"n"}, Value: 100, Usage: "maximum results"},
+		&cli.IntFlag{Name: "max-results", Aliases: []string{"n"}, Usage: "maximum results (provider default when 0)"},
 		&cli.StringSliceFlag{Name: "exclude", Usage: "leave out `DOMAIN` (repeatable)"},
-		&cli.BoolFlag{Name: "no-decode", Usage: "keep news.google.com links instead of resolving publisher URLs"},
+		&cli.BoolFlag{Name: "keep-links", Aliases: []string{"no-decode"}, Usage: "keep the provider's links instead of resolving publisher URLs (faster)"},
+		&cli.BoolFlag{Name: "publishers", Usage: "list the publishers found, with how many stories each had, instead of the stories"},
 	}
 	flags = append(flags, downloadFlags()...)
 	return &cli.Command{
-		Name:  "gnews",
-		Usage: "find articles through Google News (top stories, search, topic, location, site)",
+		Name:      name,
+		Hidden:    hidden,
+		Usage:     "find news articles by subject, topic, place or publisher, through a search provider",
+		ArgsUsage: "[WORDS...]",
+		Description: "Searches a news search provider (Google News by default; see newspaper providers)\n" +
+			"and lists the stories found, or downloads them with --download. --publishers\n" +
+			"lists the publishers instead: a quick way to find the news sites covering a subject.",
 		Flags: append(flags, networkFlags()...),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			if cmd.Args().Len() > 0 {
-				return usagef("gnews takes no arguments; use --keyword, --topic, --location, or --site")
+			provider := cmd.String("provider")
+			if hidden {
+				provider = "google-news"
 			}
 			cfg, err := configFrom(cmd)
 			if err != nil {
 				return err
 			}
-			cfg.Language = "" // --language is the Google News edition, not the parse language
-			g := newspaper.NewGoogleNewsSource(cfg)
-			g.Country, g.Language = cmd.String("country"), cmd.String("language")
-			g.Period, g.MaxResults = cmd.String("period"), cmd.Int("max-results")
-			g.ExcludeWebsites, g.DecodeURLs = cmd.StringSlice("exclude"), !cmd.Bool("no-decode")
+			cfg.Language = "" // --language is the search's, not the parse language
+			keyword := cmd.String("keyword")
+			if args := strings.Join(cmd.Args().Slice(), " "); args != "" {
+				if keyword != "" {
+					return usagef("give the search words as arguments or with --keyword, not both")
+				}
+				keyword = args
+			}
+			q := newspaper.SearchQuery{
+				Keyword: keyword, Topic: cmd.String("topic"), Location: cmd.String("location"),
+				Site: cmd.String("site"), Country: cmd.String("country"), Language: cmd.String("language"),
+				Period: cmd.String("period"), MaxResults: cmd.Int("max-results"),
+				Exclude: cmd.StringSlice("exclude"), KeepLinks: cmd.Bool("keep-links") || cmd.Bool("publishers"),
+			}
 			for _, d := range []struct {
 				flag string
 				dst  *time.Time
-			}{{"start-date", &g.StartDate}, {"end-date", &g.EndDate}} {
+			}{{"start-date", &q.Start}, {"end-date", &q.End}} {
 				if v := cmd.String(d.flag); v != "" {
 					t, err := time.Parse("2006-01-02", v)
 					if err != nil {
@@ -141,31 +161,31 @@ func gnewsCommand() *cli.Command {
 					*d.dst = t
 				}
 			}
-			q := newspaper.GoogleNewsQuery{
-				Keyword: cmd.String("keyword"), Topic: cmd.String("topic"),
-				Location: cmd.String("location"), Site: cmd.String("site"),
-			}
-			// FeedURL checks the query without touching the network, so
-			// anything it rejects is a mistake in the arguments.
-			if _, err := g.FeedURL(q); err != nil {
+			// The check needs no network, so what it rejects is a mistake in
+			// the arguments.
+			if err := newspaper.CheckSearchQuery(provider, q); err != nil {
 				return usageError{err}
 			}
-			if err := g.Build(q); err != nil {
+			results, err := newspaper.SearchNews(ctx, provider, cfg, q)
+			if err != nil {
 				return cli.Exit(err.Error(), exitRuntime)
 			}
-			return emit(ctx, cmd, g.Articles, func(w io.Writer, format string) error {
+			if cmd.Bool("publishers") {
+				return writePublishers(cmd, newspaper.Publishers(results))
+			}
+			return emit(ctx, cmd, newspaper.SearchArticles(results, cfg), func(w io.Writer, format string) error {
 				switch format {
 				case "json":
-					return writeJSON(w, g.Results)
+					return writeJSON(w, results)
 				case "text":
-					for _, r := range g.Results {
+					for _, r := range results {
 						if _, err := fmt.Fprintln(w, r.URL); err != nil {
 							return err
 						}
 					}
 					return nil
 				}
-				for _, r := range g.Results {
+				for _, r := range results {
 					date := ""
 					if !r.Published.IsZero() {
 						date = r.Published.Format("2006-01-02") + "  "
@@ -176,6 +196,60 @@ func gnewsCommand() *cli.Command {
 				}
 				return nil
 			})
+		},
+	}
+}
+
+func writePublishers(cmd *cli.Command, pubs []newspaper.Publisher) error {
+	w := cmd.Root().Writer
+	switch cmd.String("output-format") {
+	case "json":
+		return writeJSON(w, pubs)
+	case "text":
+		for _, p := range pubs {
+			if _, err := fmt.Fprintln(w, p.URL); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, p := range pubs {
+		if _, err := fmt.Fprintf(w, "%4d  %-32s %s\n", p.Stories, truncateCell(p.Domain, 32), p.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func truncateCell(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+func providersCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "providers",
+		Usage: "list the news search providers",
+		Flags: []cli.Flag{&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "pretty", Usage: "pretty or json"}},
+		Action: func(_ context.Context, cmd *cli.Command) error {
+			ps := newspaper.SearchProviders()
+			w := cmd.Root().Writer
+			if cmd.String("output-format") == "json" {
+				return writeJSON(w, ps)
+			}
+			for _, p := range ps {
+				def := ""
+				if p.Name == newspaper.DefaultSearchProvider {
+					def = " (default)"
+				}
+				_, _ = fmt.Fprintf(w, "%s%s — %s\n  %s\n  supports: %s\n", p.Name, def, p.Title, p.Description, strings.Join(p.Fields, ", "))
+				if len(p.Topics) > 0 {
+					_, _ = fmt.Fprintf(w, "  topics: %s\n", strings.Join(p.Topics, ", "))
+				}
+			}
+			return nil
 		},
 	}
 }

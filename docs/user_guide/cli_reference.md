@@ -14,7 +14,8 @@ newspaper <command> [options] [arguments...]
 | *(none)*    | extract articles (newspaper4k-compatible); same as `article`         |
 | `article`   | extract one or more articles; URLs may also be given as arguments    |
 | `build`     | discover a site's categories, feeds and article URLs                 |
-| `gnews`     | find articles through Google News                                    |
+| `search`    | find articles by subject through a search provider                   |
+| `providers` | list the search providers                                            |
 | `fulltext`  | print the body of an HTML file, offline                              |
 | `topics`    | LDA topics across several articles                                   |
 | `db`        | query, export and manage saved articles ([storage](storage.md))      |
@@ -122,29 +123,50 @@ $ newspaper build https://www.bbc.com --download -of jsonl > bbc.jsonl
 
 Without `--download`, `-of` is `pretty` (default), `json` or `text` (one URL per line).
 
-### `gnews`
+### `search [WORDS...]`
+
+Finds news articles by subject, topic, place or publisher through a search
+provider: Google News by default, or another with `--provider` (see
+`providers`).
 
 ```console
-$ newspaper gnews                                  # top stories
-$ newspaper gnews -k "heat pumps" --period 7d
-$ newspaper gnews --topic SCIENCE --country GB -l en -n 20
-$ newspaper gnews --site reuters.com --start-date 2026-12-01 --end-date 2026-12-08
-$ newspaper gnews -k election --download -of jsonl --db news.db
+$ newspaper search                                  # top stories
+$ newspaper search heat pumps --period 7d
+$ newspaper search --topic SCIENCE --country GB -l en -n 20
+$ newspaper search --site reuters.com --start-date 2026-12-01 --end-date 2026-12-08
+$ newspaper search election --download -of jsonl --db news.db
+$ newspaper search offshore wind --period 30d --publishers   # who covers it
+$ newspaper search heat pumps -p gdelt --period 7d
 ```
 
 | Option | Description |
 |---|---|
-| `--keyword`, `-k`, `-q` | search terms |
-| `--topic` | `WORLD`, `NATION`, `BUSINESS`, `TECHNOLOGY`, `ENTERTAINMENT`, `SPORTS`, `SCIENCE`, `HEALTH` |
+| `WORDS`, or `--keyword`, `-k`, `-q` | search terms |
+| `--provider`, `-p` | search provider (default `google-news`, or `$NEWSPAPER_PROVIDER`) |
+| `--topic` | one of the provider's topics; for Google News `WORLD`, `NATION`, `BUSINESS`, `TECHNOLOGY`, `ENTERTAINMENT`, `SPORTS`, `SCIENCE`, `HEALTH` |
 | `--location` | headlines for a place |
 | `--site` | one publisher |
-| `--country`, `--language` | edition (default `US`, `en`) |
+| `--country`, `--language` | edition (Google News: default `US`, `en`) |
 | `--period` | last `Nh`, `Nd`, `Nm`, `Ny` |
 | `--start-date`, `--end-date` | `YYYY-MM-DD`; override `--period` |
-| `--max-results`, `-n` | default 100 |
+| `--max-results`, `-n` | the provider's default when 0 (Google News 100, GDELT 100, at most 250) |
 | `--exclude DOMAIN` | repeatable |
-| `--no-decode` | keep `news.google.com` links |
+| `--keep-links` | keep the provider's links instead of resolving the publishers' URLs (faster) |
+| `--publishers` | list the publishers found, most stories first, instead of the stories |
 | `--download` and friends | as for `build` |
+
+A provider that does not support an option says so before searching.
+`newspaper gnews` is the old name; it always uses Google News.
+
+### `providers`
+
+Lists the search providers, which query fields each supports, and their
+topics (`-of json` for scripts).
+
+| Provider | What it is |
+|---|---|
+| `google-news` | Google News's public RSS feeds: top stories, searches, topics, places and publishers, for any country and language edition. Free and without a key, but not an official API. |
+| `gdelt` | The [GDELT Project](https://www.gdeltproject.org)'s DOC 2.0 API: world news from the last three months, with each article's domain and country. Free and documented; it asks for at most one request every five seconds. Supports keyword, site, period (hours or days), dates and exclusions. |
 
 ### `fulltext [FILE|-]`
 

@@ -30,7 +30,9 @@ func newApp() *cli.Command {
 		Commands: []*cli.Command{
 			articleCommand(),
 			buildCommand(),
-			gnewsCommand(),
+			searchCommand("search", false),
+			searchCommand("gnews", true),
+			providersCommand(),
 			fulltextCommand(),
 			topicsCommand(),
 			languagesCommand(),

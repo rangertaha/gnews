@@ -9,13 +9,13 @@ needed.
 ## Saving
 
 Pass `--db PATH` (or set `NEWSPAPER_DB`) to `article`, `build --download`,
-`gnews --download` or `mcp`:
+or `search --download`:
 
 ```console
 $ export NEWSPAPER_DB=~/news.db
 $ newspaper -u https://example.com/2026/12/14/story -of text > /dev/null
 $ newspaper build https://www.theguardian.com --download -n 50 -of text > /dev/null
-$ newspaper gnews --topic SCIENCE --download > /dev/null
+$ newspaper search --topic SCIENCE --download > /dev/null
 ```
 
 The `db` commands read the database given by `--db` or `NEWSPAPER_DB`, or

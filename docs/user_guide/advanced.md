@@ -12,7 +12,7 @@ sources, errs := newspaper.BuildSources(siteURLs, cfg, 4)       // sites
 ```
 
 On the command line, `--threads`/`-t` (default 4) sets the number of parallel
-downloads for `article`, `build --download` and `gnews --download`.
+downloads for `article`, `build --download` and `search --download`.
 
 Downloads are rate-limited per host by `MaxConcurrency`, which also caps how
 many requests one site receives at once.
@@ -47,7 +47,47 @@ top stories. `Site` may be combined with `Keyword`.
 `DecodeGoogleNewsURL(client, link)` decodes one link on its own (`nil` uses a default HTTP client). Set
 `g.DecodeURLs = false` to keep the Google links, which is faster.
 
-From the shell: `newspaper gnews` (see the [CLI reference](cli_reference.md#gnews)).
+From the shell: `newspaper search` (see the [CLI reference](cli_reference.md#search-words)).
+
+## Search providers
+
+Google News is one of several news search providers behind one interface.
+`SearchNews` runs a query on any of them; `Publishers` groups the results by
+news site:
+
+```go
+res, err := newspaper.SearchNews(ctx, "gdelt", nil, newspaper.SearchQuery{
+	Keyword: "heat pumps", Period: "7d", MaxResults: 50,
+})
+if err != nil {
+	log.Fatal(err)
+}
+for _, p := range newspaper.Publishers(res) {
+	fmt.Println(p.Stories, p.Domain, p.Name)
+}
+arts := newspaper.SearchArticles(res, nil) // not downloaded yet
+```
+
+`SearchProviders()` lists them and `CheckSearchQuery` checks a query against
+one without the network: a provider rejects the fields it does not support.
+A provider is a plugin: implement `SearchProvider` and register it, usually
+from an `init` function, as `database/sql` drivers do:
+
+```go
+func init() {
+	newspaper.RegisterSearchProvider(newspaper.SearchProviderInfo{
+		Name:   "my-news",
+		Title:  "My News API",
+		Fields: []string{newspaper.FieldKeyword, newspaper.FieldPeriod},
+		New:    func(cfg *newspaper.Config) newspaper.SearchProvider { return &myNews{cfg} },
+	})
+}
+```
+
+A program that imports the package gets the provider in `SearchNews`, and,
+built into the `newspaper` command, in `newspaper search --provider my-news`,
+the reader and the MCP tools. Providers run in the clients: the server only
+receives the articles and publishers they find.
 
 ## Popular and trending
 
