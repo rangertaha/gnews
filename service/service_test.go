@@ -4,7 +4,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -136,7 +134,6 @@ jobs:
 	}
 
 	for name, text := range map[string]string{
-		"no jobs":       `listen: x`,
 		"unknown field": "jobs: [{name: a, site: 'https://a.example', schedule: '@hourly', colour: red}]",
 		"both kinds":    "jobs: [{name: a, site: 'https://a.example', gnews: {keyword: x}, schedule: '@hourly'}]",
 		"neither kind":  "jobs: [{name: a, schedule: '@hourly'}]",
@@ -155,14 +152,14 @@ jobs:
 }
 
 func TestLoadExpandsEnv(t *testing.T) {
-	t.Setenv("TEST_NEWSPAPER_TOKEN", "s3cret")
+	t.Setenv("TEST_NEWSPAPER_DB", "/srv/news.db")
 	p := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(p, []byte("api_token: ${TEST_NEWSPAPER_TOKEN}\njobs: [{name: a, site: 'https://a.example', schedule: '@hourly'}]\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("database: ${TEST_NEWSPAPER_DB}\njobs: [{name: a, site: 'https://a.example', schedule: '@hourly'}]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(p)
-	if err != nil || cfg.APIToken != "s3cret" {
-		t.Fatalf("token = %q, %v", cfg.APIToken, err)
+	if err != nil || cfg.Database != "/srv/news.db" {
+		t.Fatalf("database = %q, %v", cfg.Database, err)
 	}
 }
 
@@ -258,10 +255,9 @@ func TestNoOverlappingRuns(t *testing.T) {
 	}
 }
 
-func TestAPI(t *testing.T) {
+func TestHTTP(t *testing.T) {
 	site := newFakeSite(t)
 	cfg := testConfig(t, fmt.Sprintf("  - {name: fake, site: %q, schedule: '@hourly', only_homepage: true}", site.URL))
-	cfg.APIToken = "s3cret"
 	s, _ := newTestService(t, cfg)
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
@@ -270,15 +266,11 @@ func TestAPI(t *testing.T) {
 	api := httptest.NewServer(s.Handler(nil))
 	t.Cleanup(api.Close)
 
-	type reply struct {
-		StatusCode int
-		Header     http.Header
-	}
-	call := func(method, path string, auth bool) (reply, string) {
+	call := func(method, path, ctype, body string) (int, string) {
 		t.Helper()
-		req, _ := http.NewRequest(method, api.URL+path, nil)
-		if auth {
-			req.Header.Set("Authorization", "Bearer s3cret")
+		req, _ := http.NewRequest(method, api.URL+path, strings.NewReader(body))
+		if ctype != "" {
+			req.Header.Set("Content-Type", ctype)
 		}
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -286,174 +278,53 @@ func TestAPI(t *testing.T) {
 		}
 		defer res.Body.Close()
 		b, _ := io.ReadAll(res.Body)
-		return reply{res.StatusCode, res.Header}, string(b)
+		return res.StatusCode, string(b)
 	}
-
-	if res, _ := call("GET", "/healthz", false); res.StatusCode != 200 {
-		t.Errorf("healthz = %d", res.StatusCode)
-	}
-	if res, _ := call("GET", "/readyz", false); res.StatusCode != 200 {
-		t.Errorf("readyz = %d", res.StatusCode)
-	}
-	if res, body := call("GET", "/api/v1/articles", false); res.StatusCode != 401 ||
-		res.Header.Get("Content-Type") != "application/problem+json" || res.Header.Get("WWW-Authenticate") == "" {
-		t.Errorf("no token: %d %s", res.StatusCode, body)
-	}
-
-	res, body := call("GET", "/api/v1/articles?limit=10", true)
-	var list ArticleList
-	if err := json.Unmarshal([]byte(body), &list); err != nil || res.StatusCode != 200 || list.Total != 2 || len(list.Articles) != 2 {
-		t.Fatalf("articles: %d %v %s", res.StatusCode, err, body)
-	}
-	if res, body := call("GET", fmt.Sprintf("/api/v1/articles/%d", list.Articles[0].ID), true); res.StatusCode != 200 || !strings.Contains(body, `"text"`) {
-		t.Errorf("article: %d", res.StatusCode)
-	}
-	for path, want := range map[string]int{
-		"/api/v1/articles/99999":       404,
-		"/api/v1/articles/abc":         400,
-		"/api/v1/articles?limit=0":     400,
-		"/api/v1/articles?since=today": 400,
-		"/api/v1/articles?order=size":  400,
-		"/api/v1/jobs/nope/runs":       404,
-		"/api/v1/nothing":              404,
-	} {
-		if res, body := call("GET", path, true); res.StatusCode != want || !strings.Contains(body, `"status"`) {
-			t.Errorf("%s = %d, want %d (%s)", path, res.StatusCode, want, body)
+	for path, want := range map[string]int{"/healthz": 200, "/readyz": 200, "/metrics": 200, "/api/v1/articles": 404} {
+		if code, _ := call("GET", path, "", ""); code != want {
+			t.Errorf("GET %s = %d, want %d", path, code, want)
 		}
 	}
-
-	res, body = call("GET", "/api/v1/jobs", true)
-	if res.StatusCode != 200 || !strings.Contains(body, `"next_run"`) || !strings.Contains(body, `"saved": 2`) {
-		t.Errorf("jobs: %d %s", res.StatusCode, body)
-	}
-	if res, _ := call("GET", "/api/v1/sources", true); res.StatusCode != 200 {
-		t.Errorf("sources = %d", res.StatusCode)
-	}
-	if res, body := call("GET", "/api/v1/failures", true); res.StatusCode != 200 || !strings.Contains(body, gonePath) {
-		t.Errorf("failures: %d %s", res.StatusCode, body)
+	if _, body := call("GET", "/metrics", "", ""); !strings.Contains(body, "newspaper_articles_saved_total") {
+		t.Error("metrics without newspaper_articles_saved_total")
 	}
 
-	site.slow = make(chan struct{})
-	var once sync.Once
-	release := func() { once.Do(func() { close(site.slow) }) }
-	t.Cleanup(release)
-	if res, _ := call("POST", "/api/v1/jobs/fake/run", true); res.StatusCode != 202 || res.Header.Get("Location") == "" {
-		t.Errorf("run = %d", res.StatusCode)
+	// The API answers JSON as well as protobuf, so curl works.
+	code, body := call("POST", "/newspaper.v1.NewspaperService/ListArticles", "application/json", `{"pageSize": 1}`)
+	if code != 200 || !strings.Contains(body, `"totalSize":"2"`) || !strings.Contains(body, `"nextPageToken"`) {
+		t.Errorf("JSON ListArticles: %d %s", code, body)
 	}
-	if res, _ := call("POST", "/api/v1/jobs/fake/run", true); res.StatusCode != 409 {
-		t.Errorf("run while running = %d, want 409", res.StatusCode)
+	code, body = call("POST", "/newspaper.v1.NewspaperService/GetArticle", "application/json", `{"id": "999"}`)
+	if code != 404 || !strings.Contains(body, `"code":"not_found"`) {
+		t.Errorf("JSON GetArticle missing: %d %s", code, body)
 	}
-	release()
-	if res, _ := call("POST", "/api/v1/jobs/nope/run", true); res.StatusCode != 404 {
-		t.Errorf("run unknown = %d", res.StatusCode)
-	}
-
-	if _, body := call("GET", "/metrics", false); !strings.Contains(body, `newspaper_articles_saved_total{job="fake"} 2`) ||
-		!strings.Contains(body, "newspaper_job_run_duration_seconds") {
-		t.Errorf("metrics missing series:\n%s", body)
+	if code, _ := call("POST", "/newspaper.v1.NewspaperService/ListArticles", "text/plain", "x"); code != 415 {
+		t.Errorf("wrong content type: %d", code)
 	}
 }
 
-func TestAPIReaderEndpoints(t *testing.T) {
-	site := newFakeSite(t)
-	cfg := testConfig(t, "  - {name: unused, site: 'https://a.example', schedule: '@yearly'}")
-	s, st := newTestService(t, cfg)
-	api := httptest.NewServer(s.Handler(nil))
-	t.Cleanup(api.Close)
-
-	send := func(method, path, body string) (int, http.Header, string) {
-		t.Helper()
-		req, _ := http.NewRequest(method, api.URL+path, strings.NewReader(body))
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		b, _ := io.ReadAll(res.Body)
-		return res.StatusCode, res.Header, string(b)
+func TestDefaultConfig(t *testing.T) {
+	cfg, err := Parse(DefaultConfig)
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// Fetch one URL.
-	code, hdr, body := send("POST", "/api/v1/articles", fmt.Sprintf(`{"url": %q, "nlp": false}`, site.URL+goodPath))
-	var art store.Article
-	if err := json.Unmarshal([]byte(body), &art); code != 201 || err != nil || art.ID == 0 || hdr.Get("Location") == "" {
-		t.Fatalf("fetch: %d %s", code, body)
+	if len(cfg.Jobs) != 0 || cfg.Listen != DefaultListen || cfg.Socket == "" {
+		t.Errorf("defaults: %+v", cfg)
 	}
-	for b, want := range map[string]int{
-		`{"url": "not a url"}`:                   422,
-		`{"url": "` + site.URL + gonePath + `"}`: 502,
-		`{"link": "x"}`:                          400,
-		`not json`:                               400,
-	} {
-		if code, _, body := send("POST", "/api/v1/articles", b); code != want {
-			t.Errorf("fetch %s = %d, want %d (%s)", b, code, want, body)
-		}
+	path := filepath.Join(t.TempDir(), "etc", "service.yaml")
+	if err := WriteDefaultConfig(path); err != nil {
+		t.Fatal(err)
 	}
-
-	// Mark read and starred, then filter.
-	id := fmt.Sprint(art.ID)
-	if code, _, body := send("PATCH", "/api/v1/articles/"+id, `{"read": true, "starred": true}`); code != 200 ||
-		!strings.Contains(body, `"read": true`) || !strings.Contains(body, `"starred": true`) {
-		t.Errorf("patch: %d %s", code, body)
+	if got, err := Load(path); err != nil || len(got.Jobs) != 0 {
+		t.Errorf("load the written file: %v", err)
 	}
-	if code, _, _ := send("PATCH", "/api/v1/articles/999", `{"read": true}`); code != 404 {
-		t.Errorf("patch missing = %d", code)
+	if err := os.WriteFile(path, []byte("jobs: []\n# mine\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, body := send("GET", "/api/v1/articles?unread=true", ""); !strings.Contains(body, `"total": 0`) {
-		t.Errorf("unread filter: %s", body)
+	if err := WriteDefaultConfig(path); !IsExist(err) {
+		t.Errorf("second write: %v", err)
 	}
-	if _, _, body := send("GET", "/api/v1/articles?starred=true", ""); !strings.Contains(body, `"total": 1`) {
-		t.Errorf("starred filter: %s", body)
-	}
-	if code, _, _ := send("GET", "/api/v1/articles?unread=maybe", ""); code != 400 {
-		t.Errorf("bad bool = %d", code)
-	}
-	if _, _, body := send("GET", "/api/v1/sites", ""); !strings.Contains(body, `"site": "127.0.0.1"`) {
-		t.Errorf("sites: %s", body)
-	}
-
-	// Collect in the background and follow the run.
-	code, hdr, body = send("POST", "/api/v1/collect", fmt.Sprintf(`{"site": %q, "only_homepage": true, "nlp": false}`, site.URL))
-	if code != 202 || !strings.HasPrefix(hdr.Get("Location"), "/api/v1/runs/") {
-		t.Fatalf("collect: %d %s", code, body)
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		_, _, body = send("GET", hdr.Get("Location"), "")
-		if strings.Contains(body, "finished_at") || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	var run store.JobRun
-	_ = json.Unmarshal([]byte(body), &run)
-	if run.FinishedAt == nil || run.Job != CollectJob || run.Found != 3 || run.New != 2 || run.Saved != 1 {
-		t.Errorf("collect run: %s", body)
-	}
-	for b, want := range map[string]int{
-		`{}`: 422,
-		`{"site": "https://a.example", "gnews": {"keyword": "x"}}`: 422,
-		`{"gnews": {"topic": "WEATHER"}}`:                          422,
-		`{"site": "https://a.example", "limit": 9999}`:             422,
-	} {
-		if code, _, body := send("POST", "/api/v1/collect", b); code != want {
-			t.Errorf("collect %s = %d, want %d (%s)", b, code, want, body)
-		}
-	}
-	if code, _, _ := send("GET", "/api/v1/runs/9999", ""); code != 404 {
-		t.Errorf("missing run = %d", code)
-	}
-
-	if code, _, _ := send("DELETE", "/api/v1/articles/"+id, ""); code != 204 {
-		t.Errorf("delete = %d", code)
-	}
-	if code, _, _ := send("DELETE", "/api/v1/articles/"+id, ""); code != 404 {
-		t.Errorf("delete again = %d", code)
-	}
-	if n, _ := st.CountArticles(store.Query{}); n != 1 {
-		t.Errorf("%d articles left, want 1", n)
+	if b, _ := os.ReadFile(path); string(b) != "jobs: []\n# mine\n" {
+		t.Error("replaced an existing file")
 	}
 }

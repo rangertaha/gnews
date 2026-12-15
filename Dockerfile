@@ -30,15 +30,15 @@ LABEL org.opencontainers.image.title="newspaper" \
 COPY --from=build /out/newspaper /usr/bin/newspaper
 COPY --from=build --chown=nonroot:nonroot /out/var/lib/newspaper /var/lib/newspaper
 COPY --from=build --chown=nonroot:nonroot /out/var/cache/newspaper /var/cache/newspaper
-# Mount the configuration at /etc/newspaper/config.yaml and keep the database
+# Mount the configuration at /etc/newspaper/service.yaml and keep the database
 # on a volume at /var/lib/newspaper.
-ENV NEWSPAPER_CONFIG=/etc/newspaper/config.yaml \
+ENV NEWSPAPER_CONFIG=/etc/newspaper/service.yaml \
     NEWSPAPER_DB=/var/lib/newspaper/news.db \
     XDG_CACHE_HOME=/var/cache
 VOLUME ["/var/lib/newspaper"]
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/bin/newspaper"]
-# gRPC is local only: its socket is in the volume, for `tui --server` from
-# another container on the same volume.
-CMD ["serve", "--listen", "0.0.0.0:8080", "--grpc-listen", "unix:/var/lib/newspaper/grpc.sock", "--log-format", "json"]
+# The public HTTP/JSON API on 8080. The local gRPC socket is in the volume,
+# for clients in other containers that mount it.
+CMD ["serve", "--listen", "0.0.0.0:8080", "--socket", "/var/lib/newspaper/newspaper.sock", "--log-format", "json"]

@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
-	"strings"
+	"os"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/urfave/cli/v3"
-	"google.golang.org/grpc"
 
 	"github.com/rangertaha/newspaper/internal/paths"
 	"github.com/rangertaha/newspaper/service"
@@ -28,11 +28,12 @@ const shutdownTimeout = 30 * time.Second
 func serveCommand() *cli.Command {
 	flags := []cli.Flag{
 		&cli.StringFlag{Name: "config", Aliases: []string{"c"}, Sources: cli.EnvVars(paths.EnvConfig),
-			Usage: "configuration `FILE` (default: config.yaml in the user config directory, then " + paths.SystemConfigFile + ")"},
+			Usage: "configuration `FILE` (default: service.yaml in the user config directory, then " + paths.SystemConfigFile + "; created if missing)"},
+		&cli.BoolFlag{Name: "init", Usage: "create the configuration file if it is missing, then exit"},
 		&cli.StringFlag{Name: "db", Sources: cli.EnvVars(paths.EnvDB),
 			Usage: "SQLite database `PATH` (default: the config's database, then news.db in the data directory)"},
-		&cli.StringFlag{Name: "listen", Usage: "serve the HTTP API on `ADDR`, overriding the config's listen"},
-		&cli.StringFlag{Name: "grpc-listen", Usage: "serve the gRPC API on `ADDR` (unix:PATH or a loopback address), overriding the config's grpc_listen"},
+		&cli.StringFlag{Name: "listen", Usage: "serve the public HTTP/JSON API on `ADDR` (or off), overriding the config's listen"},
+		&cli.StringFlag{Name: "socket", Usage: "serve local gRPC clients on the Unix socket `PATH` (or off), overriding the config's socket"},
 		&cli.BoolFlag{Name: "check", Usage: "check the configuration and exit"},
 		&cli.BoolFlag{Name: "once", Usage: "run every job once, then exit (no scheduler, no API)"},
 		&cli.StringFlag{Name: "log-format", Value: "text", Usage: "text or json"},
@@ -41,7 +42,8 @@ func serveCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "serve",
 		Usage: "run as a service: crawl sites and Google News on a schedule and serve the results over HTTP",
-		Description: "Jobs, schedules and limits come from a YAML configuration file; see\n" +
+		Description: "Jobs, schedules and limits come from a YAML configuration file, created\n" +
+			"with the defaults on first run; see\n" +
 			"https://rangertaha.github.io/newspaper/user_guide/service.html for the format.\n" +
 			"Network flags set the defaults for every request the jobs make.",
 		Flags:  append(flags, networkFlags()...),
@@ -54,11 +56,22 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	cfgPath, tried, err := paths.FindConfig(cmd.String("config"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return usagef("no configuration file: pass --config FILE (looked in %s)", strings.Join(tried, ", "))
-	} else if err != nil {
+	cfgPath, _, err := paths.FindConfig(cmd.String("config"))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// First run: write the defaults, to edit later.
+	case err != nil:
 		return cli.Exit(err.Error(), exitRuntime)
+	}
+	if _, serr := os.Stat(cfgPath); errors.Is(serr, fs.ErrNotExist) {
+		if err := service.WriteDefaultConfig(cfgPath); err != nil && !service.IsExist(err) {
+			return cli.Exit(fmt.Sprintf("creating %s: %v", cfgPath, err), exitRuntime)
+		} else if err == nil {
+			log.Info("created configuration", "file", cfgPath)
+		}
+	}
+	if cmd.Bool("init") {
+		return nil
 	}
 	cfg, err := service.Load(cfgPath)
 	if err != nil {
@@ -67,13 +80,8 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 	if l := cmd.String("listen"); l != "" {
 		cfg.Listen = l
 	}
-	if l := cmd.String("grpc-listen"); l != "" {
-		if l != service.GRPCOff {
-			if err := service.CheckGRPCAddr(l); err != nil {
-				return usagef("--grpc-listen %q: %v", l, err)
-			}
-		}
-		cfg.GRPCListen = l
+	if p := cmd.String("socket"); p != "" {
+		cfg.Socket = p
 	}
 	if cmd.Bool("check") {
 		_, err := fmt.Fprintf(cmd.Root().Writer, "%s: OK, %d jobs\n", cfgPath, len(cfg.Jobs))
@@ -105,35 +113,38 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 		return svc.RunAll(ctx)
 	}
 
-	var srv *http.Server
+	var mcpHandler http.Handler
+	if cfg.MCP {
+		m := newMCPServer(netCfg, false, st)
+		mcpHandler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return m }, nil)
+	}
+	var servers []*http.Server
 	errc := make(chan error, 2) // one per server
-	if cfg.Listen != "" {
-		var mcpHandler http.Handler
-		if cfg.MCP {
-			m := newMCPServer(netCfg, false, st)
-			mcpHandler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return m }, nil)
-		}
-		srv = svc.Server(cfg.Listen, mcpHandler)
+	serveOn := func(srv *http.Server, l net.Listener, msg string, args ...any) {
+		servers = append(servers, srv)
 		go func() {
-			log.Info("API listening", "addr", "http://"+cfg.Listen, "mcp", cfg.MCP, "auth", cfg.APIToken != "")
-			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Info(msg, args...)
+			if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errc <- err
 			}
 		}()
 	}
-	var gsrv *grpc.Server
-	if cfg.GRPCListen != "" && cfg.GRPCListen != service.GRPCOff {
-		lis, err := service.ListenGRPC(cfg.GRPCListen)
+	if cfg.Socket != service.Off {
+		l, err := service.ListenSocket(cfg.Socket)
 		if err != nil {
-			return cli.Exit("grpc_listen: "+err.Error(), exitRuntime)
+			return cli.Exit("socket: "+err.Error(), exitRuntime)
 		}
-		gsrv = svc.GRPCServer()
-		go func() {
-			log.Info("gRPC listening", "addr", cfg.GRPCListen)
-			if err := gsrv.Serve(lis); err != nil {
-				errc <- err
+		serveOn(svc.LocalServer(mcpHandler), l, "local gRPC listening", "socket", cfg.Socket)
+	}
+	if cfg.Listen != service.Off {
+		l, err := net.Listen("tcp", cfg.Listen)
+		if err != nil {
+			for _, srv := range servers {
+				_ = srv.Close()
 			}
-		}()
+			return cli.Exit("listen: "+err.Error(), exitRuntime)
+		}
+		serveOn(svc.Server(cfg.Listen, mcpHandler), l, "public HTTP/JSON listening", "url", "http://"+cfg.Listen, "mcp", cfg.MCP)
 	}
 	if err := svc.Start(); err != nil {
 		return cli.Exit(err.Error(), exitRuntime)
@@ -144,8 +155,8 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 		log.Info("shutting down")
 	case err := <-errc:
 		log.Error("API server failed", "err", err)
-		if gsrv != nil {
-			gsrv.Stop()
+		for _, srv := range servers {
+			_ = srv.Close()
 		}
 		ctx = context.Background()
 		defer func() { _ = svc.Stop(ctx) }()
@@ -153,13 +164,10 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if srv != nil {
+	for _, srv := range servers {
 		if err := srv.Shutdown(sctx); err != nil {
 			log.Warn("API shutdown", "err", err)
 		}
-	}
-	if gsrv != nil {
-		svc.StopGRPC(sctx, gsrv)
 	}
 	if err := svc.Stop(sctx); err != nil {
 		log.Warn("jobs did not finish in time", "err", err)

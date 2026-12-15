@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: MIT
 
-// Package client talks to a running newspaper serve over its gRPC API.
+// Package client talks to newspaper servers (newspaper serve): over gRPC on
+// a server's local Unix socket, or over HTTP with JSON bodies to a server
+// elsewhere.
 //
-// The server only accepts clients on the same machine, over a Unix socket
-// or a loopback address, and needs no credentials:
+// The servers a user reads from are listed in the client configuration,
+// client.yaml in the user's config directory, which LoadConfig creates on
+// first use:
 //
-//	c, err := client.Dial("") // the default socket, or $NEWSPAPER_SERVER
+//	cfg, err := client.LoadConfig("")
 //	if err != nil {
 //		return err
 //	}
-//	defer c.Close()
+//	srv, err := cfg.Server("") // the default: $NEWSPAPER_SERVER, else the first
+//	if err != nil {
+//		return err
+//	}
+//	c, err := client.New(srv.URL)
+//	if err != nil {
+//		return err
+//	}
 //	for a, err := range c.Articles(ctx, client.ListOptions{Search: "heat pumps"}) {
 //		if err != nil {
 //			return err
@@ -17,29 +27,32 @@
 //		fmt.Println(a.Title)
 //	}
 //
-// Errors from the server can be checked with errors.Is against ErrNotFound,
-// ErrInvalidArgument, ErrConflict and ErrUnavailable. RPC gives the
-// generated stub for anything this package does not wrap.
+// A server is "unix:PATH" (gRPC, protobuf), "http://host:port" or
+// "https://host" (JSON), or "local" for the service on this machine. There
+// is no authentication. Errors from a server can be checked with
+// errors.Is against ErrNotFound, ErrInvalidArgument, ErrConflict and
+// ErrUnavailable. RPC gives the generated client for anything this package
+// does not wrap.
 package client
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"iter"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/status"
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
+	"github.com/rangertaha/newspaper/api/newspaper/v1/newspaperv1connect"
 	"github.com/rangertaha/newspaper/internal/paths"
 )
 
@@ -51,105 +64,130 @@ var (
 	ErrUnavailable     = errors.New("unavailable") // server down or shutting down, or a site failed
 )
 
-// Client is a connection to a newspaper server. It is safe for concurrent
-// use.
+// Client is a connection to one newspaper server. It is safe for
+// concurrent use.
 type Client struct {
-	conn   *grpc.ClientConn
-	rpc    pb.NewspaperServiceClient
-	health healthpb.HealthClient
-	addr   string
+	http   *http.Client
+	rpc    newspaperv1connect.NewspaperServiceClient
+	base   string // HTTP base URL; http://localhost for a socket
+	target string
 }
 
-// DefaultAddr is the address Dial("") uses: $NEWSPAPER_SERVER if set, else
-// the default Unix socket of newspaper serve.
-func DefaultAddr() (string, error) {
-	if a := os.Getenv(paths.EnvServer); a != "" {
-		return a, nil
+// New returns a client for the server at target: "unix:PATH" for a local
+// server's socket, spoken to with gRPC; "http://host:port" or
+// "https://host" for a server elsewhere, spoken to with JSON over HTTP; or
+// "local" for LocalSocket. It does not connect until the first call; Ping
+// checks the server is there.
+func New(target string) (*Client, error) {
+	if target == "local" {
+		target = "unix:" + LocalSocket()
 	}
-	sock, err := paths.DefaultSocket()
-	if err != nil {
-		return "", err
+	if path, ok := strings.CutPrefix(target, "unix:"); ok {
+		path = strings.TrimPrefix(path, "//")
+		if !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("%w: server %q: want unix:/absolute/path", ErrInvalidArgument, target)
+		}
+		tr := &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", path)
+			},
+			Protocols: new(http.Protocols),
+		}
+		tr.Protocols.SetUnencryptedHTTP2(true) // gRPC needs HTTP/2
+		h := &http.Client{Transport: tr}
+		const base = "http://localhost"
+		return &Client{http: h, base: base, target: "unix:" + path,
+			rpc: newspaperv1connect.NewNewspaperServiceClient(h, base, connect.WithGRPC())}, nil
 	}
-	return "unix:" + sock, nil
+	u, err := url.Parse(strings.TrimRight(target, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("%w: server %q: want unix:PATH, http://host:port or https://host", ErrInvalidArgument, target)
+	}
+	h := &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	base := u.String()
+	return &Client{http: h, base: base, target: base,
+		rpc: newspaperv1connect.NewNewspaperServiceClient(h, base, connect.WithProtoJSON())}, nil
 }
 
-// Dial connects to a server at addr: "unix:PATH" for a Unix socket, or
-// "host:port". An empty addr means DefaultAddr. The connection is made
-// lazily; call Ping to check the server is there. opts are passed to
-// grpc.NewClient after the defaults.
-func Dial(addr string, opts ...grpc.DialOption) (*Client, error) {
-	if addr == "" {
-		var err error
-		if addr, err = DefaultAddr(); err != nil {
-			return nil, err
+// LocalSocket is the socket of the newspaper service on this machine: the
+// user's own service if its socket exists, else the system service's.
+func LocalSocket() string {
+	user, err := paths.DefaultSocket()
+	if err == nil {
+		if fi, err := os.Stat(user); err == nil && fi.Mode()&os.ModeSocket != 0 {
+			return user
 		}
 	}
-	target := addr
-	if path, ok := strings.CutPrefix(addr, "unix:"); ok && strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") {
-		target = "unix://" + path // gRPC's form for an absolute path: unix:///run/…
+	if fi, err := os.Stat(paths.SystemSocket); err == nil && fi.Mode()&os.ModeSocket != 0 {
+		return paths.SystemSocket
 	}
-	opts = append([]grpc.DialOption{
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(64 << 20)),
-	}, opts...)
-	conn, err := grpc.NewClient(target, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("newspaper client: %w", err)
+	if user != "" {
+		return user
 	}
-	return &Client{conn: conn, rpc: pb.NewNewspaperServiceClient(conn), health: healthpb.NewHealthClient(conn), addr: addr}, nil
+	return paths.SystemSocket
 }
 
-// Close closes the connection.
-func (c *Client) Close() error { return c.conn.Close() }
+// Close releases idle connections.
+func (c *Client) Close() error {
+	c.http.CloseIdleConnections()
+	return nil
+}
 
-// Addr is the address the client was dialled with.
-func (c *Client) Addr() string { return c.addr }
+// Target is the server: "unix:PATH" or its base URL.
+func (c *Client) Target() string { return c.target }
 
-// RPC is the generated gRPC client, for calls this package does not wrap.
-func (c *Client) RPC() pb.NewspaperServiceClient { return c.rpc }
+// RPC is the generated client, for calls this package does not wrap.
+func (c *Client) RPC() newspaperv1connect.NewspaperServiceClient { return c.rpc }
 
-// Ping checks that the server is up and serving.
+// Ping checks that the server is up and its database answers.
 func (c *Client) Ping(ctx context.Context) error {
-	r, err := c.health.Check(ctx, &healthpb.HealthCheckRequest{Service: pb.NewspaperService_ServiceDesc.ServiceName})
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/readyz", nil)
 	if err != nil {
-		return convert(err)
+		return err
 	}
-	if r.GetStatus() != healthpb.HealthCheckResponse_SERVING {
-		return fmt.Errorf("%w: %s", ErrUnavailable, r.GetStatus())
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%w: %s: %s", ErrUnavailable, c.target, resp.Status)
 	}
 	return nil
 }
 
-// convert maps a gRPC status to the package's errors, keeping the message.
+// convert maps a Connect error to the package's errors, keeping the
+// message.
 func convert(err error) error {
 	if err == nil {
 		return nil
 	}
-	st, ok := status.FromError(err)
-	if !ok {
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
 		return err
 	}
 	var kind error
-	switch st.Code() {
-	case codes.NotFound:
+	switch ce.Code() {
+	case connect.CodeNotFound:
 		kind = ErrNotFound
-	case codes.InvalidArgument:
+	case connect.CodeInvalidArgument:
 		kind = ErrInvalidArgument
-	case codes.FailedPrecondition, codes.AlreadyExists, codes.Aborted:
+	case connect.CodeFailedPrecondition, connect.CodeAlreadyExists, connect.CodeAborted:
 		kind = ErrConflict
-	case codes.Unavailable:
+	case connect.CodeUnavailable:
 		kind = ErrUnavailable
-	case codes.Canceled:
-		return fmt.Errorf("%w: %s", context.Canceled, st.Message())
-	case codes.DeadlineExceeded:
-		return fmt.Errorf("%w: %s", context.DeadlineExceeded, st.Message())
+	case connect.CodeCanceled:
+		return fmt.Errorf("%w: %s", context.Canceled, ce.Message())
+	case connect.CodeDeadlineExceeded:
+		return fmt.Errorf("%w: %s", context.DeadlineExceeded, ce.Message())
 	default:
 		return err
 	}
-	if st.Message() == kind.Error() {
+	if ce.Message() == "" || ce.Message() == kind.Error() {
 		return kind
 	}
-	return fmt.Errorf("%w: %s", kind, st.Message())
+	return fmt.Errorf("%w: %s", kind, ce.Message())
 }
 
 // Article is a saved article.
@@ -506,17 +544,14 @@ func (c *Client) Watch(ctx context.Context, id uint64) iter.Seq2[*Run, error] {
 			yield(nil, convert(err))
 			return
 		}
-		for {
-			r, err := stream.Recv()
-			if err != nil {
-				if !errors.Is(err, io.EOF) {
-					yield(nil, convert(err))
-				}
+		defer func() { _ = stream.Close() }()
+		for stream.Receive() {
+			if !yield(fromRun(stream.Msg().GetRun()), nil) {
 				return
 			}
-			if !yield(fromRun(r.GetRun()), nil) {
-				return
-			}
+		}
+		if err := stream.Err(); err != nil {
+			yield(nil, convert(err))
 		}
 	}
 }
@@ -558,6 +593,37 @@ func (c *Client) Failures(ctx context.Context, n int) ([]Failure, error) {
 	for i, f := range r.GetFailures() {
 		out[i] = Failure{URL: f.GetUrl(), Host: f.GetHost(), Job: f.GetJob(), Attempts: int(f.GetAttempts()),
 			Cause: f.GetCause(), LastError: f.GetLastError(), NextAttempt: toTime(f.GetNextAttemptTime()), GaveUp: f.GetGaveUp()}
+	}
+	return out, nil
+}
+
+// Source is a news site that has been built.
+type Source struct {
+	ID           uint64
+	URL          string
+	Domain       string
+	Brand        string
+	Description  string
+	Favicon      string
+	LogoURL      string
+	Categories   []string
+	Feeds        []string
+	ArticleCount int
+	Updated      time.Time
+}
+
+// Sources returns the news sites that have been built.
+func (c *Client) Sources(ctx context.Context) ([]Source, error) {
+	r, err := c.rpc.ListSources(ctx, &pb.ListSourcesRequest{})
+	if err != nil {
+		return nil, convert(err)
+	}
+	out := make([]Source, len(r.GetSources()))
+	for i, s := range r.GetSources() {
+		out[i] = Source{ID: s.GetId(), URL: s.GetUrl(), Domain: s.GetDomain(), Brand: s.GetBrand(),
+			Description: s.GetDescription(), Favicon: s.GetFavicon(), LogoURL: s.GetLogoUrl(),
+			Categories: s.GetCategories(), Feeds: s.GetFeeds(), ArticleCount: int(s.GetArticleCount()),
+			Updated: toTime(s.GetUpdateTime())}
 	}
 	return out, nil
 }

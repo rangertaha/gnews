@@ -8,26 +8,32 @@ Star articles, mark them read, and add new ones without leaving the shell.
 ```console
 $ newspaper tui                      # the running service, else news.db in the data directory
 $ newspaper tui --db ~/news.db       # a database, without the service
-$ newspaper tui --server unix:/run/newspaper/grpc.sock
+$ newspaper tui --server home         # a server named in client.yaml
 ```
 
 ![The article table](../_static/tui-table.svg)
 
 ![Reading an article in the pane beside the table](../_static/tui-pane.svg)
 
-When [`newspaper serve`](service.md) is running, the reader connects to it
-through the [gRPC client](service.md#go-client), on its default socket or the
-address in `--server` or `$NEWSPAPER_SERVER`. The service then does the
-reading, writing and downloading, so the reader and the scheduled jobs never
-contend for the database.
+The reader reads from the servers listed in `client.yaml` in your config
+directory (`~/.config/newspaper/client.yaml`), through the
+[Go client](service.md#go-client). The file is created on first run with one
+server, `local`: the [`newspaper serve`](service.md) on this machine, over
+its socket. Add others, on other machines, by URL:
 
-When no service answers, or with `--db`, the reader opens the database itself:
-`news.db` in the data directory, the same one the service and the `db`
-commands use (see [Files](service.md#files)), created if it is missing. The
-status bar shows which: the socket address or the database path.
+```yaml
+servers:
+  - name: local
+    url: local
+  - name: home
+    url: http://nas.lan:8080
+```
 
-The gRPC API is local only, so to read what a server collects on another
-machine, run the reader there, e.g. over SSH.
+The first server is the default; `--server NAME` (or `$NEWSPAPER_SERVER`)
+picks another, and also takes a URL or `unix:PATH`. When the default server
+does not answer, or with `--db`, the reader opens the database itself:
+`news.db` in the data directory (see [Files](service.md#files)). The status
+bar shows which.
 
 ## Screens
 

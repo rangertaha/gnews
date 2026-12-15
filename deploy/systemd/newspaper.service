@@ -1,14 +1,13 @@
 # systemd unit for newspaper serve.
 #
 #   sudo install -Dm644 deploy/systemd/newspaper.service /etc/systemd/system/newspaper.service
-#   sudo install -Dm640 deploy/config.example.yaml /etc/newspaper/config.yaml
 #   sudo systemctl daemon-reload && sudo systemctl enable --now newspaper
 #
-# Secrets such as NEWSPAPER_API_TOKEN go in /etc/newspaper/env (mode 600).
-# The database is kept in /var/lib/newspaper (StateDirectory), the download
-# cache in /var/cache/newspaper (CacheDirectory), and the gRPC socket is
-# /run/newspaper/grpc.sock (RuntimeDirectory): read with
-# sudo newspaper tui --server unix:/run/newspaper/grpc.sock
+# The first start writes a default /etc/newspaper/service.yaml; edit it and
+# restart. The database is kept in /var/lib/newspaper (StateDirectory), the
+# download cache in /var/cache/newspaper (CacheDirectory). Local clients of
+# every user connect to /run/newspaper/newspaper.sock (RuntimeDirectory),
+# which newspaper tui finds by itself.
 
 [Unit]
 Description=newspaper news crawler and API
@@ -18,7 +17,9 @@ Wants=network-online.target
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/newspaper serve --config ${CONFIGURATION_DIRECTORY}/config.yaml --log-format json
+# "+" runs as root: the service itself cannot write /etc.
+ExecStartPre=+/usr/bin/newspaper serve --config /etc/newspaper/service.yaml --init
+ExecStart=/usr/bin/newspaper serve --config ${CONFIGURATION_DIRECTORY}/service.yaml --log-format json
 EnvironmentFile=-/etc/newspaper/env
 Restart=on-failure
 RestartSec=10s
@@ -29,6 +30,7 @@ ConfigurationDirectory=newspaper
 StateDirectory=newspaper
 CacheDirectory=newspaper
 RuntimeDirectory=newspaper
+RuntimeDirectoryMode=0755
 Environment=XDG_CACHE_HOME=%C
 
 # Hardening.

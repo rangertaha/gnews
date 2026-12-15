@@ -370,28 +370,28 @@ func TestRemoteBackend(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := service.New(cfg, st, nil, nil)
-	sock := filepath.Join(t.TempDir(), "grpc.sock")
-	lis, err := service.ListenGRPC("unix:" + sock)
+	sock := filepath.Join(t.TempDir(), "newspaper.sock")
+	lis, err := service.ListenSocket(sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := svc.GRPCServer()
+	srv := svc.LocalServer(nil)
 	go func() { _ = srv.Serve(lis) }()
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		svc.StopGRPC(ctx, srv)
+		_ = srv.Shutdown(ctx)
 		_ = svc.Stop(ctx)
 	}()
-	c, err := client.Dial("unix:" + sock)
+	c, err := client.New("unix:" + sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := NewRemote(c)
+	r := NewRemote(c, "test")
 	defer func() { _ = r.Close() }()
 
 	h := newHarness(t, r, 120)
-	h.see("3 articles", "Heat pumps", "unix:"+sock)
+	h.see("3 articles", "Heat pumps", "test · unix:"+sock)
 	h.keys("enter")
 	h.see("Heat pumps outsold gas boilers for the first time.", "Installers expect", "Ofgem")
 	if !get(t, st, heatURL).Read {
@@ -432,16 +432,16 @@ func TestRemotePaging(t *testing.T) {
 	}
 	cfg, _ := service.Parse("jobs: [{name: x, site: 'https://x.example', schedule: '@yearly'}]\n")
 	svc := service.New(cfg, st, nil, nil)
-	sock := filepath.Join(t.TempDir(), "grpc.sock")
-	lis, err := service.ListenGRPC("unix:" + sock)
+	sock := filepath.Join(t.TempDir(), "newspaper.sock")
+	lis, err := service.ListenSocket(sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := svc.GRPCServer()
+	srv := svc.LocalServer(nil)
 	go func() { _ = srv.Serve(lis) }()
-	defer srv.Stop()
-	c, _ := client.Dial("unix:" + sock)
-	r := NewRemote(c)
+	defer func() { _ = srv.Close() }()
+	c, _ := client.New("unix:" + sock)
+	r := NewRemote(c, "test")
 	defer func() { _ = r.Close() }()
 	ctx := context.Background()
 

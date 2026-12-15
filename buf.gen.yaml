@@ -6,8 +6,10 @@ plugins:
   - local: protoc-gen-go
     out: api
     opt: paths=source_relative
-  - local: protoc-gen-go-grpc
+  - local: protoc-gen-connect-go
     out: api
-    opt: paths=source_relative
+    opt:
+      - paths=source_relative
+      - simple
 inputs:
   - directory: proto

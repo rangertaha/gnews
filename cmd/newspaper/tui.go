@@ -18,19 +18,22 @@ import (
 
 func tuiCommand() *cli.Command {
 	flags := []cli.Flag{
-		&cli.StringFlag{Name: "server", Sources: cli.EnvVars(paths.EnvServer),
-			Usage: "read from the newspaper serve at gRPC `ADDR` (unix:PATH or host:port; default: its socket, if it is running)"},
+		&cli.StringFlag{Name: "server", Aliases: []string{"s"}, Sources: cli.EnvVars(paths.EnvServer),
+			Usage: "read from the server `NAME` in client.yaml, or a URL or unix:PATH (default: the first server)"},
+		&cli.StringFlag{Name: "client-config", Sources: cli.EnvVars(client.EnvConfig),
+			Usage: "client configuration `FILE` (default: client.yaml in the user config directory, created if missing)"},
 		&cli.StringFlag{Name: "db", Sources: cli.EnvVars(paths.EnvDB),
-			Usage: "read the SQLite database at `PATH` directly, without a server (default: news.db in the data directory)"},
+			Usage: "read the SQLite database at `PATH` directly, without a server"},
 	}
 	return &cli.Command{
 		Name:  "tui",
 		Usage: "read saved articles in the terminal",
-		Description: "Browse, search and read saved articles. The reader connects to a running\n" +
-			"newspaper serve over gRPC (its default socket, or --server); when none is\n" +
-			"running, or with --db, it opens the database itself. Add articles by URL,\n" +
-			"refresh sites and search Google News from inside the reader. Press ? for\n" +
-			"the keys.",
+		Description: "Browse, search and read saved articles from a newspaper server: the\n" +
+			"servers are listed in client.yaml (created on first run), the first is\n" +
+			"the default, and --server picks another. When the default server does\n" +
+			"not answer, or with --db, the reader opens the database itself. Add\n" +
+			"articles by URL, refresh sites and search Google News from inside the\n" +
+			"reader. Press ? for the keys.",
 		Flags:  append(flags, networkFlags()...),
 		Action: tuiAction,
 	}
@@ -39,10 +42,10 @@ func tuiCommand() *cli.Command {
 // pingTimeout bounds how long the reader waits to find a server.
 const pingTimeout = 3 * time.Second
 
-// dialServer connects to the server at addr ("" for the default socket) and
-// checks it answers.
-func dialServer(ctx context.Context, addr string) (*client.Client, error) {
-	c, err := client.Dial(addr)
+// connect returns a client for target ("unix:PATH", a URL or "local") once
+// the server answers.
+func connect(ctx context.Context, target string) (*client.Client, error) {
+	c, err := client.New(target)
 	if err != nil {
 		return nil, err
 	}
@@ -60,18 +63,23 @@ func tuiAction(ctx context.Context, cmd *cli.Command) error {
 		return usagef("pass --server or --db, not both")
 	}
 	var b tui.Backend
-	switch {
-	case cmd.IsSet("server"):
-		c, err := dialServer(ctx, cmd.String("server"))
+	if !cmd.IsSet("db") {
+		ccfg, err := client.LoadConfig(cmd.String("client-config"))
 		if err != nil {
-			return cli.Exit(fmt.Sprintf("no newspaper server at %s: %v", cmd.String("server"), err), exitRuntime)
+			return cli.Exit(err.Error(), exitUsage)
 		}
-		b = tui.NewRemote(c)
-	case !cmd.IsSet("db"):
-		// The service's socket, if it is running.
-		if c, err := dialServer(ctx, ""); err == nil {
-			b = tui.NewRemote(c)
+		srv, err := ccfg.Server(cmd.String("server"))
+		if err != nil {
+			return usagef("%s", err.Error())
 		}
+		c, err := connect(ctx, srv.URL)
+		switch {
+		case err == nil:
+			b = tui.NewRemote(c, srv.Name)
+		case cmd.IsSet("server"):
+			return cli.Exit(fmt.Sprintf("server %s (%s): %v", srv.Name, srv.URL, err), exitRuntime)
+		}
+		// The default server is not running: read the database directly.
 	}
 	if b == nil {
 		netCfg, err := configFrom(cmd)

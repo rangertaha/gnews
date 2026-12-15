@@ -19,13 +19,16 @@ const app = "newspaper"
 
 // Environment variables that override the defaults.
 const (
-	EnvConfig = "NEWSPAPER_CONFIG" // configuration file
+	EnvConfig = "NEWSPAPER_CONFIG" // service configuration file
 	EnvDB     = "NEWSPAPER_DB"     // SQLite database
-	EnvServer = "NEWSPAPER_SERVER" // gRPC address of a running newspaper serve
+	EnvServer = "NEWSPAPER_SERVER" // server clients use: a name from client.yaml, a URL or unix:PATH
 )
 
+// ServiceConfigFile is the name of the service configuration file.
+const ServiceConfigFile = "service.yaml"
+
 // SystemConfigFile is the configuration file of a system-wide service.
-const SystemConfigFile = "/etc/newspaper/config.yaml"
+const SystemConfigFile = "/etc/newspaper/" + ServiceConfigFile
 
 // ConfigDir is the per-user configuration directory:
 // $XDG_CONFIG_HOME/newspaper (~/.config/newspaper), ~/Library/Application
@@ -79,27 +82,34 @@ func DefaultDB() (string, error) {
 	return filepath.Join(d, "news.db"), nil
 }
 
-// DefaultSocket is the Unix socket the service serves gRPC on unless told
-// otherwise, and where clients look for it: $RUNTIME_DIRECTORY/grpc.sock
-// under systemd with RuntimeDirectory= set, else
-// $XDG_RUNTIME_DIR/newspaper/grpc.sock, else grpc.sock in DataDir.
+// SystemSocket is the system service's Unix socket (systemd
+// RuntimeDirectory=newspaper).
+const SystemSocket = "/run/newspaper/newspaper.sock"
+
+// DefaultSocket is the Unix socket the service serves local clients on
+// unless told otherwise: $RUNTIME_DIRECTORY/newspaper.sock under systemd,
+// else $XDG_RUNTIME_DIR/newspaper/newspaper.sock, else newspaper.sock in
+// DataDir.
 func DefaultSocket() (string, error) {
 	if d := os.Getenv("RUNTIME_DIRECTORY"); d != "" {
-		return filepath.Join(filepath.SplitList(d)[0], "grpc.sock"), nil
+		return filepath.Join(filepath.SplitList(d)[0], "newspaper.sock"), nil
 	}
 	if d := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(d) {
-		return filepath.Join(d, app, "grpc.sock"), nil
+		return filepath.Join(d, app, "newspaper.sock"), nil
 	}
 	d, err := DataDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(d, "grpc.sock"), nil
+	return filepath.Join(d, "newspaper.sock"), nil
 }
 
-// FindConfig returns the configuration file to use: explicit if set, else
-// $NEWSPAPER_CONFIG, else config.yaml in ConfigDir, else SystemConfigFile.
-// It returns the candidates it looked at when none exists.
+// FindConfig returns the service configuration file to use: explicit if
+// set, else $NEWSPAPER_CONFIG, else service.yaml in $CONFIGURATION_DIRECTORY
+// (systemd), else service.yaml in ConfigDir, else SystemConfigFile. When
+// none exists it returns fs.ErrNotExist, the candidates it looked at, and
+// the path to create one at: the systemd directory, SystemConfigFile for
+// root, else the user's.
 func FindConfig(explicit string) (string, []string, error) {
 	if explicit != "" {
 		return explicit, nil, nil
@@ -108,8 +118,13 @@ func FindConfig(explicit string) (string, []string, error) {
 		return env, nil, nil
 	}
 	var tried []string
+	if d := os.Getenv("CONFIGURATION_DIRECTORY"); d != "" {
+		tried = append(tried, filepath.Join(filepath.SplitList(d)[0], ServiceConfigFile))
+	}
+	user := ""
 	if d, err := ConfigDir(); err == nil {
-		tried = append(tried, filepath.Join(d, "config.yaml"))
+		user = filepath.Join(d, ServiceConfigFile)
+		tried = append(tried, user)
 	}
 	if runtime.GOOS != "windows" {
 		tried = append(tried, SystemConfigFile)
@@ -121,5 +136,12 @@ func FindConfig(explicit string) (string, []string, error) {
 			return "", tried, err
 		}
 	}
-	return "", tried, fs.ErrNotExist
+	create := user
+	switch {
+	case os.Getenv("CONFIGURATION_DIRECTORY") != "":
+		create = tried[0]
+	case runtime.GOOS != "windows" && os.Geteuid() == 0, create == "":
+		create = SystemConfigFile
+	}
+	return create, tried, fs.ErrNotExist
 }

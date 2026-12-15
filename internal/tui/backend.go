@@ -101,9 +101,10 @@ func (l *Local) Collect(ctx context.Context, req service.CollectRequest) (*store
 func (l *Local) Location() string { return l.path }
 func (l *Local) Close() error     { return l.svc.Stop(context.Background()) }
 
-// Remote reads from a running newspaper serve through its gRPC client.
+// Remote reads from a newspaper server through the client.
 type Remote struct {
-	c *client.Client
+	c    *client.Client
+	name string
 
 	// The API pages with tokens and the reader with offsets; the reader
 	// loads pages in order, so remember where the last one ended.
@@ -113,8 +114,9 @@ type Remote struct {
 	nextToken string
 }
 
-// NewRemote reads from the server c is connected to. Close closes c.
-func NewRemote(c *client.Client) *Remote { return &Remote{c: c} }
+// NewRemote reads from the server c is connected to; name is what the
+// status bar calls it. Close closes c.
+func NewRemote(c *client.Client, name string) *Remote { return &Remote{c: c, name: name} }
 
 // id converts a reader ID to the API's.
 func id(v uint) uint64 { return uint64(v) }
@@ -242,5 +244,10 @@ func (r *Remote) Collect(ctx context.Context, req service.CollectRequest) (*stor
 		Skipped: run.Skipped, Error: run.Error}, nil
 }
 
-func (r *Remote) Location() string { return r.c.Addr() }
-func (r *Remote) Close() error     { return r.c.Close() }
+func (r *Remote) Location() string {
+	if r.name == "" || r.name == r.c.Target() {
+		return r.c.Target()
+	}
+	return r.name + " · " + r.c.Target()
+}
+func (r *Remote) Close() error { return r.c.Close() }

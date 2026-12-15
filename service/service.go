@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
-	"google.golang.org/grpc/health"
 
 	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/store"
@@ -43,8 +42,6 @@ type Service struct {
 	// leave the rest for the next run.
 	runCtx    context.Context
 	cancelRun context.CancelFunc
-
-	health *health.Server // gRPC health, set by GRPCServer
 }
 
 type jobState struct {

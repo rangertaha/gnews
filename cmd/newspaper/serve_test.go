@@ -33,12 +33,33 @@ func TestServeCheck(t *testing.T) {
 		t.Errorf("bad config: %d %s", r.code, r.stderr)
 	}
 
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// First run: the configuration is created, and it checks out.
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
 	t.Setenv("NEWSPAPER_CONFIG", "")
-	if _, err := os.Stat("/etc/newspaper/config.yaml"); err != nil {
-		if r := runCLI(t, "", "serve", "--check"); r.code != exitUsage || !strings.Contains(r.stderr, "no configuration file") {
-			t.Errorf("no config: %d %s", r.code, r.stderr)
+	t.Setenv("CONFIGURATION_DIRECTORY", "")
+	created := filepath.Join(home, "newspaper", "service.yaml")
+	if _, err := os.Stat("/etc/newspaper/service.yaml"); err != nil && os.Geteuid() != 0 {
+		r := runCLI(t, "", "serve", "--check")
+		mustOK(t, r)
+		if !strings.Contains(r.stdout, created+": OK, 0 jobs") || !strings.Contains(r.stderr, "file="+created) {
+			t.Errorf("first run: %q %q", r.stdout, r.stderr)
 		}
+		if _, err := os.Stat(created); err != nil {
+			t.Error(err)
+		}
+	}
+
+	// --init creates the file where asked, once.
+	at := filepath.Join(t.TempDir(), "etc", "service.yaml")
+	mustOK(t, runCLI(t, "", "serve", "--config", at, "--init"))
+	if b, err := os.ReadFile(at); err != nil || !strings.Contains(string(b), "jobs: []") {
+		t.Fatalf("init: %v", err)
+	}
+	_ = os.WriteFile(at, []byte("jobs: []\n# mine\n"), 0o644)
+	mustOK(t, runCLI(t, "", "serve", "--config", at, "--init"))
+	if b, _ := os.ReadFile(at); string(b) != "jobs: []\n# mine\n" {
+		t.Error("--init replaced an existing file")
 	}
 }
 
@@ -75,27 +96,16 @@ func TestDBDefaultsToDataDir(t *testing.T) {
 	mustOK(t, runCLI(t, "", "db", "stats"))
 }
 
-func TestServeGRPCListenFlag(t *testing.T) {
-	cfg := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(cfg, []byte("jobs: [{name: a, site: 'https://a.example', schedule: '@daily'}]\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if r := runCLI(t, "", "serve", "--config", cfg, "--grpc-listen", "0.0.0.0:9090", "--check"); r.code != exitUsage || !strings.Contains(r.stderr, "loopback") {
-		t.Errorf("public --grpc-listen: %d %s", r.code, r.stderr)
-	}
-	for _, ok := range []string{"localhost:9090", "unix:/tmp/n.sock", "off"} {
-		if r := runCLI(t, "", "serve", "--config", cfg, "--grpc-listen", ok, "--check"); r.code != 0 {
-			t.Errorf("--grpc-listen %s: %d %s", ok, r.code, r.stderr)
-		}
-	}
-}
-
 func TestTUIFlags(t *testing.T) {
 	if r := runCLI(t, "", "tui", "--server", "localhost:1", "--db", "x.db"); r.code != exitUsage || !strings.Contains(r.stderr, "not both") {
 		t.Errorf("--server and --db: %d %s", r.code, r.stderr)
 	}
+	t.Setenv("NEWSPAPER_CLIENT_CONFIG", filepath.Join(t.TempDir(), "client.yaml"))
 	sock := "unix:" + filepath.Join(t.TempDir(), "none.sock")
-	if r := runCLI(t, "", "tui", "--server", sock); r.code != exitRuntime || !strings.Contains(r.stderr, "no newspaper server at "+sock) {
+	if r := runCLI(t, "", "tui", "--server", sock); r.code != exitRuntime || !strings.Contains(r.stderr, "server "+sock) {
 		t.Errorf("no server: %d %s", r.code, r.stderr)
+	}
+	if r := runCLI(t, "", "tui", "--server", "nope"); r.code != exitUsage || !strings.Contains(r.stderr, `no server "nope"`) {
+		t.Errorf("unknown server: %d %s", r.code, r.stderr)
 	}
 }

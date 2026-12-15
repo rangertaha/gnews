@@ -23,21 +23,17 @@ import (
 
 // Config is the service's YAML configuration file.
 type Config struct {
-	// Listen is the HTTP address of the API, e.g. "localhost:8080". Empty
-	// disables the API.
+	// Socket is the Unix socket local clients (newspaper tui, newspaper
+	// mcp) use, with gRPC: default paths.DefaultSocket, "off" for none.
+	// Every user on the machine can connect to it.
+	Socket string `yaml:"socket"`
+	// Listen is the public HTTP address of the API, with JSON bodies:
+	// default DefaultListen, "off" for none. It has no authentication: any
+	// client that can reach it can read and change the articles.
 	Listen string `yaml:"listen"`
-	// GRPCListen is the address of the gRPC API: a Unix socket
-	// ("unix:/run/newspaper/grpc.sock") or a loopback address
-	// ("localhost:9090"). It has no authentication, so other addresses are
-	// refused. Empty means the default socket, paths.DefaultSocket; "off"
-	// turns it off.
-	GRPCListen string `yaml:"grpc_listen"`
 	// Database is the SQLite file articles are saved in. The --db flag and
 	// NEWSPAPER_DB override it.
 	Database string `yaml:"database"`
-	// APIToken, when set, must be sent as "Authorization: Bearer <token>" on
-	// every API request except /healthz and /metrics.
-	APIToken string `yaml:"api_token"`
 	// MCP also serves the MCP endpoint at /mcp.
 	MCP bool `yaml:"mcp"`
 	// Timezone schedules are read in (IANA name, default the local zone).
@@ -165,13 +161,20 @@ func Parse(text string) (*Config, error) {
 	return &c, nil
 }
 
-// GRPCOff is the grpc_listen value that turns the gRPC API off.
-const GRPCOff = "off"
+// DefaultListen is the API address when the configuration gives none:
+// every user on this machine can reach it, and no one else.
+const DefaultListen = "localhost:8080"
+
+// Off is the socket or listen value that turns it off.
+const Off = "off"
 
 func (c *Config) setDefaults() {
-	if c.GRPCListen == "" {
+	if c.Listen == "" {
+		c.Listen = DefaultListen
+	}
+	if c.Socket == "" {
 		if sock, err := paths.DefaultSocket(); err == nil {
-			c.GRPCListen = "unix:" + sock
+			c.Socket = sock
 		}
 	}
 	p := &c.Politeness
@@ -232,14 +235,6 @@ func (c *Config) jobDefaults(j *Job) {
 }
 
 func (c *Config) validate() error {
-	if len(c.Jobs) == 0 {
-		return errors.New("no jobs")
-	}
-	if c.GRPCListen != "" && c.GRPCListen != GRPCOff {
-		if err := CheckGRPCAddr(c.GRPCListen); err != nil {
-			return fmt.Errorf("grpc_listen %q: %w", c.GRPCListen, err)
-		}
-	}
 	if c.Timezone != "" {
 		if _, err := time.LoadLocation(c.Timezone); err != nil {
 			return fmt.Errorf("timezone %q: %w", c.Timezone, err)

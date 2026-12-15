@@ -5,7 +5,12 @@ package client_test
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,9 +21,9 @@ import (
 	"github.com/rangertaha/newspaper/store"
 )
 
-// serve starts a service with gRPC on a Unix socket and returns a client
-// for it.
-func serve(t *testing.T) (*client.Client, string) {
+// serve starts a service on a local socket and a public address, and
+// returns a gRPC client for the socket and a JSON client for the address.
+func serve(t *testing.T) (local, public *client.Client, siteURL string) {
 	t.Helper()
 	site := testsite.New(t, "../testdata")
 	cfg, err := service.Parse("jobs: [{name: news, site: '" + site.URL + "', schedule: '@yearly', only_homepage: true}]\n" +
@@ -37,29 +42,35 @@ func serve(t *testing.T) (*client.Client, string) {
 	if err := svc.Start(); err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(t.TempDir(), "grpc.sock")
-	lis, err := service.ListenGRPC("unix:" + sock)
+	sock := filepath.Join(t.TempDir(), "newspaper.sock")
+	l, err := service.ListenSocket(sock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := svc.GRPCServer()
-	go func() { _ = srv.Serve(lis) }()
+	ls := svc.LocalServer(nil)
+	go func() { _ = ls.Serve(l) }()
+	pub := httptest.NewUnstartedServer(nil)
+	pub.Config = svc.Server("", nil)
+	pub.Start()
 	t.Cleanup(func() {
+		pub.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		svc.StopGRPC(ctx, srv)
+		_ = ls.Shutdown(ctx)
 		_ = svc.Stop(ctx)
 	})
-	c, err := client.Dial("unix:" + sock)
-	if err != nil {
+	if local, err = client.New("unix:" + sock); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = c.Close() })
-	return c, site.URL
+	if public, err = client.New(pub.URL + "/"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local.Close(); _ = public.Close() })
+	return local, public, site.URL
 }
 
 func TestClient(t *testing.T) {
-	c, site := serve(t)
+	c, _, site := serve(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := c.Ping(ctx); err != nil {
@@ -165,29 +176,175 @@ func TestClient(t *testing.T) {
 	}
 }
 
-func TestDialDefault(t *testing.T) {
-	t.Setenv("NEWSPAPER_SERVER", "")
-	t.Setenv("RUNTIME_DIRECTORY", "")
-	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-	if a, _ := client.DefaultAddr(); a != "unix:/run/user/1000/newspaper/grpc.sock" {
-		t.Errorf("default = %s", a)
+func TestClientJSON(t *testing.T) {
+	local, public, site := serve(t)
+	ctx := context.Background()
+	if public.Target() == local.Target() || !strings.HasPrefix(local.Target(), "unix:/") {
+		t.Errorf("targets %s %s", local.Target(), public.Target())
 	}
-	t.Setenv("NEWSPAPER_SERVER", "localhost:9090")
-	c, err := client.Dial("")
-	if err != nil || c.Addr() != "localhost:9090" {
-		t.Fatalf("dial: %v %v", c, err)
+	if err := public.Ping(ctx); err != nil {
+		t.Fatal(err)
 	}
-	defer func() { _ = c.Close() }()
-
-	// Nothing listens: Ping says so rather than hanging.
-	nobody, err := client.Dial("unix:" + filepath.Join(t.TempDir(), "none.sock"))
+	a, err := public.Fetch(ctx, site+testsite.TransitPath, false)
+	if err != nil || a.Title != "City Council Approves New Transit Plan" {
+		t.Fatalf("fetch over JSON: %+v %v", a, err)
+	}
+	// The same article through either door.
+	got, err := local.Article(ctx, a.ID)
+	if err != nil || got.Text != a.Text {
+		t.Errorf("over gRPC: %v", err)
+	}
+	if _, err := public.Article(ctx, 999); !errors.Is(err, client.ErrNotFound) {
+		t.Errorf("missing over JSON: %v", err)
+	}
+	run, err := public.Collect(ctx, client.CollectRequest{Site: site, OnlyHomepage: true, NoNLP: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = nobody.Close() }()
+	if run, err = public.Wait(ctx, run.ID); err != nil || !run.Done() {
+		t.Errorf("watch over JSON: %+v %v", run, err)
+	}
+	var n int
+	for _, err := range public.Articles(ctx, client.ListOptions{PageSize: 1}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		n++
+	}
+	if n < 2 {
+		t.Errorf("paged %d over JSON", n)
+	}
+
+	// The public address refuses gRPC and protobuf.
+	for _, ct := range []string{"application/grpc", "application/proto", "application/connect+proto"} {
+		req, _ := http.NewRequest("POST", strings.TrimPrefix(public.Target(), "")+"/newspaper.v1.NewspaperService/ListSites", strings.NewReader(""))
+		req.Header.Set("Content-Type", ct)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusUnsupportedMediaType {
+			t.Errorf("public %s = %d", ct, res.StatusCode)
+		}
+	}
+}
+
+func TestNew(t *testing.T) {
+	for _, bad := range []string{"localhost:8080", "ftp://x", "http://", "", "unix:relative.sock"} {
+		if _, err := client.New(bad); !errors.Is(err, client.ErrInvalidArgument) {
+			t.Errorf("New(%q) = %v", bad, err)
+		}
+	}
+	// Nothing listens: Ping says so rather than hanging.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	_ = l.Close()
+	c, err := client.New("http://" + addr)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := nobody.Ping(ctx); !errors.Is(err, client.ErrUnavailable) {
+	if err := c.Ping(ctx); !errors.Is(err, client.ErrUnavailable) {
 		t.Errorf("ping nobody: %v", err)
+	}
+	if _, err := c.Sites(ctx); !errors.Is(err, client.ErrUnavailable) {
+		t.Errorf("call nobody: %v", err)
+	}
+}
+
+func TestConfig(t *testing.T) {
+	t.Setenv("NEWSPAPER_SERVER", "")
+	path := filepath.Join(t.TempDir(), "newspaper", "client.yaml")
+	cfg, err := client.LoadConfig(path)
+	if err != nil || !cfg.Created() || cfg.Path() != path {
+		t.Fatalf("first load: %+v %v", cfg, err)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("file: %v %v", fi, err)
+	}
+	if s, err := cfg.Server(""); err != nil || s.Name != "local" || s.URL != "local" {
+		t.Errorf("default server: %+v %v", s, err)
+	}
+	again, err := client.LoadConfig(path)
+	if err != nil || again.Created() {
+		t.Errorf("second load: %+v %v", again, err)
+	}
+
+	two := "servers:\n  - {name: home, url: 'http://nas.lan:8080'}\n  - {name: work, url: 'https://news.example'}\n"
+	if err := os.WriteFile(path, []byte(two), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = client.LoadConfig(path)
+	if err != nil || len(cfg.Servers) != 2 {
+		t.Fatalf("two servers: %+v %v", cfg, err)
+	}
+	for name, want := range map[string]string{
+		"":                      "home",
+		"work":                  "work",
+		"https://news.example/": "work",
+		"http://other.lan:8080": "http://other.lan:8080",
+	} {
+		if s, err := cfg.Server(name); err != nil || s.Name != want {
+			t.Errorf("Server(%q) = %+v %v", name, s, err)
+		}
+	}
+	t.Setenv("NEWSPAPER_SERVER", "work")
+	if s, _ := cfg.Server(""); s.Name != "work" {
+		t.Errorf("NEWSPAPER_SERVER: %+v", s)
+	}
+	if _, err := cfg.Server("nope"); err == nil || !strings.Contains(err.Error(), "have home, work") {
+		t.Errorf("unknown server: %v", err)
+	}
+
+	for _, bad := range []string{
+		"servers: [{url: 'http://a'}]",
+		"servers: [{name: a, url: 'http://a'}, {name: a, url: 'http://b'}]",
+		"servers: [{name: a, url: 'a.lan:8080'}]",
+		"servers: [{name: a, url: 'unix:x.sock'}]",
+		"server: []",
+	} {
+		if _, err := client.ParseConfig([]byte(bad)); err == nil {
+			t.Errorf("ParseConfig(%q) passed", bad)
+		}
+	}
+	if c, err := client.ParseConfig(nil); err != nil || len(c.Servers) != 0 {
+		t.Errorf("empty file: %v", err)
+	}
+	t.Setenv("NEWSPAPER_CLIENT_CONFIG", "/etc/x.yaml")
+	if p, _ := client.ConfigPath(); p != "/etc/x.yaml" {
+		t.Errorf("ConfigPath = %s", p)
+	}
+}
+
+func TestLocalSocket(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("RUNTIME_DIRECTORY", "")
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	want := filepath.Join(dir, "newspaper", "newspaper.sock")
+	if got := client.LocalSocket(); got != want && got != "/run/newspaper/newspaper.sock" {
+		t.Errorf("no socket yet: %s", got)
+	}
+	l, err := service.ListenSocket(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if got := client.LocalSocket(); got != want {
+		t.Errorf("user socket: %s", got)
+	}
+	if fi, err := os.Stat(want); err != nil || fi.Mode().Perm() != 0o666 {
+		t.Errorf("socket mode: %v %v", fi, err)
+	}
+	if _, err := service.ListenSocket(want); err == nil {
+		t.Error("second server on a socket in use")
+	}
+	c, err := client.New("local")
+	if err != nil || c.Target() != "unix:"+want {
+		t.Errorf("New(local) = %v %v", c, err)
 	}
 }

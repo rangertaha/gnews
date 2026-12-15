@@ -1,72 +1,49 @@
-# newspaper serve configuration.
-#
-# Looked for in this order: --config, $NEWSPAPER_CONFIG,
-# $XDG_CONFIG_HOME/newspaper/config.yaml (~/.config/newspaper/config.yaml),
-# /etc/newspaper/config.yaml. ${VAR} is replaced by the environment variable.
+# /etc/newspaper/service.yaml: the newspaper service configuration.
+# newspaper serve writes a commented default here on first run; this is a
+# fuller example. ${VAR} is replaced by the environment variable.
 # Check it with: newspaper serve --check
 
-# HTTP API, metrics and health checks. Keep it on localhost, or set api_token.
+# Local clients (newspaper tui, newspaper mcp) connect to this Unix socket
+# with gRPC; every user on the machine may. Default shown.
+# socket: /run/newspaper/newspaper.sock
+
+# The public API: HTTP with JSON bodies, plus /healthz, /readyz and /metrics.
+# There is no authentication: listen on 0.0.0.0 only on a network you trust.
 listen: localhost:8080
-# gRPC API for local clients (newspaper tui, the Go client): a Unix socket or
-# a loopback address, with no authentication. Leave out for the default
-# socket, /run/newspaper/grpc.sock under systemd; "off" turns it off.
-# grpc_listen: unix:/run/newspaper/grpc.sock
-# Required as "Authorization: Bearer <token>" for /api/v1 and /mcp.
-api_token: ${NEWSPAPER_API_TOKEN}
 # Also serve MCP (streamable HTTP) at /mcp.
 mcp: true
-
-# SQLite database. Default: --db, $NEWSPAPER_DB, then news.db in the data
-# directory ($STATE_DIRECTORY under systemd, else ~/.local/share/newspaper).
-# database: /var/lib/newspaper/news.db
-
-# Time zone the schedules are read in (default: local time).
 timezone: UTC
 
 politeness:
-  per_host: 2        # concurrent requests to one site
-  delay: 1s          # between requests to one site
-  concurrency: 4     # articles downloaded at once per job
-  block_for: 6h      # skip a site this long after its bot protection blocks us
-  timeout: 20s       # per request
-  # user_agent: "newspaper (+https://example.com/contact)"
-  # ignore_robots: false   # only for sites you are allowed to crawl
+  per_host: 2
+  delay: 1s
+  concurrency: 4
+  block_for: 6h
 
 retry:
-  attempts: 3        # tries per URL within one run, for timeouts, 429 and 5xx
-  backoff: 2s        # first wait between those tries, doubled each time
-  max_attempts: 5    # runs that may retry a failed URL before giving up
-  later: 1h          # wait before the next run retries it, doubled each time
+  attempts: 3
+  max_attempts: 5
+  later: 1h
 
-defaults:            # for every job unless it sets its own
-  limit: 50          # new articles per run
-  nlp: true          # keywords, summary and named entities
-  jitter: 2m         # random delay before each scheduled run
-  # language: en
+defaults:
+  limit: 50
+  jitter: 2m
 
 jobs:
-  # A news site: homepage, section pages and RSS/Atom feeds.
   - name: guardian
     site: https://www.theguardian.com
-    schedule: "*/30 * * * *"   # cron: every 30 minutes
+    schedule: "*/30 * * * *"
     limit: 100
 
-  # One section only.
-  - name: bbc-science
-    site: https://www.bbc.com/news/science_and_environment
+  - name: bbc-world
+    site: https://www.bbc.com/news/world
     only_in_path: true
-    schedule: "@every 2h"
-
-  # A Google News search.
-  - name: heat-pumps
-    gnews:
-      keyword: heat pumps
-      period: 1d
-      max_results: 30
-    schedule: "0 * * * *"      # hourly, on the hour
-
-  # A Google News topic, in another edition.
-  - name: tech-de
-    gnews: {topic: TECHNOLOGY, country: DE, language: de}
     schedule: "@hourly"
-    language: de
+
+  - name: ai-news
+    gnews: {keyword: "artificial intelligence", period: 1d, max_results: 50}
+    schedule: "0 */2 * * *"
+
+  - name: tech-topic
+    gnews: {topic: TECHNOLOGY, country: US, language: en}
+    schedule: "@every 3h"

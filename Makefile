@@ -65,15 +65,15 @@ lint:
 	@command -v $(GOLANGCI_LINT) >/dev/null 2>&1 || { echo "golangci-lint not found. Install: https://golangci-lint.run/welcome/install/"; exit 1; }
 	$(GOLANGCI_LINT) run ./...
 
-# gRPC code generation. The plugin versions are pinned; buf itself comes
+# API code generation. The plugin versions are pinned; buf itself comes
 # from https://buf.build/docs/installation.
 PROTOC_GEN_GO_VERSION      ?= v1.36.12
-PROTOC_GEN_GO_GRPC_VERSION ?= v1.6.2
+PROTOC_GEN_CONNECT_GO_VERSION ?= v1.21.1
 
-## proto-tools: install the pinned protoc-gen-go and protoc-gen-go-grpc
+## proto-tools: install the pinned protoc-gen-go and protoc-gen-connect-go
 proto-tools:
 	go install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
-	go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(PROTOC_GEN_GO_GRPC_VERSION)
+	go install connectrpc.com/connect/cmd/protoc-gen-connect-go@$(PROTOC_GEN_CONNECT_GO_VERSION)
 
 ## proto: lint proto/ and regenerate the Go code in api/ (needs buf)
 proto:

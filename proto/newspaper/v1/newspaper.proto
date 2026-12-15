@@ -8,13 +8,12 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/rangertaha/newspaper/api/newspaper/v1;newspaperv1";
 
-// NewspaperService is the gRPC API of newspaper serve: the saved articles,
-// the scheduled jobs and their runs, and one-off collections. It mirrors the
-// HTTP API under /api/v1.
-//
-// When the service has an API token, every call needs the metadata
-// "authorization: Bearer <token>". The standard health service
-// (grpc.health.v1.Health) and server reflection need none.
+// NewspaperService is the API of newspaper serve: the saved articles, the
+// scheduled jobs and their runs, and one-off collections. It is served over
+// HTTP with the Connect protocol: each RPC is a POST to
+// /newspaper.v1.NewspaperService/<Method> with a protobuf
+// (application/proto) or JSON (application/json) body. gRPC and gRPC-Web
+// clients work too. There is no authentication.
 service NewspaperService {
   // ListArticles lists saved articles, newest first by default, without
   // their text unless view is ARTICLE_VIEW_FULL.
@@ -29,6 +28,9 @@ service NewspaperService {
   rpc FetchArticle(FetchArticleRequest) returns (FetchArticleResponse);
   // ListSites counts the saved articles per site.
   rpc ListSites(ListSitesRequest) returns (ListSitesResponse);
+  // ListSources returns the news sites that have been built: their brand,
+  // feeds and categories.
+  rpc ListSources(ListSourcesRequest) returns (ListSourcesResponse);
 
   // ListJobs returns the configured jobs with their schedule, next run and
   // last run.
@@ -176,6 +178,28 @@ message Site {
   int64 unread = 3;
   // Newest publish or save time.
   google.protobuf.Timestamp latest_time = 4;
+}
+
+message ListSourcesRequest {}
+
+message ListSourcesResponse {
+  repeated Source sources = 1;
+}
+
+// Source is a news site that has been built.
+message Source {
+  uint64 id = 1;
+  string url = 2;
+  string domain = 3;
+  string brand = 4;
+  string description = 5;
+  string favicon = 6;
+  string logo_url = 7;
+  repeated string categories = 8;
+  repeated string feeds = 9;
+  // Article URLs found at the last build.
+  int32 article_count = 10;
+  google.protobuf.Timestamp update_time = 11;
 }
 
 // Job is a configured, scheduled job.

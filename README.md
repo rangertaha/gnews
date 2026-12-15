@@ -96,18 +96,18 @@ It has tools to extract articles, crawl a site, search Google News, find topics 
 
 ### Service
 
-`newspaper serve` crawls sites and Google News queries on cron schedules and saves new articles to SQLite, with retries, per-site rate limits and bot-protection backoff. It serves an HTTP API, a local gRPC API with a Go client (`github.com/rangertaha/newspaper/client`), health checks, Prometheus metrics and, optionally, MCP:
+`newspaper serve` crawls sites and Google News queries on cron schedules and saves new articles to SQLite, with retries, per-site rate limits and bot-protection backoff. Its API is gRPC on a local socket for every user on the machine, and HTTP with JSON for clients elsewhere, with a Go client (`github.com/rangertaha/newspaper/client`), health checks, Prometheus metrics and, optionally, MCP. The first run writes `~/.config/newspaper/service.yaml` to add jobs to:
 
 ```bash
-newspaper serve --config ~/.config/newspaper/config.yaml
-docker run -v $PWD/config.yaml:/etc/newspaper/config.yaml:ro -v newspaper-data:/var/lib/newspaper -p 127.0.0.1:8080:8080 rangertaha/newspaper
+newspaper serve
+docker run -v $PWD/service.yaml:/etc/newspaper/service.yaml:ro -v newspaper-data:/var/lib/newspaper -p 127.0.0.1:8080:8080 rangertaha/newspaper
 ```
 
 See the [service guide](https://rangertaha.github.io/newspaper/user_guide/service.html) for the configuration, API, Docker image and systemd unit.
 
 ### Terminal reader
 
-`newspaper tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or Google News search, and reads through a running `newspaper serve` over its local gRPC API when there is one.
+`newspaper tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or Google News search, and reads from the servers in `~/.config/newspaper/client.yaml`: the local service over gRPC, or others over HTTP.
 
 ![newspaper tui](docs/_static/tui-pane.svg)
 
