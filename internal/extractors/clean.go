@@ -14,7 +14,8 @@ import (
 // the chosen body subtree before emitting text.
 const junkSelector = "script, style, noscript, nav, aside, footer, form, " +
 	"figure, figcaption, button, iframe, .ad, .ads, .advert, .social, " +
-	".share, .related, .newsletter, .comments, .comment"
+	".share, .related, .newsletter, .comments, .comment, " +
+	`[class*="newsletter"], [class*="signup"], [class*="sign-up"], [class*="disclaimer"]`
 
 // bodyTextSelector matches the block elements we join into the final article
 // text. These rarely nest one another, which keeps text from being duplicated.
@@ -28,6 +29,7 @@ func cleanBody(sel *goquery.Selection, set *stopwords.Set, _ Options) {
 	}
 	// Remove obvious non-content elements outright.
 	sel.Find(junkSelector).Remove()
+	sel.Find("p").FilterFunction(func(_ int, p *goquery.Selection) bool { return isDek(p) }).Remove()
 
 	// A <br> separates words even when the markup has no whitespace around
 	// it ("Title A<br>Title B"); Text() would glue them together.

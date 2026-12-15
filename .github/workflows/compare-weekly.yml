@@ -37,7 +37,7 @@ jobs:
       - name: Install newspaper4k
         run: |
           python -m venv .venv-compare
-          .venv-compare/bin/pip install -q 'newspaper4k[nlp]' lxml_html_clean
+          .venv-compare/bin/pip install -q 'newspaper4k[nlp,ja,zh]' lxml_html_clean
 
       - name: Compare
         id: run

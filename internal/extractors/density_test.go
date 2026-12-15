@@ -71,3 +71,41 @@ func TestDensitySeparatesBrLines(t *testing.T) {
 		t.Fatalf("missing br-separated line:\n%s", text)
 	}
 }
+
+// The subtitle between the headline and the body repeats the story; it is
+// not part of the article text.
+func TestDensityDropsDek(t *testing.T) {
+	page := `<html><body><article><header><h1>Headline</h1>` +
+		`<p class="content-dek">This is the subtitle that tells you what the story is about in one line.</p></header>` +
+		`<div class="body">` + strings.Repeat("<p>"+prose+"</p>", 4) + `</div></article></body></html>`
+	if text := density(t, page); strings.Contains(text, "subtitle") || !strings.Contains(text, "committee") {
+		t.Fatalf("text = %q", text)
+	}
+}
+
+// A list next to the chosen body keeps each entry's heading with its text.
+func TestDensityKeepsHeadingsOfSiblingEntries(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<html><body><article><div class="intro">` + strings.Repeat("<p>"+prose+"</p>", 3) + `</div><ol>`)
+	for _, h := range []string{"First Trail", "Second Trail"} {
+		b.WriteString(`<li><h2>` + h + `</h2><p>This is a walk that you can do in a morning, and there are views of the valley from the top of it.</p></li>`)
+	}
+	b.WriteString(`</ol><section class="more"><h2>More stories</h2><div><a href="/x">Another story</a></div></section></article></body></html>`)
+	text := density(t, b.String())
+	for _, want := range []string{"First Trail", "Second Trail"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing heading %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "More stories") {
+		t.Errorf("heading without prose kept:\n%s", text)
+	}
+}
+
+func TestDensityDropsNewsletterSignup(t *testing.T) {
+	page := `<html><body><main><div class="body">` + strings.Repeat("<p>"+prose+"</p>", 4) + `</div>` +
+		`<section class="newsletter-signup"><p>Sign up for our newsletter to get the best of the stories that we write sent to you every week.</p></section></main></body></html>`
+	if text := density(t, page); strings.Contains(text, "Sign up") {
+		t.Fatalf("signup kept:\n%s", text)
+	}
+}

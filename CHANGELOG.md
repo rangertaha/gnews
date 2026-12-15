@@ -6,10 +6,14 @@
 - MCP resources (`newspaper://article/{url}`, `newspaper://saved/{url}`, `newspaper://saved`, `newspaper://languages`) and prompts (`summarize_article`, `news_briefing`, `compare_coverage`, `site_digest`, `research_saved`)
 - MCP tool input schemas with enums, formats and limits; bad arguments are rejected before the tool runs
 - Weekly comparison run with newspaper4k and a benchmark history page in the docs
+- 14 more labelled comparison fixtures: Arc, Hearst and Next.js layouts, a paywalled teaser, a live blog, a ranked list, and Italian, Portuguese, Dutch, Polish, Russian, Japanese, Turkish and Swedish articles
 
 ### Fixed
 - Article text dropped live blog posts and list entries that each carry a link
 - Words on either side of a `<br>` were joined together
+- Subtitles (dek, standfirst) were included in the article text
+- Headings of list entries next to the article body were dropped
+- Newsletter sign-up boxes and affiliate disclaimers were included in the article text
 
 ## [0.1.0] - 2026-12-15
 

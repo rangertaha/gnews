@@ -4,6 +4,7 @@ package extractors
 
 import (
 	"math"
+	"regexp"
 
 	"github.com/PuerkitoBio/goquery"
 	"golang.org/x/net/html"
@@ -136,18 +137,29 @@ func complementSiblings(top *goquery.Selection, set *stopwords.Set) *goquery.Sel
 			return nil
 		}
 		var out []*html.Node
+		var heading *html.Node // the last heading seen, kept if prose follows it
 		check := func(p *goquery.Selection) {
-			if p.Closest(junkSelector).Length() > 0 {
+			if isHeading(goquery.NodeName(p)) {
+				heading = p.Get(0)
+				return
+			}
+			if p.Closest(junkSelector).Length() > 0 || isDek(p) {
 				return
 			}
 			if float64(set.Stats(p.Text()).StopwordCount) > baseline && !highLinkDensity(p, set) {
+				if heading != nil {
+					out = append(out, heading)
+					heading = nil
+				}
 				out = append(out, p.Get(0))
 			}
 		}
 		if goquery.NodeName(sib) == "p" {
 			check(sib)
 		} else {
-			sib.Find("p").Each(func(_ int, p *goquery.Selection) { check(p) })
+			// Headings come along with the paragraphs they introduce (list
+			// entries, live blog posts), never on their own.
+			sib.Find("p, h2, h3, h4").Each(func(_ int, p *goquery.Selection) { check(p) })
 		}
 		return out
 	}
@@ -172,6 +184,22 @@ func complementSiblings(top *goquery.Selection, set *stopwords.Set) *goquery.Sel
 		wrap.AppendChild(cloneNode(n))
 	}
 	return goquery.NewDocumentFromNode(wrap).Selection
+}
+
+// dekRe matches the class or id of a subtitle printed between the headline
+// and the article (a dek, standfirst or kicker). It repeats or teases the
+// story, so it is not part of the body.
+var dekRe = regexp.MustCompile(`(?i)(^|[\s_-])(dek|standfirst|strapline|kicker|sub-?title|subtitulo|sous-titre|untertitel|sub-?head(line)?)($|[\s_-])`)
+
+// isDek reports whether p, or the element that wraps it, is marked as a
+// subtitle.
+func isDek(p *goquery.Selection) bool {
+	for s, i := p, 0; i < 2 && s.Length() > 0; s, i = s.Parent(), i+1 {
+		if dekRe.MatchString(s.AttrOr("class", "")) || dekRe.MatchString(s.AttrOr("id", "")) {
+			return true
+		}
+	}
+	return false
 }
 
 // detached returns a deep copy of sel's node, so that cleaning it does not

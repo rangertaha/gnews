@@ -75,9 +75,9 @@ mcp: build
 
 $(COMPARE_PY):
 	@if command -v uv >/dev/null 2>&1; then \
-		uv venv -q $(COMPARE_VENV) && VIRTUAL_ENV=$(COMPARE_VENV) uv pip install -q 'newspaper4k[nlp]' lxml_html_clean; \
+		uv venv -q $(COMPARE_VENV) && VIRTUAL_ENV=$(COMPARE_VENV) uv pip install -q 'newspaper4k[nlp,ja,zh]' lxml_html_clean; \
 	else \
-		python3 -m venv $(COMPARE_VENV) && $(COMPARE_PY) -m pip install -q 'newspaper4k[nlp]' lxml_html_clean; \
+		python3 -m venv $(COMPARE_VENV) && $(COMPARE_PY) -m pip install -q 'newspaper4k[nlp,ja,zh]' lxml_html_clean; \
 	fi
 
 ## compare: benchmark against Python newspaper4k on the offline fixtures

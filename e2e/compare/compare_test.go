@@ -101,17 +101,86 @@ var fixtures = []fixture{
 		Authors: []string{"Claire Dubois"}, Date: "2026-06-12",
 	},
 	{
+		File: "arc-news.html", URL: "https://www.capitalcourier.example/education/2026/04/22/free-school-meals-expansion/", Language: "en",
+		Gold: ".article-body p.article-body-text", Title: "State Expands Free School Meals to Every Public School Student",
+		Authors: []string{"Maria Santos"}, Date: "2026-04-22",
+	},
+	{
+		File: "hearst-magazine.html", URL: "https://www.homegardenweekly.example/gardening/a61234567/winter-houseplant-care/", Language: "en",
+		Gold: ".article-body-content p.body-text, .article-body-content h2.body-h2", Title: "How to Keep Houseplants Alive Through the Winter",
+		Authors: []string{"Olivia Grant"}, Date: "2026-01-09",
+	},
+	{
+		File: "nextjs-news.html", URL: "https://circuit.example/energy/sodium-battery-startup", Language: "en",
+		Gold: ".e5body0 p", Title: "Startup Builds Batteries From Sodium Instead of Lithium",
+		Authors: []string{"Sam Whitfield"}, Date: "2026-07-30",
+	},
+	{
+		File: "paywall-teaser.html", URL: "https://www.valleyexaminer.example/local/drive-in-theater-zoning-fight", Language: "en",
+		Gold: ".story-text p", Title: "Inside the Fight Over the City's Last Drive-In Theater",
+		Authors: []string{"Hannah Lee"}, Date: "2026-08-14",
+	},
+	{
+		File: "liveblog.html", URL: "https://www.northernherald.example/politics/live/2026/may/07/local-elections-results-live", Language: "en",
+		Gold: ".live-intro p, .live-post h2, .live-post p", Title: "Election night live: results as counting continues",
+		Authors: []string{"Tom Ashworth"}, Date: "2026-05-07",
+	},
+	{
+		File: "ranked-list.html", URL: "https://weekendoutside.example/lists/best-hiking-trails-near-city/", Language: "en",
+		Gold: ".list-intro p, .list-item h2, .list-item p", Title: "The 10 Best Hiking Trails Within Two Hours of the City",
+		Authors: []string{"Rosa Delgado"}, Date: "2026-09-05",
+	},
+	{
+		File: "it-articolo.html", URL: "https://www.gazzettadellago.example/cultura/2026/03/18/teatro-storico-riapre", Language: "it",
+		Gold: ".corpo-articolo > p", Title: "Il comune riapre il teatro storico dopo cinque anni di restauri",
+		Authors: []string{"Giulia Marchetti"}, Date: "2026-03-18",
+	},
+	{
+		File: "pt-noticia.html", URL: "https://jornaldoplanalto.example/cidades/2026/02/27/corredor-de-onibus-inaugurado.html", Language: "pt",
+		Gold: ".materia-conteudo p.content-text", Title: "Cidade inaugura corredor de ônibus e promete viagens mais rápidas",
+		Authors: []string{"Rafael Costa"}, Date: "2026-02-27",
+	},
+	{
+		File: "nl-artikel.html", URL: "https://www.dagbladdelta.example/regio/2026/10/02/duizend-nieuwe-bomen", Language: "nl",
+		Gold: ".artikel-tekst > p", Title: "Gemeente plant duizend nieuwe bomen in oude stadswijken",
+		Authors: []string{"Sanne de Vries"}, Date: "2026-10-02",
+	},
+	{
+		File: "pl-artykul.html", URL: "https://kuriernadwislanski.example/miasto/2026/11/20/nowa-linia-tramwajowa", Language: "pl",
+		Gold: ".tresc > p", Title: "Miasto otwiera nową linię tramwajową na osiedla południowe",
+		Authors: []string{"Katarzyna Nowak"}, Date: "2026-11-20",
+	},
+	{
+		File: "ru-statya.html", URL: "https://severvestnik.example/kultura/2026/09/01/detskaya-biblioteka", Language: "ru",
+		Gold: ".tekst > p", Title: "В городе открылась новая детская библиотека",
+		Authors: []string{"Анна Смирнова"}, Date: "2026-09-01",
+	},
+	{
+		File: "ja-kiji.html", URL: "https://www.minatoshinpo.example/local/20260603-kyukeijo", Language: "ja",
+		Gold: ".article-text > p", Title: "市が商店街に無料の休憩所を開設　高齢者の外出を後押し",
+		Authors: []string{"佐藤 美咲"}, Date: "2026-06-03",
+	},
+	{
+		File: "tr-haber.html", URL: "https://www.egepostasi.example/yerel/2026/05/15/sahil-yolu-yayalara-aciliyor", Language: "tr",
+		Gold: ".haber-metni > p", Title: "Belediye sahil yolunu yayalara açıyor",
+		Authors: []string{"Elif Yılmaz"}, Date: "2026-05-15",
+	},
+	{
+		File: "sv-artikel.html", URL: "https://norrlandsposten.example/nyheter/2026-12-01/ny-simhall-vid-sjon", Language: "sv",
+		Gold: ".brodtext > p", Title: "Kommunen bygger ny simhall vid sjön",
+		Authors: []string{"Erik Lindqvist"}, Date: "2026-12-01",
+	},
+	{
 		File: "../../../testdata/article.html", URL: "https://example.com/2026/03/14/city-council-transit-plan", Language: "en",
 		Gold: "article > p, article > blockquote", Title: "City Council Approves New Transit Plan",
 		Authors: []string{"Jane Reporter"}, Date: "2026-03-14",
 	},
 }
 
-// Thresholds a fixture must meet.
-const (
-	minGoldF1  = 0.95 // our text vs the ground truth
-	minAgreeF1 = 0.90 // our text vs newspaper4k's
-)
+// minGoldF1 is the text F1 against the ground truth a fixture must reach.
+// Agreement with newspaper4k is reported but not required: with a labelled
+// answer, disagreeing with the other tool says nothing about which is wrong.
+const minGoldF1 = 0.95
 
 // tool names, in report order.
 var toolNames = []string{"go", "py"}
@@ -229,7 +298,7 @@ func TestSideBySide(t *testing.T) {
 // checkFixture fails a fixture that is not extracted accurately.
 func checkFixture(t *testing.T, c *caseResult) {
 	t.Helper()
-	g, p := c.Runs["go"], c.Runs["py"]
+	g := c.Runs["go"]
 	if !g.ok() {
 		t.Fatalf("go: %s", g.Err)
 	}
@@ -237,7 +306,7 @@ func checkFixture(t *testing.T, c *caseResult) {
 	if s := tokenF1(g.Rec.str("text"), c.Gold); s < minGoldF1 {
 		t.Errorf("text F1 vs ground truth %.3f < %.2f", s, minGoldF1)
 	}
-	if got := g.Rec.str("title"); got != f.Title {
+	if got := g.Rec.str("title"); !sameTitle(got, f.Title) {
 		t.Errorf("title = %q, want %q", got, f.Title)
 	}
 	if got := g.Rec.list("authors"); !sameSet(got, f.Authors) {
@@ -245,11 +314,6 @@ func checkFixture(t *testing.T, c *caseResult) {
 	}
 	if got := g.Rec.str("publish_date"); !strings.HasPrefix(got, f.Date) {
 		t.Errorf("publish_date = %q, want %s", got, f.Date)
-	}
-	if p.ok() {
-		if s := tokenF1(g.Rec.str("text"), p.Rec.str("text")); s < minAgreeF1 {
-			t.Errorf("text F1 vs newspaper4k %.3f < %.2f", s, minAgreeF1)
-		}
 	}
 }
 
@@ -404,6 +468,12 @@ func prf(got, want string) (p, r, f1 float64) {
 		return p, r, 0
 	}
 	return p, r, 2 * p * r / (p + r)
+}
+
+// sameTitle compares headlines with whitespace normalized: a full-width space
+// (U+3000) in a Japanese headline may come out as an ordinary one.
+func sameTitle(a, b string) bool {
+	return strings.Join(strings.Fields(a), " ") == strings.Join(strings.Fields(b), " ")
 }
 
 func tokenF1(a, b string) float64 { _, _, f := prf(a, b); return f }
@@ -605,7 +675,7 @@ func renderReport(cases []*caseResult, batch map[string]*run, nLive int) string 
 			acc[tool]["r"] += rc
 			acc[tool]["f1"] += f
 			cells = append(cells, fmt.Sprintf("%.2f / %.2f / %.2f", p, rc, f))
-			title := r.Rec.str("title") == c.Fixture.Title
+			title := sameTitle(r.Rec.str("title"), c.Fixture.Title)
 			authors := sameSet(r.Rec.list("authors"), c.Fixture.Authors)
 			date := strings.HasPrefix(r.Rec.str("publish_date"), c.Fixture.Date)
 			for k, ok := range map[string]bool{"title": title, "authors": authors, "date": date} {

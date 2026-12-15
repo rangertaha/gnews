@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install newspaper4k
-        run: python -m pip install 'newspaper4k[nlp]' lxml_html_clean
+        run: python -m pip install 'newspaper4k[nlp,ja,zh]' lxml_html_clean
       - name: Side-by-side fixtures
         env:
           NEWSPAPER4K_PYTHON: python
