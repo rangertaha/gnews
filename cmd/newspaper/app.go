@@ -40,6 +40,7 @@ func newApp() *cli.Command {
 			dbCommand(),
 			mcpCommand(),
 			serveCommand(),
+			tuiCommand(),
 			versionCommand(),
 		},
 	}

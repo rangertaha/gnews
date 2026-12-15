@@ -1,9 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [1.0.0] - Unreleased
 
 ### Added
 - `newspaper serve`: crawls sites and Google News queries on cron schedules and saves new articles, with per-site rate limits, retries with backoff, failure tracking and bot-protection backoff; HTTP API (`/api/v1`), health checks and Prometheus metrics; optional MCP over HTTP at `/mcp`
+- `newspaper tui`: a terminal reader for saved articles, on a local database or a running service (`--api`): search and filters, a reader with keywords, summary and entities, summary mode, star and read/unread, delete, add by URL, refresh a site, Google News search, open in the browser, copy the link
+- Articles have `read` and `starred` flags (kept when an article is saved again); the API can set them, delete articles, fetch one URL (`POST /api/v1/articles`), list sites with unread counts (`/api/v1/sites`) and run one-off collections (`POST /api/v1/collect`, `GET /api/v1/runs/{id}`)
 - Container image `rangertaha/newspaper` for linux/amd64 and linux/arm64, published on releases; a hardened systemd unit and an example configuration in `deploy/`
 - `HostThrottle` (`Config.Throttle`) limits concurrent requests and spaces them out per host
 - Standard file locations: the configuration is found in `$XDG_CONFIG_HOME/newspaper` or `/etc/newspaper`, and the `db` commands default to `news.db` in `$XDG_DATA_HOME/newspaper`
@@ -42,5 +44,5 @@
 - Authors picked up site names, URL slugs and related-story bylines
 - Sentence splitting on abbreviations (p.m., U.S., Jan.)
 
-[Unreleased]: https://github.com/rangertaha/newspaper/compare/v0.1.0...HEAD
+[1.0.0]: https://github.com/rangertaha/newspaper/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/rangertaha/newspaper/releases/tag/v0.1.0

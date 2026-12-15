@@ -74,3 +74,9 @@ func TestDBDefaultsToDataDir(t *testing.T) {
 	_ = st.Close()
 	mustOK(t, runCLI(t, "", "db", "stats"))
 }
+
+func TestTUIFlags(t *testing.T) {
+	if r := runCLI(t, "", "tui", "--api", "localhost:8080"); r.code != exitUsage || !strings.Contains(r.stderr, "want an http(s) URL") {
+		t.Errorf("bad --api: %d %s", r.code, r.stderr)
+	}
+}

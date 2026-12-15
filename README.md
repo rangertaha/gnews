@@ -105,6 +105,14 @@ docker run -v $PWD/config.yaml:/etc/newspaper/config.yaml:ro -v newspaper-data:/
 
 See the [service guide](https://rangertaha.github.io/newspaper/user_guide/service.html) for the configuration, API, Docker image and systemd unit.
 
+### Terminal reader
+
+`newspaper tui` browses, searches and reads the saved articles in the terminal, with keywords, summary and entities beside the text. It stars and marks articles read, adds new ones by URL or Google News search, and can read from a running `newspaper serve` with `--api`.
+
+![newspaper tui](docs/_static/tui-reader.svg)
+
+See the [reader guide](https://rangertaha.github.io/newspaper/user_guide/tui.html) for the keys.
+
 ## Benchmarks
 
 `make compare` runs this CLI and newspaper4k side by side on the same pages. From the last run (newspaper4k 0.9.6.1, 32 live articles from Google News, December 2026):
