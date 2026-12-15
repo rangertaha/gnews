@@ -983,6 +983,14 @@ func (m *Model) command(line string) tea.Cmd {
 	case "unread":
 		m.filter.Unread, m.cursor, m.top, m.tab = !m.filter.Unread, 0, 0, tabArticles
 		return m.loadList(0)
+	case "watch", "w":
+		m.filter.Watch, m.cursor, m.top, m.tab = arg, 0, 0, tabArticles
+		if arg == "" {
+			m.setStatus("Watch filter cleared", false)
+		} else {
+			m.setStatus("Articles watch “"+arg+"” matched", false)
+		}
+		return m.loadList(0)
 	case "starred":
 		m.filter.Starred, m.cursor, m.top, m.tab = !m.filter.Starred, 0, 0, tabArticles
 		return m.loadList(0)

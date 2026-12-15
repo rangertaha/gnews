@@ -100,6 +100,22 @@ type removeSourceIn struct {
 	serverIn
 }
 
+type watchOut struct {
+	Name      string   `json:"name"`
+	Keywords  []string `json:"keywords,omitempty"`
+	Regex     string   `json:"regex,omitempty"`
+	In        []string `json:"in" jsonschema:"the parts searched: title, summary, keywords, text"`
+	Sites     []string `json:"sites,omitempty"`
+	Notify    bool     `json:"notify"`
+	Matches   int64    `json:"matches" jsonschema:"saved articles it matched"`
+	LastMatch string   `json:"last_match,omitempty"`
+}
+
+type listWatchesOut struct {
+	Server  string     `json:"server"`
+	Watches []watchOut `json:"watches"`
+}
+
 type sourceResultOut struct {
 	Server string     `json:"server"`
 	Source *sourceOut `json:"source,omitempty"`
@@ -255,6 +271,33 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 		}
 		o := fromSource(*s)
 		return nil, sourceResultOut{Server: name, Source: &o}, nil
+	})
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:  "list_watches",
+		Title: "List a server's watches",
+		Description: "List a server's watches: the keywords or regular expressions its saved articles are matched " +
+			"against, with how many each matched. Matches are notified, and the server crawls the links and sources " +
+			"with matches first. search_saved_articles with watch lists a watch's articles.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)},
+		InputSchema: schemaFor[serverIn](serverSchema),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in serverIn) (*mcp.CallToolResult, listWatchesOut, error) {
+		c, name, err := t.server(in.Server)
+		if err != nil {
+			return nil, listWatchesOut{}, err
+		}
+		ws, err := c.Watches(ctx)
+		if err != nil {
+			return nil, listWatchesOut{}, err
+		}
+		out := listWatchesOut{Server: name, Watches: []watchOut{}}
+		for _, w := range ws {
+			o := watchOut{Name: w.Name, Keywords: w.Keywords, Regex: w.Regex, In: w.In, Sites: w.Sites, Notify: w.Notify, Matches: w.Matches}
+			if !w.LastMatch.IsZero() {
+				o.LastMatch = w.LastMatch.UTC().Format(time.RFC3339)
+			}
+			out.Watches = append(out.Watches, o)
+		}
+		return nil, out, nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "remove_source",

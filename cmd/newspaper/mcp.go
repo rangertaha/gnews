@@ -190,6 +190,7 @@ type searchSavedIn struct {
 	Since       string `json:"since,omitempty" jsonschema:"published on or after YYYY-MM-DD"`
 	Until       string `json:"until,omitempty" jsonschema:"published before YYYY-MM-DD"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"maximum results (default 20)"`
+	Watch       string `json:"watch,omitempty" jsonschema:"only articles this watch matched (see list_watches)"`
 }
 
 type savedSummary struct {
@@ -202,6 +203,7 @@ type savedSummary struct {
 	SavedAt     string   `json:"saved_at"`
 	Read        bool     `json:"read"`
 	Starred     bool     `json:"starred"`
+	Watches     []string `json:"watches,omitempty" jsonschema:"the watches that matched it"`
 	Servers     []string `json:"servers,omitempty" jsonschema:"the servers that have the article"`
 }
 

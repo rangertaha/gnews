@@ -34,6 +34,7 @@ func newApp() *cli.Command {
 			searchCommand("gnews", true),
 			providersCommand(),
 			sourcesCommand(),
+			watchesCommand(),
 			fulltextCommand(),
 			topicsCommand(),
 			languagesCommand(),

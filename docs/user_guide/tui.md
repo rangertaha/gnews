@@ -164,6 +164,7 @@ The mouse wheel scrolls whichever side it is over.
 | `:s WORDS`, `:search WORDS` | search, as `/` |
 | `:noh`, `:clear` | clear the search and filters |
 | `:unread`, `:starred` | only unread / only starred, toggled |
+| `:watch NAME`, `:w NAME` | only the articles a server watch matched; `:watch` alone clears it |
 | `:server NAME`, `:server all` | read from a server, or from all of them; `:server` alone opens Servers |
 | `:articles`, `:sites`, `:servers` | show a screen |
 | `:set summary`, `:set nosummary` | summary mode on / off |

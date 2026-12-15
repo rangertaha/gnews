@@ -65,7 +65,7 @@ tool runs.
 | `fulltext` | `html`, `language?` | body text of HTML you already have; no network |
 | `find_topics` | `urls` (2–50), `topics?`, `words?` | LDA topics across the articles |
 | `list_languages` | | supported language codes |
-| `search_saved_articles` | `search?`, `site?`, `language?`, `since?`, `until?`, `unread_only?`, `starred_only?`, `limit?` (default 20), `server?` | saved articles, newest first, with read/starred state and the servers that have each; `servers_left_out` |
+| `search_saved_articles` | `search?`, `site?`, `language?`, `since?`, `until?`, `unread_only?`, `starred_only?`, `watch?`, `limit?` (default 20), `server?` | saved articles, newest first, with read/starred state, the watches that matched each and the servers that have each; `servers_left_out` |
 | `get_saved_article` | `url`, `max_chars?` | a saved article, without downloading it again |
 | `review_article` | `url`, `read?`, `starred?` | marks it read or unread and stars or unstars it, on every server that has it |
 | `list_servers`† | | each server's name and URL, which is the default, and whether it answers |
@@ -76,6 +76,7 @@ tool runs.
 | `add_source`† | `url`, `name?`, `schedule?` (cron; default the server's sources schedule), `server?` | the server crawls the site from now on |
 | `set_source_status`† | `domain`, `status?` (`active`, `paused`, `rejected`, `candidate`), `schedule?` (`""` for the shared one), `server?` | approves, pauses, rejects or reschedules a source |
 | `remove_source`† | `domain`, `server?` | forgets a source; its saved articles stay |
+| `list_watches`† | `server?` | the server's watches: keywords or regex, and how many articles each matched |
 | `list_jobs`† | `server?` | the server's scheduled jobs, next and last run |
 | `run_job`† | `name`, `server?` | starts a job now |
 

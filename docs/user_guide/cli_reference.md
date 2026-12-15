@@ -17,6 +17,7 @@ newspaper <command> [options] [arguments...]
 | `search`    | find articles by subject through a search provider                   |
 | `providers` | list the search providers                                            |
 | `sources`   | list and manage a server's news sources ([service](service.md#news-sources)) |
+| `watches`   | list a server's watches and their matches ([service](service.md#watches)) |
 | `fulltext`  | print the body of an HTML file, offline                              |
 | `topics`    | LDA topics across several articles                                   |
 | `db`        | query, export and manage saved articles ([storage](storage.md))      |
@@ -209,6 +210,12 @@ weekday) or `@hourly`, `@daily`, `@every 30m`, …; a source with its own
 schedule is crawled by its own job. `list` takes `--status` and
 `-of table|json|text`; every subcommand takes `--server` and
 `--client-config`.
+
+### `watches`
+
+Lists a server's watches, set in its `service.yaml` (see
+[Watches](service.md#watches)), with how many saved articles each matched and
+when it last did. `-of json`, `--server`, `--client-config`.
 
 ### `fulltext [FILE|-]`
 

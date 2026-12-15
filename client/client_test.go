@@ -27,7 +27,7 @@ func serve(t *testing.T) (local, public *client.Client, siteURL string) {
 	t.Helper()
 	site := testsite.New(t, "../testdata")
 	cfg, err := service.Parse("jobs: [{name: news, site: '" + site.URL + "', schedule: '@yearly', only_homepage: true}]\n" +
-		"politeness: {delay: 1ms}\n")
+		"politeness: {delay: 1ms}\nwatches: [{name: transit, keywords: [transit plan]}]\nnotify: {desktop: false}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +280,14 @@ func TestSources(t *testing.T) {
 	run, err := c.Wait(ctx, added.Run.ID)
 	if err != nil || run.Saved != 1 || run.Job != "client" {
 		t.Errorf("run = %+v %v", run, err)
+	}
+	ws, err := c.Watches(ctx)
+	if err != nil || len(ws) != 1 || ws[0].Name != "transit" || ws[0].Matches != 1 || ws[0].LastMatch.IsZero() {
+		t.Errorf("watches = %+v %v", ws, err)
+	}
+	page, err := c.ListArticles(ctx, client.ListOptions{Watch: "transit"})
+	if err != nil || len(page.Articles) != 1 || len(page.Articles[0].Watches) != 1 {
+		t.Errorf("transit articles = %+v %v", page, err)
 	}
 	if _, err := c.AddArticles(ctx, "", nil, true); !errors.Is(err, client.ErrInvalidArgument) {
 		t.Errorf("no articles: %v", err)

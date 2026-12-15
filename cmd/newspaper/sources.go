@@ -268,3 +268,55 @@ func scheduleText(schedule string) string {
 	}
 	return "crawled " + schedule
 }
+
+func watchesCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "watches",
+		Usage: "list a server's watches and how many saved articles each matched",
+		Description: "Watches are set in the server's service.yaml: keywords or a regular expression that\n" +
+			"saved articles are matched against. Matches are notified, and the server crawls the\n" +
+			"links and sources with matches first. newspaper tui's :watch NAME lists a watch's articles.",
+		Flags: append([]cli.Flag{
+			&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "table", Usage: "table or json"},
+		}, serverFlags()...),
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			c, server, err := connect(cmd)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = c.Close() }()
+			ws, err := c.Watches(ctx)
+			if err != nil {
+				return cli.Exit(fmt.Sprintf("server %s: %v", server, err), exitRuntime)
+			}
+			w := cmd.Root().Writer
+			if cmd.String("output-format") == "json" {
+				if ws == nil {
+					ws = []client.Watch{}
+				}
+				return writeJSON(w, ws)
+			}
+			if len(ws) == 0 {
+				_, err := fmt.Fprintf(w, "No watches on %s: add them under watches: in its service.yaml.\n", server)
+				return err
+			}
+			if _, err := fmt.Fprintf(w, "%-20s %7s  %-16s %s\n", "WATCH", "MATCHES", "LAST MATCH", "TERMS"); err != nil {
+				return err
+			}
+			for _, x := range ws {
+				last := "never"
+				if !x.LastMatch.IsZero() {
+					last = x.LastMatch.Local().Format("2006-01-02 15:04")
+				}
+				terms := strings.Join(x.Keywords, ", ")
+				if x.Regex != "" {
+					terms = strings.TrimPrefix(terms+", /"+x.Regex+"/", ", ")
+				}
+				if _, err := fmt.Fprintf(w, "%-20s %7d  %-16s %s\n", truncateCell(x.Name, 20), x.Matches, last, terms); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+}

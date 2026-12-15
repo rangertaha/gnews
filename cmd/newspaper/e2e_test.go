@@ -575,6 +575,11 @@ func TestSearchSaveAndSources(t *testing.T) {
 	if !strings.Contains(r.stdout, "citypaper.example") || !strings.Contains(r.stdout, "jobs.example") {
 		t.Errorf("sources = %q", r.stdout)
 	}
+	r = runCLI(t, "", "watches")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "transit") || !strings.Contains(r.stdout, "      1  ") {
+		t.Errorf("watches = %q", r.stdout)
+	}
 	mustOK(t, runCLI(t, "", "sources", "pause", "citypaper.example"))
 	r = runCLI(t, "", "sources", "list", "--status", "paused", "-of", "text")
 	mustOK(t, r)

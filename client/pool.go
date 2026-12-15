@@ -169,7 +169,7 @@ type Copy struct {
 }
 
 // Item is an article in a combined view: its fullest copy (most words),
-// and where every copy is, that one first. Read and Starred are set when
+// and where every copy is, that one first. Read and Starred are set, and Watches merged, when
 // any copy is.
 type Item struct {
 	Article
@@ -225,14 +225,14 @@ func (p *Pool) Lookup(ctx context.Context, rawURL string, servers ...string) (It
 			continue
 		}
 		cp := Copy{Server: name, ID: a.ID}
-		read, starred := it.Read || a.Read, it.Starred || a.Starred
+		read, starred, watches := it.Read || a.Read, it.Starred || a.Starred, mergeWatches(it.Watches, a.Watches)
 		if len(it.Copies) == 0 || a.WordCount > it.WordCount {
 			it.Article = *a
 			it.Copies = append([]Copy{cp}, it.Copies...)
 		} else {
 			it.Copies = append(it.Copies, cp)
 		}
-		it.Read, it.Starred = read, starred
+		it.Read, it.Starred, it.Watches = read, starred, watches
 	}
 	if len(it.Copies) == 0 {
 		errs = append([]error{fmt.Errorf("%w: no server has %s", ErrNotFound, rawURL)}, errs...)
@@ -420,7 +420,7 @@ func (v *View) merge(server string, a Article) {
 	}
 	if at >= 0 {
 		it := &v.items[at]
-		read, starred := it.Read || a.Read, it.Starred || a.Starred
+		read, starred, watches := it.Read || a.Read, it.Starred || a.Starred, mergeWatches(it.Watches, a.Watches)
 		if a.WordCount > it.WordCount {
 			// The fuller copy stands for the article, and is read first.
 			it.Article = a
@@ -428,7 +428,7 @@ func (v *View) merge(server string, a Article) {
 		} else {
 			it.Copies = append(it.Copies, cp)
 		}
-		it.Read, it.Starred = read, starred
+		it.Read, it.Starred, it.Watches = read, starred, watches
 		v.dups++
 		return
 	}
@@ -572,4 +572,16 @@ func DedupeTitle(title string) string {
 		return ""
 	}
 	return strings.Join(words, " ")
+}
+
+// mergeWatches is the watches of two copies, each once, in order.
+func mergeWatches(a, b []string) []string {
+	out := slices.Clone(a)
+	for _, w := range b {
+		if !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

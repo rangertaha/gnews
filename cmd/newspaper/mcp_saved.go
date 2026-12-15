@@ -62,7 +62,7 @@ type storeSaved struct{ st *store.Store }
 
 func (s storeSaved) search(_ context.Context, in searchSavedIn) (searchSavedOut, error) {
 	q := store.Query{Search: in.Search, Site: in.Site, Language: in.Language, Limit: searchLimit(in.Limit),
-		Unread: in.UnreadOnly, Starred: in.StarredOnly}
+		Unread: in.UnreadOnly, Starred: in.StarredOnly, Watch: in.Watch}
 	var err error
 	if q.Since, err = parseDay(in.Since); err != nil {
 		return searchSavedOut{}, err
@@ -156,7 +156,7 @@ func (s poolSaved) search(ctx context.Context, in searchSavedIn) (searchSavedOut
 		return searchSavedOut{}, err
 	}
 	o := client.ListOptions{Search: in.Search, Site: in.Site, Language: in.Language,
-		UnreadOnly: in.UnreadOnly, StarredOnly: in.StarredOnly}
+		UnreadOnly: in.UnreadOnly, StarredOnly: in.StarredOnly, Watch: in.Watch}
 	if o.Since, err = parseDay(in.Since); err != nil {
 		return searchSavedOut{}, err
 	}
@@ -181,7 +181,7 @@ func (s poolSaved) search(ctx context.Context, in searchSavedIn) (searchSavedOut
 	out.Total, out.TotalEstimate = total, !exact
 	for _, it := range items {
 		sum := savedSummary{URL: it.URL, Title: it.Title, Site: it.Site, Authors: it.Authors, Summary: it.Summary,
-			SavedAt: it.Saved.UTC().Format(time.RFC3339), Read: it.Read, Starred: it.Starred}
+			SavedAt: it.Saved.UTC().Format(time.RFC3339), Read: it.Read, Starred: it.Starred, Watches: it.Watches}
 		if !it.Published.IsZero() {
 			sum.PublishDate = it.Published.Format(time.RFC3339)
 		}

@@ -391,7 +391,8 @@ func newsServer(t *testing.T) (string, *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	cfg, err := service.Parse("jobs: [{name: daily, site: 'https://jobs.example', schedule: '@daily'}]\npoliteness: {delay: 1ms}\n")
+	cfg, err := service.Parse("jobs: [{name: daily, site: 'https://jobs.example', schedule: '@daily'}]\npoliteness: {delay: 1ms}\n" +
+		"watches: [{name: transit, keywords: [transit plan]}]\nnotify: {desktop: false}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +428,7 @@ func TestMCPServers(t *testing.T) {
 	}
 	for _, name := range []string{"list_servers", "search_saved_articles", "get_saved_article", "review_article",
 		"save_article", "collect_articles", "list_jobs", "run_job", "extract_article",
-		"search_news", "list_sources", "add_source", "set_source_status", "remove_source"} {
+		"search_news", "list_sources", "add_source", "set_source_status", "remove_source", "list_watches"} {
 		if have[name] == nil || have[name].OutputSchema == nil {
 			t.Errorf("tool %s missing or without output schema", name)
 		}

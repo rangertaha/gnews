@@ -155,6 +155,44 @@ $ newspaper sources schedule bbc.co.uk @hourly
 $ newspaper sources schedule bbc.co.uk ""                     # back to the shared one
 ```
 
+### Watches
+
+Watches match saved articles by keywords or a regular expression. Every
+article saved is checked; a match is recorded once per article, notified, and
+steers crawling:
+
+- links whose words match a watch are fetched first, so a run's `limit`
+  keeps them;
+- sources with matching articles are crawled first, with up to twice the
+  `sources.limit`;
+- a candidate source with a match becomes active (unless `activate_after`
+  is 0).
+
+```yaml
+watches:
+  - name: heat-pumps
+    keywords: [heat pump, heat pumps]   # whole words or phrases, any case
+  - name: strikes
+    regex: '(?i)\b(rail|port) strikes?\b'
+    in: [title, summary]                # default: title, summary, keywords, text
+    sites: [reuters.com, apnews.com]    # default: every site
+    notify: false                       # record, but do not notify
+
+notify:
+  desktop: true        # default: when a desktop session is reachable
+  command: [sh, -c, 'curl -s -d "$NEWSPAPER_BODY" ntfy.sh/my-news']
+  max_per_hour: 30     # past it, matches are recorded but not notified
+```
+
+Notifications are sent after each run, one per watch ("heat-pumps, 3 new
+articles" and the first headlines). The command runs without a shell (use
+`sh -c` for one) with `NEWSPAPER_WATCH`, `NEWSPAPER_TITLE`, `NEWSPAPER_BODY`,
+`NEWSPAPER_URL` and `NEWSPAPER_COUNT` set. Desktop notifications need the
+service to run in your desktop session (a `systemctl --user` unit or a
+terminal); a system service has no desktop to show them on, so use `command`
+there. `newspaper watches` lists the watches and their matches, and
+`ListArticles` with `watch` a watch's articles.
+
 ### Failures and retries
 
 Every URL that fails is recorded with its cause and the time of its next
@@ -213,6 +251,7 @@ proxy that checks who is asking in front of it.
 | `GetArticle`, `UpdateArticle`, `DeleteArticle` | one article; set `read` and `starred` |
 | `FetchArticle` | download and save one URL, and record its site as a news source |
 | `ListSites` | articles and unread articles per site |
+| `ListWatches` | the watches and how many articles each matched; `ListArticles` takes `watch`, and each article lists the watches that matched it |
 | `AddArticles` | save articles a client found, in the background, and record their sites as news sources |
 | `ListSources`, `AddSource`, `UpdateSource`, `DeleteSource` | the news sources: list (by `status`), add one to crawl (with its own `schedule` or the shared one), approve, pause, reject or reschedule one, forget one; each with what its last crawl learned (feeds, categories) |
 | `ListJobs`, `RunJob`, `ListRuns` | the configured jobs and `sources`, start one now, its recent runs |

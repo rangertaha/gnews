@@ -26,6 +26,7 @@ type Filter struct {
 	Search   string
 	Unread   bool
 	Starred  bool
+	Watch    string // only articles this server watch matched
 	Limit    int
 	Offset   int
 }
@@ -128,7 +129,7 @@ func (b *Pool) List(ctx context.Context, f Filter) ([]service.ArticleSummary, in
 	b.mu.Lock()
 	if b.view == nil || f.Offset == 0 || key != b.viewFor {
 		b.view = b.p.View(client.ListOptions{Site: f.Site, Language: f.Language, Since: f.Since, Search: f.Search,
-			UnreadOnly: f.Unread, StarredOnly: f.Starred}, b.servers()...)
+			UnreadOnly: f.Unread, StarredOnly: f.Starred, Watch: f.Watch}, b.servers()...)
 		b.viewFor = key
 	}
 	v := b.view

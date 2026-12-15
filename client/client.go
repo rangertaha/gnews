@@ -214,6 +214,7 @@ type Article struct {
 	Saved        time.Time
 	Read         bool
 	Starred      bool
+	Watches      []string // the server's watches that matched it
 }
 
 // Entity is a named entity found in an article.
@@ -251,7 +252,7 @@ func fromArticle(a *pb.Article) Article {
 		Authors: a.GetAuthors(), Published: toTime(a.GetPublishTime()), Language: a.GetLanguage(),
 		Description: a.GetDescription(), Summary: a.GetSummary(), Keywords: a.GetKeywords(), TopImage: a.GetTopImage(),
 		WordCount: int(a.GetWordCount()), Text: a.GetText(), Saved: toTime(a.GetSaveTime()),
-		Read: a.GetRead(), Starred: a.GetStarred(),
+		Read: a.GetRead(), Starred: a.GetStarred(), Watches: a.GetWatches(),
 	}
 	for _, e := range a.GetEntities() {
 		out.Entities = append(out.Entities, Entity{Text: e.GetText(), Type: e.GetType(), Count: int(e.GetCount())})
@@ -277,6 +278,7 @@ type ListOptions struct {
 	Until       time.Time
 	UnreadOnly  bool
 	StarredOnly bool
+	Watch       string // only articles this watch matched
 	Order       Order
 	Full        bool   // include the text
 	PageSize    int    // 1 to 500; 0 means 50
@@ -294,7 +296,7 @@ func (o ListOptions) request() *pb.ListArticlesRequest {
 	req := &pb.ListArticlesRequest{
 		Site: o.Site, Language: o.Language, Search: o.Search, Since: toTimestamp(o.Since), Until: toTimestamp(o.Until),
 		UnreadOnly: o.UnreadOnly, StarredOnly: o.StarredOnly, PageSize: int32(min(max(o.PageSize, 0), 1<<20)),
-		PageToken: o.PageToken, Order: pb.ArticleOrder_ARTICLE_ORDER_PUBLISHED,
+		PageToken: o.PageToken, Order: pb.ArticleOrder_ARTICLE_ORDER_PUBLISHED, Watch: o.Watch,
 	}
 	switch o.Order {
 	case BySaved:
@@ -764,4 +766,31 @@ func (c *Client) RemoveSource(ctx context.Context, domain string) error {
 		return convert(err)
 	}
 	return nil
+}
+
+// Watch is a server's watch: keywords or a regular expression its saved
+// articles are matched against.
+type Watch struct {
+	Name      string
+	Keywords  []string
+	Regex     string
+	In        []string // title, summary, keywords, text
+	Sites     []string
+	Notify    bool
+	Matches   int64
+	LastMatch time.Time
+}
+
+// Watches returns the server's watches and how many articles each matched.
+func (c *Client) Watches(ctx context.Context) ([]Watch, error) {
+	r, err := c.rpc.ListWatches(ctx, &pb.ListWatchesRequest{})
+	if err != nil {
+		return nil, convert(err)
+	}
+	out := make([]Watch, len(r.GetWatches()))
+	for i, w := range r.GetWatches() {
+		out[i] = Watch{Name: w.GetName(), Keywords: w.GetKeywords(), Regex: w.GetRegex(), In: w.GetIn(), Sites: w.GetSites(),
+			Notify: w.GetNotify(), Matches: w.GetMatches(), LastMatch: toTime(w.GetLastMatchTime())}
+	}
+	return out, nil
 }
