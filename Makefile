@@ -82,7 +82,7 @@ $(COMPARE_PY):
 ## compare: benchmark against Python newspaper4k on the offline fixtures
 compare: $(COMPARE_PY)
 	@mkdir -p bin
-	NEWSPAPER4K_PYTHON=$(COMPARE_PY) NEWSPAPER_COMPARE_REPORT=$(COMPARE_REPORT) \
+	NEWSPAPER4K_PYTHON=$(abspath $(COMPARE_PY)) NEWSPAPER_COMPARE_REPORT=$(COMPARE_REPORT) \
 		go test -tags compare -count=1 -v ./e2e/compare
 	@echo "report: $(COMPARE_REPORT)"
 
@@ -94,7 +94,7 @@ compare-live: $(COMPARE_PY) build
 			./bin/$(BINARY) gnews --topic $$t -n 4 -of text >> $$urls || true; \
 		done; sort -u -o $$urls $$urls; \
 	fi; \
-	NEWSPAPER4K_PYTHON=$(COMPARE_PY) NEWSPAPER_COMPARE_URLS=$$urls NEWSPAPER_COMPARE_REPORT=$(COMPARE_REPORT) \
+	NEWSPAPER4K_PYTHON=$(abspath $(COMPARE_PY)) NEWSPAPER_COMPARE_URLS=$$urls NEWSPAPER_COMPARE_REPORT=$(COMPARE_REPORT) \
 		go test -tags compare -count=1 -timeout 30m -v ./e2e/compare
 	@echo "report: $(COMPARE_REPORT)"
 

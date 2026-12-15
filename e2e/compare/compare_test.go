@@ -19,7 +19,7 @@
 //
 // or directly:
 //
-//	NEWSPAPER4K_PYTHON=.venv-compare/bin/python go test -tags compare ./e2e/compare -v
+//	NEWSPAPER4K_PYTHON=$PWD/.venv-compare/bin/python go test -tags compare ./e2e/compare -v
 //
 // Environment:
 //
