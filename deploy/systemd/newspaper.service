@@ -6,7 +6,9 @@
 #
 # Secrets such as NEWSPAPER_API_TOKEN go in /etc/newspaper/env (mode 600).
 # The database is kept in /var/lib/newspaper (StateDirectory), the download
-# cache in /var/cache/newspaper (CacheDirectory).
+# cache in /var/cache/newspaper (CacheDirectory), and the gRPC socket is
+# /run/newspaper/grpc.sock (RuntimeDirectory): read with
+# sudo newspaper tui --server unix:/run/newspaper/grpc.sock
 
 [Unit]
 Description=newspaper news crawler and API
@@ -26,6 +28,7 @@ DynamicUser=yes
 ConfigurationDirectory=newspaper
 StateDirectory=newspaper
 CacheDirectory=newspaper
+RuntimeDirectory=newspaper
 Environment=XDG_CACHE_HOME=%C
 
 # Hardening.

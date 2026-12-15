@@ -7,9 +7,11 @@
 
 # HTTP API, metrics and health checks. Keep it on localhost, or set api_token.
 listen: localhost:8080
-# gRPC API (newspaper.v1.NewspaperService, health and reflection).
-grpc_listen: localhost:9090
-# Required as "Authorization: Bearer <token>" for /api/v1, /mcp and gRPC.
+# gRPC API for local clients (newspaper tui, the Go client): a Unix socket or
+# a loopback address, with no authentication. Leave out for the default
+# socket, /run/newspaper/grpc.sock under systemd; "off" turns it off.
+# grpc_listen: unix:/run/newspaper/grpc.sock
+# Required as "Authorization: Bearer <token>" for /api/v1 and /mcp.
 api_token: ${NEWSPAPER_API_TOKEN}
 # Also serve MCP (streamable HTTP) at /mcp.
 mcp: true

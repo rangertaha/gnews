@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -33,7 +32,7 @@ func serveCommand() *cli.Command {
 		&cli.StringFlag{Name: "db", Sources: cli.EnvVars(paths.EnvDB),
 			Usage: "SQLite database `PATH` (default: the config's database, then news.db in the data directory)"},
 		&cli.StringFlag{Name: "listen", Usage: "serve the HTTP API on `ADDR`, overriding the config's listen"},
-		&cli.StringFlag{Name: "grpc-listen", Usage: "serve the gRPC API on `ADDR`, overriding the config's grpc_listen"},
+		&cli.StringFlag{Name: "grpc-listen", Usage: "serve the gRPC API on `ADDR` (unix:PATH or a loopback address), overriding the config's grpc_listen"},
 		&cli.BoolFlag{Name: "check", Usage: "check the configuration and exit"},
 		&cli.BoolFlag{Name: "once", Usage: "run every job once, then exit (no scheduler, no API)"},
 		&cli.StringFlag{Name: "log-format", Value: "text", Usage: "text or json"},
@@ -65,15 +64,20 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return cli.Exit(fmt.Sprintf("%s: %v", cfgPath, err), exitUsage)
 	}
-	if cmd.Bool("check") {
-		_, err := fmt.Fprintf(cmd.Root().Writer, "%s: OK, %d jobs\n", cfgPath, len(cfg.Jobs))
-		return err
-	}
 	if l := cmd.String("listen"); l != "" {
 		cfg.Listen = l
 	}
 	if l := cmd.String("grpc-listen"); l != "" {
+		if l != service.GRPCOff {
+			if err := service.CheckGRPCAddr(l); err != nil {
+				return usagef("--grpc-listen %q: %v", l, err)
+			}
+		}
 		cfg.GRPCListen = l
+	}
+	if cmd.Bool("check") {
+		_, err := fmt.Fprintf(cmd.Root().Writer, "%s: OK, %d jobs\n", cfgPath, len(cfg.Jobs))
+		return err
 	}
 	netCfg, err := configFrom(cmd)
 	if err != nil {
@@ -118,14 +122,14 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 		}()
 	}
 	var gsrv *grpc.Server
-	if cfg.GRPCListen != "" {
-		lis, err := net.Listen("tcp", cfg.GRPCListen)
+	if cfg.GRPCListen != "" && cfg.GRPCListen != service.GRPCOff {
+		lis, err := service.ListenGRPC(cfg.GRPCListen)
 		if err != nil {
 			return cli.Exit("grpc_listen: "+err.Error(), exitRuntime)
 		}
 		gsrv = svc.GRPCServer()
 		go func() {
-			log.Info("gRPC listening", "addr", lis.Addr().String(), "auth", cfg.APIToken != "")
+			log.Info("gRPC listening", "addr", cfg.GRPCListen)
 			if err := gsrv.Serve(lis); err != nil {
 				errc <- err
 			}

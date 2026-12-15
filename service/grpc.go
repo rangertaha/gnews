@@ -4,9 +4,12 @@ package service
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +19,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
-	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -29,11 +32,13 @@ import (
 var watchInterval = time.Second
 
 // GRPCServer returns a gRPC server with the newspaper API, the standard
-// health service and server reflection. Shut it down with StopGRPC.
+// health service and server reflection. It has no authentication: it only
+// accepts clients on this machine, so serve it on a listener from
+// ListenGRPC. Shut it down with StopGRPC.
 func (s *Service) GRPCServer() *grpc.Server {
 	srv := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(s.grpcRecover, s.grpcLog, s.grpcAuth),
-		grpc.ChainStreamInterceptor(s.grpcStreamRecover, s.grpcStreamAuth),
+		grpc.ChainUnaryInterceptor(s.grpcRecover, grpcLocalOnly, s.grpcLog),
+		grpc.ChainStreamInterceptor(s.grpcStreamRecover, grpcStreamLocalOnly),
 		// Clients may ping every 30s to keep idle connections open.
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second, PermitWithoutStream: true}),
 		grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionIdle: 15 * time.Minute}),
@@ -62,38 +67,104 @@ func (s *Service) StopGRPC(ctx context.Context, srv *grpc.Server) {
 	}
 }
 
-// publicMethod reports whether a method needs no token: health checks and
-// reflection.
-func publicMethod(method string) bool {
-	return strings.HasPrefix(method, "/grpc.health.v1.Health/") || strings.HasPrefix(method, "/grpc.reflection.")
-}
+// ErrNotLocal is returned for a gRPC address other clients could reach.
+var ErrNotLocal = errors.New("must be a Unix socket (unix:PATH) or a loopback address such as localhost:9090")
 
-func (s *Service) checkToken(ctx context.Context, method string) error {
-	if s.cfg.APIToken == "" || publicMethod(method) {
+// CheckGRPCAddr checks that addr only lets clients on this machine in:
+// "unix:PATH", or a TCP address on localhost or a loopback IP.
+func CheckGRPCAddr(addr string) error {
+	if path, ok := strings.CutPrefix(addr, "unix:"); ok {
+		if strings.TrimPrefix(path, "//") == "" {
+			return ErrNotLocal
+		}
 		return nil
 	}
-	md, _ := metadata.FromIncomingContext(ctx)
-	want := []byte("Bearer " + s.cfg.APIToken)
-	for _, got := range md.Get("authorization") {
-		if subtle.ConstantTimeCompare([]byte(got), want) == 1 {
-			return nil
-		}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotLocal, err)
 	}
-	return status.Error(codes.Unauthenticated, "missing or wrong API token")
+	if host == "localhost" {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return ErrNotLocal
 }
 
-func (s *Service) grpcAuth(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
-	if err := s.checkToken(ctx, info.FullMethod); err != nil {
+// ListenGRPC listens on a local address checked by CheckGRPCAddr. A Unix
+// socket is created readable and writable by its owner only, replacing a
+// stale socket left by a crash, and removed when the listener closes.
+func ListenGRPC(addr string) (net.Listener, error) {
+	if err := CheckGRPCAddr(addr); err != nil {
 		return nil, err
+	}
+	path, ok := strings.CutPrefix(addr, "unix:")
+	if !ok {
+		host, port, _ := net.SplitHostPort(addr)
+		if host == "localhost" {
+			// Not every resolver maps localhost to loopback only.
+			addr = net.JoinHostPort("127.0.0.1", port)
+		}
+		return net.Listen("tcp", addr)
+	}
+	path = strings.TrimPrefix(path, "//")
+	if fi, err := os.Lstat(path); err == nil {
+		if fi.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("%s exists and is not a socket", path)
+		}
+		if c, err := net.Dial("unix", path); err == nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("%s is in use by another server", path)
+		}
+		_ = os.Remove(path)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	old := syscallUmask(0o177)
+	l, err := net.Listen("unix", path)
+	syscallUmask(old)
+	if err != nil {
+		return nil, err
+	}
+	return l, os.Chmod(path, 0o600)
+}
+
+// localPeer reports whether the client of a call is on this machine: over a
+// Unix socket (or in-process), or over TCP from a loopback address.
+func localPeer(ctx context.Context) bool {
+	p, ok := peer.FromContext(ctx)
+	if !ok || p.Addr == nil {
+		return false
+	}
+	tcp, ok := p.Addr.(*net.TCPAddr)
+	if !ok {
+		return p.Addr.Network() != "tcp" && p.Addr.Network() != "udp"
+	}
+	return tcp.IP.IsLoopback()
+}
+
+var errNotLocalPeer = status.Error(codes.PermissionDenied, "the gRPC API only serves clients on the same machine")
+
+func grpcLocalOnly(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+	if !localPeer(ctx) {
+		return nil, errNotLocalPeer
 	}
 	return next(ctx, req)
 }
 
-func (s *Service) grpcStreamAuth(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, next grpc.StreamHandler) error {
-	if err := s.checkToken(ss.Context(), info.FullMethod); err != nil {
-		return err
+func grpcStreamLocalOnly(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, next grpc.StreamHandler) error {
+	if !localPeer(ss.Context()) {
+		return errNotLocalPeer
 	}
 	return next(srv, ss)
+}
+
+// publicMethod reports whether a method is too routine to log: health
+// checks and reflection.
+func publicMethod(method string) bool {
+	return strings.HasPrefix(method, "/grpc.health.v1.Health/") || strings.HasPrefix(method, "/grpc.reflection.")
 }
 
 func (s *Service) grpcLog(ctx context.Context, req any, info *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {

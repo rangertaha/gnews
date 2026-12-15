@@ -58,3 +58,20 @@ func TestFindConfig(t *testing.T) {
 		t.Errorf("user: %s %v", p, err)
 	}
 }
+
+func TestDefaultSocket(t *testing.T) {
+	t.Setenv("RUNTIME_DIRECTORY", "/run/newspaper")
+	if got, _ := DefaultSocket(); got != filepath.Join("/run/newspaper", "grpc.sock") {
+		t.Errorf("systemd: %s", got)
+	}
+	t.Setenv("RUNTIME_DIRECTORY", "")
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	if got, _ := DefaultSocket(); got != filepath.Join("/run/user/1000", "newspaper", "grpc.sock") {
+		t.Errorf("XDG: %s", got)
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "relative")
+	t.Setenv("STATE_DIRECTORY", "/var/lib/newspaper")
+	if got, _ := DefaultSocket(); got != filepath.Join("/var/lib/newspaper", "grpc.sock") {
+		t.Errorf("fallback: %s", got)
+	}
+}

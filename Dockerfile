@@ -36,7 +36,9 @@ ENV NEWSPAPER_CONFIG=/etc/newspaper/config.yaml \
     NEWSPAPER_DB=/var/lib/newspaper/news.db \
     XDG_CACHE_HOME=/var/cache
 VOLUME ["/var/lib/newspaper"]
-EXPOSE 8080 9090
+EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/usr/bin/newspaper"]
-CMD ["serve", "--listen", "0.0.0.0:8080", "--grpc-listen", "0.0.0.0:9090", "--log-format", "json"]
+# gRPC is local only: its socket is in the volume, for `tui --server` from
+# another container on the same volume.
+CMD ["serve", "--listen", "0.0.0.0:8080", "--grpc-listen", "unix:/var/lib/newspaper/grpc.sock", "--log-format", "json"]

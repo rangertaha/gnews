@@ -21,6 +21,7 @@ const app = "newspaper"
 const (
 	EnvConfig = "NEWSPAPER_CONFIG" // configuration file
 	EnvDB     = "NEWSPAPER_DB"     // SQLite database
+	EnvServer = "NEWSPAPER_SERVER" // gRPC address of a running newspaper serve
 )
 
 // SystemConfigFile is the configuration file of a system-wide service.
@@ -76,6 +77,24 @@ func DefaultDB() (string, error) {
 		return "", err
 	}
 	return filepath.Join(d, "news.db"), nil
+}
+
+// DefaultSocket is the Unix socket the service serves gRPC on unless told
+// otherwise, and where clients look for it: $RUNTIME_DIRECTORY/grpc.sock
+// under systemd with RuntimeDirectory= set, else
+// $XDG_RUNTIME_DIR/newspaper/grpc.sock, else grpc.sock in DataDir.
+func DefaultSocket() (string, error) {
+	if d := os.Getenv("RUNTIME_DIRECTORY"); d != "" {
+		return filepath.Join(filepath.SplitList(d)[0], "grpc.sock"), nil
+	}
+	if d := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(d) {
+		return filepath.Join(d, app, "grpc.sock"), nil
+	}
+	d, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "grpc.sock"), nil
 }
 
 // FindConfig returns the configuration file to use: explicit if set, else

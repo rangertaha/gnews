@@ -18,6 +18,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/internal/paths"
 )
 
 // Config is the service's YAML configuration file.
@@ -25,8 +26,11 @@ type Config struct {
 	// Listen is the HTTP address of the API, e.g. "localhost:8080". Empty
 	// disables the API.
 	Listen string `yaml:"listen"`
-	// GRPCListen is the address of the gRPC API, e.g. "localhost:9090".
-	// Empty disables it.
+	// GRPCListen is the address of the gRPC API: a Unix socket
+	// ("unix:/run/newspaper/grpc.sock") or a loopback address
+	// ("localhost:9090"). It has no authentication, so other addresses are
+	// refused. Empty means the default socket, paths.DefaultSocket; "off"
+	// turns it off.
 	GRPCListen string `yaml:"grpc_listen"`
 	// Database is the SQLite file articles are saved in. The --db flag and
 	// NEWSPAPER_DB override it.
@@ -161,7 +165,15 @@ func Parse(text string) (*Config, error) {
 	return &c, nil
 }
 
+// GRPCOff is the grpc_listen value that turns the gRPC API off.
+const GRPCOff = "off"
+
 func (c *Config) setDefaults() {
+	if c.GRPCListen == "" {
+		if sock, err := paths.DefaultSocket(); err == nil {
+			c.GRPCListen = "unix:" + sock
+		}
+	}
 	p := &c.Politeness
 	if p.PerHost <= 0 {
 		p.PerHost = 2
@@ -222,6 +234,11 @@ func (c *Config) jobDefaults(j *Job) {
 func (c *Config) validate() error {
 	if len(c.Jobs) == 0 {
 		return errors.New("no jobs")
+	}
+	if c.GRPCListen != "" && c.GRPCListen != GRPCOff {
+		if err := CheckGRPCAddr(c.GRPCListen); err != nil {
+			return fmt.Errorf("grpc_listen %q: %w", c.GRPCListen, err)
+		}
 	}
 	if c.Timezone != "" {
 		if _, err := time.LoadLocation(c.Timezone); err != nil {
