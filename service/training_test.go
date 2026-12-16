@@ -4,9 +4,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/rangertaha/newspaper"
 )
 
 func TestTrainBody(t *testing.T) {
@@ -20,12 +25,27 @@ func TestTrainBody(t *testing.T) {
 	if len(files) < 12 {
 		t.Skipf("only %d fixtures", len(files))
 	}
+	// Fifteen sites, three of them held out.
+	var hosts []string
+	held := 0
+	for i := 0; len(hosts) < 15; i++ {
+		h := fmt.Sprintf("https://site%d.example/", i)
+		if heldOut(h) {
+			if held == 3 {
+				continue
+			}
+			held++
+		} else if len(hosts)-held == 12 {
+			continue
+		}
+		hosts = append(hosts, h)
+	}
 	for i, f := range files[:15] {
 		html, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.KeepTrainingPage("https://fixture.example/"+filepath.Base(f), "", "sample", string(html), "", 100); err != nil {
+		if err := st.KeepTrainingPage(hosts[i]+filepath.Base(f), "", "sample", string(html), "", 100); err != nil {
 			t.Fatal(err)
 		}
 		pages, _ := st.TrainingPages(false, 1)
@@ -53,7 +73,7 @@ func TestTrainBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Labeled != 15 || res.Holdout < 2 || res.Train+res.Holdout != 15 {
+	if res.Labeled != 15 || res.Holdout != 3 || res.Train != 12 {
 		t.Errorf("split = %+v", res)
 	}
 	if !res.Accepted || res.F1 < res.ShippedF1 || s.extractor() == nil {
@@ -66,8 +86,46 @@ func TestTrainBody(t *testing.T) {
 	}
 	// Nothing new labelled: the schedule does not retrain.
 	before := s.bodyInfo.at
-	s.retrainIfNew()
+	s.retrainIfNew(false)
 	if s.bodyInfo.at != before {
 		t.Error("retrained without new labels")
+	}
+}
+
+func TestHeldOutBySite(t *testing.T) {
+	if heldOut("https://www.a.example/1") != heldOut("https://a.example/2/x") {
+		t.Error("pages of one site split between training and held out")
+	}
+	n := 0
+	for i := range 200 {
+		if heldOut(fmt.Sprintf("https://site%d.example/a", i)) {
+			n++
+		}
+	}
+	if n < 20 || n > 60 {
+		t.Errorf("%d of 200 sites held out, want about 40", n)
+	}
+}
+
+func TestAutoLabelKeepsPages(t *testing.T) {
+	s, st := newTestService(t, testConfig(t, "  []\ntraining: {auto: 1, retrain: 'off'}"))
+	var paras []string
+	for i := range 8 {
+		paras = append(paras, fmt.Sprintf("Paragraph %d says the council voted on the harbour plan after a long debate about costs, ferries, buses and riders.", i))
+	}
+	ld, _ := json.Marshal(map[string]any{"@type": "NewsArticle", "articleBody": strings.Join(paras, " ")})
+	html := `<html><head><script type="application/ld+json">` + string(ld) + `</script></head><body><nav>Home World</nav><p>` +
+		strings.Join(paras, "</p><p>") + `</p></body></html>`
+	for i := range 2 {
+		a := newspaper.NewArticle(fmt.Sprintf("https://a.example/%d", i))
+		a.HTML = html
+		s.autoLabel(a)
+	}
+	pages, err := st.TrainingPages(true, 0)
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("labelled pages = %d %v (cap 1)", len(pages), err)
+	}
+	if p := pages[0]; p.LabeledBy != "jsonld" || !strings.Contains(p.Label, "Paragraph 7") || strings.Contains(p.Label, "Home") {
+		t.Errorf("page = %+v", p)
 	}
 }

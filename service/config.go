@@ -131,6 +131,12 @@ type Training struct {
 	Sample *float64 `yaml:"sample"`
 	// Keep caps the unlabelled pages kept at once (default 200).
 	Keep int `yaml:"keep"`
+	// Auto caps the pages labelled automatically from their JSON-LD
+	// articleBody (default 1000; -1 for none).
+	Auto int `yaml:"auto"`
+	// RetrainEvery retrains the body model as soon as this many pages were
+	// labelled since the last time (default 20; -1 waits for the schedule).
+	RetrainEvery int `yaml:"retrain_every"`
 	// Retrain retrains the body model on this schedule when pages were
 	// labelled since the last time (default "@daily"; "off" for never).
 	Retrain string `yaml:"retrain"`
@@ -274,6 +280,12 @@ func (c *Config) setDefaults() {
 	}
 	if c.Training.Keep == 0 {
 		c.Training.Keep = 200
+	}
+	if c.Training.Auto == 0 {
+		c.Training.Auto = 1000
+	}
+	if c.Training.RetrainEvery == 0 {
+		c.Training.RetrainEvery = 20
 	}
 	if c.Training.Retrain == "" {
 		c.Training.Retrain = "@daily"

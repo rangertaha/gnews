@@ -69,6 +69,35 @@ func (s *Store) KeepTrainingPage(url, lang, reason, html, extracted string, maxU
 	return s.db.Where(TrainingPage{URL: url}).FirstOrCreate(&p).Error
 }
 
+func gzipText(text string) ([]byte, error) {
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	if _, err := w.Write([]byte(text)); err != nil {
+		return nil, err
+	}
+	err := w.Close()
+	return b.Bytes(), err
+}
+
+// KeepLabeledPage keeps a page that comes with its label (one labelled
+// automatically), unless it is kept already or max pages were kept for the
+// same reason (then ErrTrainingFull).
+func (s *Store) KeepLabeledPage(url, lang, reason, html, label, by string, at time.Time, max int) error {
+	var n int64
+	if err := s.db.Model(&TrainingPage{}).Where("reason = ?", reason).Count(&n).Error; err != nil {
+		return err
+	}
+	if int(n) >= max {
+		return ErrTrainingFull
+	}
+	z, err := gzipText(html)
+	if err != nil {
+		return err
+	}
+	p := TrainingPage{URL: url, Language: lang, Reason: reason, HTMLGzip: z, Label: label, LabeledBy: by, LabeledAt: &at}
+	return s.db.Where(TrainingPage{URL: url}).FirstOrCreate(&p).Error
+}
+
 // TrainingPages lists kept pages, oldest first: labelled ones or unlabelled
 // ones.
 func (s *Store) TrainingPages(labeled bool, limit int) ([]TrainingPage, error) {

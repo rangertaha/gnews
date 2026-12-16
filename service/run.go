@@ -35,6 +35,11 @@ func (s *Service) runRecorded(ctx context.Context, j Job, trigger string, rec *s
 	s.metrics.running.WithLabelValues(j.Name).Set(1)
 	defer func() {
 		s.flushNotes()
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.retrainIfNew(true)
+		}()
 		s.metrics.running.WithLabelValues(j.Name).Set(0)
 		end := s.now()
 		rec.FinishedAt = &end
@@ -323,6 +328,7 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 		return false, s.fail(j, a, errNotArticle)
 	}
 	s.keepForTraining(a, "sample")
+	s.autoLabel(a)
 	if *j.NLP {
 		if err := a.NLP(); err != nil {
 			return false, s.fail(j, a, err)

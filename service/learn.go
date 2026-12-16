@@ -8,11 +8,16 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/PuerkitoBio/goquery"
+
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/internal/extractors"
 	"github.com/rangertaha/newspaper/internal/learn"
+	"github.com/rangertaha/newspaper/internal/stopwords"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -173,5 +178,37 @@ func (s *Service) keepForTraining(a *newspaper.Article, reason string) {
 		s.metrics.trainingKept.WithLabelValues(reason).Inc()
 	case !errors.Is(err, store.ErrTrainingFull):
 		s.log.Warn("cannot keep a training page", "url", a.URL, "err", err)
+	}
+}
+
+// autoLabel keeps a page as a labelled example when its JSON-LD
+// articleBody is on the page: the blocks holding it are the label.
+func (s *Service) autoLabel(a *newspaper.Article) {
+	if s.cfg.Training.Auto < 0 || a.HTML == "" || !strings.Contains(a.HTML, "articleBody") {
+		return
+	}
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(a.HTML))
+	if err != nil {
+		return
+	}
+	body := extractors.JSONLDBody(doc)
+	if body == "" {
+		return
+	}
+	lang := a.Language
+	if lang == "" {
+		lang = "en"
+	}
+	c := extractors.NewBodyContext(doc, stopwords.For(lang), extractors.Options{MinWordCount: 30, MinSentenceLength: 3})
+	label, _, ok := extractors.AutoLabel(c, body)
+	if !ok {
+		return
+	}
+	err = s.store.KeepLabeledPage(a.URL, a.Language, "jsonld", a.HTML, label, "jsonld", s.now(), s.cfg.Training.Auto)
+	switch {
+	case err == nil:
+		s.metrics.trainingKept.WithLabelValues("jsonld").Inc()
+	case !errors.Is(err, store.ErrTrainingFull):
+		s.log.Warn("cannot keep a labelled page", "url", a.URL, "err", err)
 	}
 }

@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"math/rand/v2"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -176,6 +178,19 @@ type TrainResult struct {
 	Reason    string
 }
 
+// heldOut reports whether a page's site is one of the one in five held out
+// to judge a retrained model. Holding out whole sites, not pages, keeps a
+// site's layout from being both learned and tested.
+func heldOut(rawURL string) bool {
+	host := rawURL
+	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
+		host = strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(host))
+	return h.Sum32()%5 == 0
+}
+
 // minLabels is the fewest labelled pages worth training on.
 const minLabels = 10
 
@@ -220,7 +235,7 @@ func (s *Service) TrainBody(ctx context.Context) (*TrainResult, error) {
 			}
 			l.ys = append(l.ys, y)
 		}
-		if p.ID%5 == 0 {
+		if heldOut(p.URL) {
 			hold = append(hold, l)
 		} else {
 			train = append(train, l)
@@ -288,8 +303,9 @@ func (s *Service) TrainBody(ctx context.Context) (*TrainResult, error) {
 }
 
 // retrainIfNew retrains the body model when pages were labelled since it
-// was last trained; for the schedule.
-func (s *Service) retrainIfNew() {
+// was last trained: any new label for the schedule, or retrain_every new
+// labels after a run (every).
+func (s *Service) retrainIfNew(every bool) {
 	l, _, err := s.store.TrainingCounts()
 	if err != nil {
 		return
@@ -300,6 +316,13 @@ func (s *Service) retrainIfNew() {
 	if l < minLabels || l == last {
 		return
 	}
+	if every && (s.cfg.Training.RetrainEvery < 0 || l-last < int64(s.cfg.Training.RetrainEvery)) {
+		return
+	}
+	if !s.trainMu.TryLock() {
+		return // a retraining is running
+	}
+	s.trainMu.Unlock()
 	if _, err := s.TrainBody(s.runCtx); err != nil {
 		s.log.Error("cannot retrain the body model", "err", err)
 	}

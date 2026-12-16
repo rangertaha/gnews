@@ -16,6 +16,7 @@ type ldArticle struct {
 	Authors       []string
 	Image         string
 	Description   string
+	Body          string // articleBody
 }
 
 // articleTypes are the schema.org types treated as an article.
@@ -90,6 +91,7 @@ func toLDArticle(m map[string]any) ldArticle {
 		DatePublished: ldString(m["datePublished"]),
 		Description:   ldString(m["description"]),
 		Image:         ldURL(m["image"]),
+		Body:          ldString(m["articleBody"]),
 	}
 	if a.Headline == "" {
 		a.Headline = ldString(m["name"])

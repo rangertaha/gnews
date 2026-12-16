@@ -231,8 +231,17 @@ The service improves its models from what it crawls:
 training:
   sample: 0.02     # share of fetched pages kept (0 keeps none)
   keep: 200        # most unlabelled pages kept at once
-  retrain: "@daily" # retrain the body model when there are new labels ("off": never)
+  auto: 1000       # most pages labelled from their JSON-LD articleBody (-1: none)
+  retrain_every: 20 # retrain after a run once this many new labels came in (-1: schedule only)
+  retrain: "@daily" # also retrain on this schedule when there are new labels ("off": never)
 ```
+
+Many news pages carry their full text in JSON-LD `articleBody`. When it
+is at least 150 words long and at least 80% of it is found in the page's
+blocks, those blocks are kept as a labelled page, with no one labelling
+it (`labeled_by: jsonld`). The service thus trains continuously on the
+sites it crawls; people and agents label the pages that have no such
+text.
 
 A labeller (Claude through MCP, or a script through the API) reads a kept
 page as blocks of text with the model's score for each
@@ -241,8 +250,9 @@ text, or that the page has no article (`LabelTrainingPage`).
 `GetTrainingStatus` reports the labels and the models.
 
 Retraining (on the `retrain` schedule, or now with `TrainBodyModel`) needs
-at least 10 labelled pages. It fine-tunes the shipped body model on four
-labelled pages in five and holds the fifth out: the new model is used, and
+at least 10 labelled pages. It fine-tunes the shipped body model on the
+pages of four sites in five and holds the fifth site's pages out, so a
+site's layout is never both learned and tested: the new model is used, and
 kept across restarts, only if its text F1 on the held-out pages is at least
 the shipped model's and the current one's. `newspaper_body_model_f1`
 tracks it.

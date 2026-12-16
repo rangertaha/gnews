@@ -142,7 +142,7 @@ func (s *Service) Start() error {
 		return err
 	}
 	if r := s.cfg.Training.Retrain; r != Off {
-		if _, err := s.cron.AddFunc(r, s.retrainIfNew); err != nil {
+		if _, err := s.cron.AddFunc(r, func() { s.retrainIfNew(false) }); err != nil {
 			return err
 		}
 	}

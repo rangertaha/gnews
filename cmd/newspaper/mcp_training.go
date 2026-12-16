@@ -182,8 +182,8 @@ func (t *mcpTools) addTrainingTools(srv *mcp.Server, serverSchema func(map[strin
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "train_body_model",
 		Title: "Retrain the body model",
-		Description: "Retrain a server's body model from its labelled pages now (it also does so daily when there " +
-			"are new labels). It holds out one labelled page in five and uses the new model only if it scores at " +
+		Description: "Retrain a server's body model from its labelled pages now (it also does so after runs that bring " +
+			"20 new labels, and daily). It holds out the pages of one site in five and uses the new model only if it scores at " +
 			"least as well there as the shipped and the current model. Needs at least 10 labelled pages.",
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
 		InputSchema: schemaFor[serverIn](serverSchema),
