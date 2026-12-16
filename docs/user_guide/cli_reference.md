@@ -17,6 +17,7 @@ newspaper <command> [options] [arguments...]
 | `search`    | find articles by subject through a search provider                   |
 | `providers` | list the search providers                                            |
 | `sources`   | list and manage a server's news sources ([service](service.md#news-sources)) |
+| `feeds`     | list and manage a server's feeds, each checked on its own schedule ([service](service.md#feeds)) |
 | `watches`   | list a server's watches and their matches ([service](service.md#watches)) |
 | `fulltext`  | print the body of an HTML file, offline                              |
 | `topics`    | LDA topics across several articles                                   |
@@ -210,6 +211,27 @@ weekday) or `@hourly`, `@daily`, `@every 30m`, …; a source with its own
 schedule is crawled by its own job. `list` takes `--status` and
 `-of table|json|text`; every subcommand takes `--server` and
 `--client-config`.
+
+### `feeds`
+
+Lists and manages a server's feeds: the RSS, Atom and JSON feeds and news
+sitemaps it checks for new articles, each on its own schedule (see
+[Feeds](service.md#feeds)). Its crawls save the feeds they find.
+
+```console
+$ newspaper feeds                              # list, on the default server
+$ newspaper feeds list --site bbc.com --status active -of json
+$ newspaper feeds add https://example.com/feed.xml --schedule "@every 10m"
+$ newspaper feeds schedule 3 "@every 15m"      # "" for the adaptive schedule
+$ newspaper feeds pause 3 7
+$ newspaper feeds resume 3
+$ newspaper feeds check                        # check the due feeds now
+$ newspaper feeds remove 7                     # its saved articles stay
+```
+
+Feeds are given by URL or by the id `list` shows. `list` takes `--site`,
+`--status` (`active`, `paused`, `failed`) and `-of table|json|text`; every
+subcommand takes `--server` and `--client-config`.
 
 ### `watches`
 

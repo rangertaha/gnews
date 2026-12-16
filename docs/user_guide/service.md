@@ -155,6 +155,47 @@ $ newspaper sources schedule bbc.co.uk @hourly
 $ newspaper sources schedule bbc.co.uk ""                     # back to the shared one
 ```
 
+### Feeds
+
+Every crawl saves the feeds it finds: those the pages declare
+(`<link rel="alternate">`), feed links in the pages (a footer's "RSS"
+link, a section's own feed), the usual paths (`/feed`, `/rss`, ...) for a
+site with none saved yet, and the news sitemaps robots.txt lists. RSS,
+Atom, JSON Feed and news sitemaps are all feeds here. Each is checked on
+its own schedule for new items, which are saved as articles (run
+`feeds`); a site with saved feeds is crawled from them, without guessing
+paths again.
+
+A feed's schedule adapts to it: it is checked about twice as often as it
+publishes (half the median gap between its items' dates), more often
+after new items and less often after none, within `min_interval` and
+`max_interval`. Checks are conditional (ETag, Last-Modified), so a feed
+that hasn't changed costs a 304. Give a feed its own cron schedule to
+override that. A feed that fails `give_up_after` times in a row is marked
+`failed` and no longer checked.
+
+```yaml
+feeds:
+  check: 1m             # how often due feeds are looked for; "off" stops feed checks
+  min_interval: 5m      # bounds of the adaptive schedule
+  max_interval: 6h
+  batch: 20             # feeds checked at once
+  limit: 100            # new articles saved per round
+  max_age: 48h          # skip items dated earlier
+  give_up_after: 8      # errors in a row before a feed is marked failed
+```
+
+```console
+$ newspaper feeds                                     # list, on the default server
+  ID KIND    STATUS  ORIGIN CHECKS  ITEMS  SCHEDULE       NEXT        URL
+   3 rss     active  crawl      41    212  every 15m      12-16 03:10 https://www.bbc.com/news/rss.xml
+   7 sitemap active  crawl      12     88  every 30m      12-16 03:25 https://www.lemonde.fr/sitemap_news.xml
+$ newspaper feeds add https://example.com/feed.xml --schedule "@every 10m"
+$ newspaper feeds schedule 3 ""                       # back to the adaptive schedule
+$ newspaper feeds pause 7
+$ newspaper feeds check                               # check the due ones now
+```
+
 ### Watches
 
 Watches match saved articles by keywords or a regular expression. Every
@@ -459,6 +500,8 @@ fmt.Println(v.Errors())                    // servers left out, if any
 | `newspaper_job_runs_skipped_total` | counter | `job` (previous run still going) |
 | `newspaper_job_run_duration_seconds` | histogram | `job` |
 | `newspaper_job_running` | gauge | `job` |
+| `newspaper_feed_checks_total` | counter | `outcome` (`ok`, `not_modified`, `not_feed`, `http_<status>`, `error`) |
+| `newspaper_feeds_found_total` | counter | |
 | `newspaper_job_last_success_timestamp_seconds` | gauge | `job` |
 
 plus the standard `go_*` and `process_*` metrics. A job that has stopped

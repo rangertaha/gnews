@@ -26,6 +26,8 @@ type metrics struct {
 	linkOutcomes  *prometheus.CounterVec
 	trainingKept  *prometheus.CounterVec
 	bodyF1        prometheus.Gauge
+	feedChecks    *prometheus.CounterVec
+	feedsFound    prometheus.Counter
 }
 
 func newMetrics() *metrics {
@@ -70,6 +72,12 @@ func newMetrics() *metrics {
 	m.linkOutcomes = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: ns, Name: "link_outcomes_total", Help: "Fetches the link model learned from, by outcome (hit or miss).",
 	}, []string{"outcome"})
+	m.feedChecks = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: ns, Name: "feed_checks_total", Help: "Feed checks, by outcome: ok, not_modified, not_feed, http_<status> or error.",
+	}, []string{"outcome"})
+	m.feedsFound = prometheus.NewCounter(prometheus.CounterOpts{
+		Namespace: ns, Name: "feeds_found_total", Help: "Feeds and news sitemaps crawls found and saved.",
+	})
 	m.trainingKept = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: ns, Name: "training_pages_kept_total", Help: "Fetched pages kept for labelling, by reason.",
 	}, []string{"reason"})
@@ -77,7 +85,7 @@ func newMetrics() *metrics {
 		Namespace: ns, Name: "body_model_f1", Help: "The retrained body model's text F1 on held-out labelled pages (0 while the shipped model is used).",
 	})
 	m.reg.MustRegister(m.saved, m.failures, m.retries, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
-		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1,
+		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

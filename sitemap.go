@@ -36,6 +36,7 @@ type sitemapDoc struct {
 		LastMod string `xml:"lastmod"`
 		News    struct {
 			Published string `xml:"publication_date"`
+			Title     string `xml:"title"`
 		} `xml:"news"`
 	} `xml:"url"`
 }
@@ -90,7 +91,11 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 			queue = append(queue, pickSitemaps(doc, cutoff)...)
 			continue
 		}
+		newsFile := false
 		for _, e := range doc.URLs {
+			if e.News.Published != "" {
+				newsFile = true
+			}
 			link := strings.TrimSpace(e.Loc)
 			if link == "" || !onSite(link) {
 				continue
@@ -104,6 +109,9 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 				continue
 			}
 			items = append(items, feedItem{link: link, date: date})
+		}
+		if newsFile {
+			s.NewsSitemaps = append(s.NewsSitemaps, u)
 		}
 	}
 	slices.SortStableFunc(items, func(a, b feedItem) int { return b.date.Compare(a.date) })

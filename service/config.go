@@ -43,6 +43,7 @@ type Config struct {
 	Retry      Retry      `yaml:"retry"`
 	Defaults   JobOptions `yaml:"defaults"`
 	Sources    Sources    `yaml:"sources"`
+	Feeds      Feeds      `yaml:"feeds"`
 	Watches    []Watch    `yaml:"watches"`
 	Training   Training   `yaml:"training"`
 	Notify     Notify     `yaml:"notify"`
@@ -101,6 +102,31 @@ type Job struct {
 	sources bool     // crawl the active news sources
 	source  string   // crawl this news source, on its own schedule
 }
+
+// Feeds configures the feeds (RSS, Atom, JSON Feed) the service saves
+// from crawls or is given, each checked on its own schedule.
+type Feeds struct {
+	// Check is how often the due feeds are looked for (default 1m; "off"
+	// stops checking feeds).
+	Check Duration `yaml:"check"`
+	// MinInterval and MaxInterval bound the adaptive schedule: a feed is
+	// checked about twice as often as it publishes, within these (default
+	// 5m and 6h).
+	MinInterval Duration `yaml:"min_interval"`
+	MaxInterval Duration `yaml:"max_interval"`
+	// Batch caps the feeds checked at once (default 20).
+	Batch int `yaml:"batch"`
+	// Limit caps the new articles saved per check round (default 100).
+	Limit int `yaml:"limit"`
+	// MaxAge skips feed items dated more than this ago (default 48h).
+	MaxAge Duration `yaml:"max_age"`
+	// GiveUpAfter stops checking a feed after this many errors in a row
+	// (default 8).
+	GiveUpAfter int `yaml:"give_up_after"`
+}
+
+// FeedsJob is the job feed checks save their new articles under.
+const FeedsJob = "feeds"
 
 // SourcesJob is the job that crawls the active news sources, on the
 // sources schedule.
@@ -297,6 +323,28 @@ func (c *Config) setDefaults() {
 	}
 	if c.Notify.MaxPerHour == 0 {
 		c.Notify.MaxPerHour = 30
+	}
+	f := &c.Feeds
+	if f.Check == 0 {
+		f.Check = Duration(time.Minute)
+	}
+	if f.MinInterval <= 0 {
+		f.MinInterval = Duration(5 * time.Minute)
+	}
+	if f.MaxInterval <= 0 {
+		f.MaxInterval = Duration(6 * time.Hour)
+	}
+	if f.Batch <= 0 {
+		f.Batch = 20
+	}
+	if f.Limit <= 0 {
+		f.Limit = 100
+	}
+	if f.MaxAge == 0 {
+		f.MaxAge = Duration(48 * time.Hour)
+	}
+	if f.GiveUpAfter <= 0 {
+		f.GiveUpAfter = 8
 	}
 	st := &c.Sources
 	if st.Schedule == "" {

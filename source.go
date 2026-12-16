@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -44,6 +45,9 @@ type Source struct {
 	// Discovered during Build (sorted, de-duplicated).
 	Categories []string
 	Feeds      []string
+	// NewsSitemaps are the news sitemaps the build read: like feeds, they
+	// list the site's latest articles with their dates.
+	NewsSitemaps []string
 
 	// Articles holds one Article per discovered URL. After Build they are not
 	// downloaded yet; DownloadArticles and ParseArticles fill them in.
@@ -70,6 +74,10 @@ type BuildOptions struct {
 	// MaxAge drops the links dated, by their feed item or their URL, more
 	// than MaxAge ago; 0 keeps them all. Links with no date are kept.
 	MaxAge time.Duration
+	// KnownFeeds are the site's feeds found before (by an earlier build,
+	// say). When given, they are read and the usual feed paths (/feed,
+	// /rss, ...) are not guessed; feeds the pages declare are still read.
+	KnownFeeds []string
 }
 
 // NewSource creates a Source with the default configuration.
@@ -191,9 +199,15 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 		})
 	}
 
-	// Feeds: the declared ones plus whatever answers at the usual paths.
-	for _, p := range []string{"/feed", "/feeds", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"} {
-		feeds[urls.Resolve(homeURL, p)] = struct{}{}
+	// Feeds: the declared ones, the known ones, and, for a site with none
+	// known, whatever answers at the usual paths.
+	for _, f := range opts.KnownFeeds {
+		feeds[f] = struct{}{}
+	}
+	if len(opts.KnownFeeds) == 0 {
+		for _, p := range []string{"/feed", "/feeds", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"} {
+			feeds[urls.Resolve(homeURL, p)] = struct{}{}
+		}
 	}
 	var good []string
 	parallel(s.cfg.MaxConcurrency, sortedKeys(feeds), func(f string) {
@@ -399,13 +413,43 @@ func feedLinks(doc *goquery.Document, pageURL string) []string {
 	var out []string
 	doc.Find(`link[rel="alternate"]`).Each(func(_ int, e *goquery.Selection) {
 		typ := strings.ToLower(e.AttrOr("type", ""))
-		if strings.Contains(typ, "rss") || strings.Contains(typ, "atom") || strings.Contains(typ, "xml") {
+		if strings.Contains(typ, "rss") || strings.Contains(typ, "atom") || strings.Contains(typ, "xml") || strings.Contains(typ, "feed+json") {
 			if href := urls.Resolve(pageURL, e.AttrOr("href", "")); href != "" {
 				out = append(out, href)
 			}
 		}
 	})
+	// Links in the page that point at feeds (a footer's "RSS" link, say).
+	n := 0
+	doc.Find("a[href]").Each(func(_ int, e *goquery.Selection) {
+		if n >= maxFeedAnchors {
+			return
+		}
+		href := urls.Resolve(pageURL, e.AttrOr("href", ""))
+		if href != "" && looksLikeFeed(href) {
+			out = append(out, urls.StripFragment(href))
+			n++
+		}
+	})
 	return out
+}
+
+// maxFeedAnchors caps the feed-looking links taken from one page.
+const maxFeedAnchors = 12
+
+// feedPathRe matches the paths feeds are usually served at.
+var feedPathRe = regexp.MustCompile(`(?i)(^|/)(rss|feeds?|atom)(/|\.xml$|\.rss$|$)|\.(rss|atom)$|/rss[^/]*\.xml$|[/_-](rss|feed|atom)\.xml$`)
+
+// looksLikeFeed reports whether u's path looks like a feed's.
+func looksLikeFeed(u string) bool {
+	p, err := url.Parse(u)
+	if err != nil || (p.Scheme != "http" && p.Scheme != "https") {
+		return false
+	}
+	if strings.EqualFold(p.Query().Get("format"), "rss") || strings.EqualFold(p.Query().Get("feed"), "rss") {
+		return true
+	}
+	return feedPathRe.MatchString(p.Path)
 }
 
 func firstMetaContent(doc *goquery.Document, names ...string) string {

@@ -233,11 +233,17 @@ func (s *Service) crawlSource(ctx context.Context, j Job, site store.NewsSource,
 func (s *Service) discover(j Job, cfg *newspaper.Config) ([]*newspaper.Article, error) {
 	if j.Site != "" {
 		src := newspaper.NewSourceWithConfig(j.Site, cfg)
-		err := src.BuildWith(newspaper.BuildOptions{OnlyHomepage: j.OnlyHomepage, OnlyInPath: j.OnlyInPath, Limit: 5000,
-			MaxAge: max(j.MaxAge.D(), 0)})
+		domain := strings.TrimPrefix(strings.ToLower(src.Domain), "www.")
+		known, err := s.store.FeedURLs(domain)
+		if err != nil {
+			s.log.Error("cannot read feeds", "site", domain, "err", err)
+		}
+		err = src.BuildWith(newspaper.BuildOptions{OnlyHomepage: j.OnlyHomepage, OnlyInPath: j.OnlyInPath, Limit: 5000,
+			MaxAge: max(j.MaxAge.D(), 0), KnownFeeds: known})
 		if err != nil {
 			return nil, err
 		}
+		s.saveFoundFeeds(domain, src)
 		if _, err := s.store.SaveSource(src); err != nil {
 			return nil, fmt.Errorf("saving source: %w", err)
 		}

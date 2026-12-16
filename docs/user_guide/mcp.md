@@ -76,6 +76,11 @@ tool runs.
 | `add_source`† | `url`, `name?`, `schedule?` (cron; default the server's sources schedule), `server?` | the server crawls the site from now on |
 | `set_source_status`† | `domain`, `status?` (`active`, `paused`, `rejected`, `candidate`), `schedule?` (`""` for the shared one), `server?` | approves, pauses, rejects or reschedules a source |
 | `remove_source`† | `domain`, `server?` | forgets a source; its saved articles stay |
+| `list_feeds`† | `site?`, `status?`, `server?` | the server's feeds (RSS, Atom, JSON Feed, news sitemaps): kind, status, schedule, next check, items found |
+| `add_feed`† | `url`, `schedule?` (cron; default adaptive), `server?` | the server checks the feed for new articles from now on |
+| `set_feed`† | `feed` (URL or id), `status?` (`active`, `paused`), `schedule?` (`""` for the adaptive one), `server?` | pauses, resumes or reschedules a feed |
+| `check_feeds`† | `server?` | the server checks the due feeds now; returns feeds checked, new items, articles saved |
+| `remove_feed`† | `feed`, `server?` | forgets a feed; its saved articles stay |
 | `training_status`† | `server?` | labelled and waiting pages, the body and link models' state |
 | `list_training_pages`† | `labeled?`, `limit?`, `server?` | pages kept from crawls for labelling |
 | `get_training_page`† | `id`, `server?` | a kept page's text blocks with the body model's scores |

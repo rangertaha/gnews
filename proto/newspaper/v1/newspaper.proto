@@ -4,6 +4,7 @@ syntax = "proto3";
 
 package newspaper.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/rangertaha/newspaper/api/newspaper/v1;newspaperv1";
@@ -67,6 +68,21 @@ service NewspaperService {
   // DeleteSource forgets a source and the articles sent from it; the saved
   // articles stay.
   rpc DeleteSource(DeleteSourceRequest) returns (DeleteSourceResponse);
+
+  // ListFeeds returns the feeds (RSS, Atom, JSON Feed and news sitemaps)
+  // the server checks for new articles: those its crawls found and those
+  // added by hand.
+  rpc ListFeeds(ListFeedsRequest) returns (ListFeedsResponse);
+  // AddFeed adds a feed, on its own schedule or the adaptive one, after
+  // checking that it is one; a known feed is made active.
+  rpc AddFeed(AddFeedRequest) returns (AddFeedResponse);
+  // UpdateFeed pauses or resumes a feed, or sets its schedule.
+  rpc UpdateFeed(UpdateFeedRequest) returns (UpdateFeedResponse);
+  // DeleteFeed forgets a feed; the articles saved from it stay.
+  rpc DeleteFeed(DeleteFeedRequest) returns (DeleteFeedResponse);
+  // CheckFeeds checks the feeds that are due now and saves their new
+  // articles, without waiting for the next round.
+  rpc CheckFeeds(CheckFeedsRequest) returns (CheckFeedsResponse);
 
   // GetTrainingStatus returns how many pages are kept for labelling and
   // labelled, and the body model's state.
@@ -459,6 +475,94 @@ message DeleteSourceRequest {
 }
 
 message DeleteSourceResponse {}
+
+enum FeedStatus {
+  FEED_STATUS_UNSPECIFIED = 0;
+  // Checked on its schedule.
+  FEED_STATUS_ACTIVE = 1;
+  // Kept, not checked.
+  FEED_STATUS_PAUSED = 2;
+  // Given up on after repeated errors; add it again to resume.
+  FEED_STATUS_FAILED = 3;
+}
+
+message Feed {
+  int64 id = 1;
+  string url = 2;
+  // The site it belongs to, without "www.".
+  string domain = 3;
+  string title = 4;
+  // "rss", "atom", "json" or "sitemap" (a news sitemap).
+  string kind = 5;
+  FeedStatus status = 6;
+  // "crawl" (a crawl found it) or "user".
+  string origin = 7;
+  // Its own cron schedule; empty when it follows the adaptive one.
+  string schedule = 8;
+  // The wait between checks the adaptive schedule chose.
+  google.protobuf.Duration interval = 9;
+  google.protobuf.Timestamp next_check_time = 10;
+  google.protobuf.Timestamp last_check_time = 11;
+  // When a check last found an item not seen before.
+  google.protobuf.Timestamp last_new_time = 12;
+  int32 checks = 13;
+  // New items found, all checks.
+  int32 items = 14;
+  // Errors in a row, and the last one.
+  int32 failures = 15;
+  string last_error = 16;
+}
+
+message ListFeedsRequest {
+  // Only this site's feeds; empty for all.
+  string domain = 1;
+  // Only feeds with this status; unspecified for all.
+  FeedStatus status = 2;
+}
+
+message ListFeedsResponse {
+  repeated Feed feeds = 1;
+}
+
+message AddFeedRequest {
+  string url = 1;
+  // Its own cron schedule, e.g. "@every 15m"; empty for the adaptive one.
+  string schedule = 2;
+}
+
+message AddFeedResponse {
+  Feed feed = 1;
+}
+
+message UpdateFeedRequest {
+  // The feed's URL or id.
+  string feed = 1;
+  // Active or paused; unspecified to keep it.
+  FeedStatus status = 2;
+  // The new schedule, "" for the adaptive one; unset to keep it.
+  optional string schedule = 3;
+}
+
+message UpdateFeedResponse {
+  Feed feed = 1;
+}
+
+message DeleteFeedRequest {
+  // The feed's URL or id.
+  string feed = 1;
+}
+
+message DeleteFeedResponse {}
+
+message CheckFeedsRequest {}
+
+message CheckFeedsResponse {
+  // Feeds fetched, and new items they listed.
+  int32 checked = 1;
+  int32 new_items = 2;
+  // The articles saved from them.
+  int32 saved = 3;
+}
 
 // Watch matches saved articles by keywords or a regular expression; its
 // matches are notified and steer crawling.

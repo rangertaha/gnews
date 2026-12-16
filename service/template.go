@@ -63,6 +63,18 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   activate_after: 1      # articles a source needs before it is crawled; 0: approve by hand
 #   exclude: []            # domains never made sources
 
+# Feeds: the RSS, Atom and JSON feeds and news sitemaps crawls find (and
+# those added with newspaper feeds add), each checked on its own schedule:
+# about twice as often as it publishes, within these bounds.
+# feeds:
+#   check: 1m             # how often due feeds are looked for; "off" stops feed checks
+#   min_interval: 5m
+#   max_interval: 6h
+#   batch: 20             # feeds checked at once
+#   limit: 100            # new articles saved per round
+#   max_age: 48h          # skip items dated earlier
+#   give_up_after: 8      # errors in a row before a feed is marked failed
+
 # Start, when the service starts, the jobs that never ran or missed a run
 # while it was down, instead of waiting a whole interval.
 run_overdue: true

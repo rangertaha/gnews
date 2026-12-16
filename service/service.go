@@ -42,6 +42,7 @@ type Service struct {
 	}
 	bodyExt newspaper.ContentExtractor // the retrained model's extractor; nil for the default
 	trainMu sync.Mutex                 // one retraining at a time
+	feedMu  sync.Mutex                 // one round of feed checks at a time
 	base    *newspaper.Config          // network settings shared by every job
 	log     *slog.Logger
 	metrics *metrics
@@ -147,6 +148,13 @@ func (s *Service) Start() error {
 		}
 	}
 	s.cron.Start()
+	if s.cfg.Feeds.Check != DurationOff {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.feedLoop(s.runCtx)
+		}()
+	}
 	s.log.Info("scheduler started", "jobs", len(s.jobOrder()))
 	if *s.cfg.RunOverdue {
 		s.startOverdue()

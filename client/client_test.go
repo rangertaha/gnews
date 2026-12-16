@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -483,5 +484,45 @@ func TestLocalSocket(t *testing.T) {
 	c, err := client.New("local")
 	if err != nil || c.Target() != "unix:"+want {
 		t.Errorf("New(local) = %v %v", c, err)
+	}
+}
+
+func TestFeeds(t *testing.T) {
+	c, public, site := serve(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	if _, err := c.AddFeed(ctx, site+"/no-such-feed.xml", ""); !errors.Is(err, client.ErrInvalidArgument) {
+		t.Errorf("adding a missing feed: %v", err)
+	}
+	f, err := c.AddFeed(ctx, site+"/feed.xml", "@every 10m")
+	if err != nil || f.Status != client.FeedActive || f.Origin != "user" || f.Schedule != "@every 10m" || f.ID == 0 {
+		t.Fatalf("AddFeed = %+v, %v", f, err)
+	}
+	r, err := c.CheckFeeds(ctx)
+	if err != nil || r.Checked != 1 || r.New != 2 || r.Saved == 0 {
+		t.Fatalf("CheckFeeds = %+v, %v", r, err)
+	}
+	// Over the public JSON API too.
+	list, err := public.Feeds(ctx, "", client.FeedActive)
+	if err != nil || len(list) != 1 || list[0].Kind != "rss" || list[0].Title != "Example" || list[0].Checks != 1 ||
+		list[0].Items != 2 || list[0].NextCheck.Before(time.Now().Add(5*time.Minute)) {
+		t.Fatalf("Feeds = %+v, %v", list, err)
+	}
+	id := strconv.FormatInt(f.ID, 10)
+	if f, err = c.SetFeedSchedule(ctx, id, ""); err != nil || f.Schedule != "" {
+		t.Errorf("SetFeedSchedule = %+v, %v", f, err)
+	}
+	if f, err = c.SetFeedStatus(ctx, id, client.FeedPaused); err != nil || f.Status != client.FeedPaused {
+		t.Errorf("pause = %+v, %v", f, err)
+	}
+	if _, err = c.SetFeedSchedule(ctx, id, "every tuesday"); !errors.Is(err, client.ErrInvalidArgument) {
+		t.Errorf("a bad schedule: %v", err)
+	}
+	if err := c.RemoveFeed(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SetFeedStatus(ctx, id, client.FeedActive); !errors.Is(err, client.ErrNotFound) {
+		t.Errorf("a removed feed: %v", err)
 	}
 }

@@ -90,6 +90,21 @@ const (
 	// NewspaperServiceDeleteSourceProcedure is the fully-qualified name of the NewspaperService's
 	// DeleteSource RPC.
 	NewspaperServiceDeleteSourceProcedure = "/newspaper.v1.NewspaperService/DeleteSource"
+	// NewspaperServiceListFeedsProcedure is the fully-qualified name of the NewspaperService's
+	// ListFeeds RPC.
+	NewspaperServiceListFeedsProcedure = "/newspaper.v1.NewspaperService/ListFeeds"
+	// NewspaperServiceAddFeedProcedure is the fully-qualified name of the NewspaperService's AddFeed
+	// RPC.
+	NewspaperServiceAddFeedProcedure = "/newspaper.v1.NewspaperService/AddFeed"
+	// NewspaperServiceUpdateFeedProcedure is the fully-qualified name of the NewspaperService's
+	// UpdateFeed RPC.
+	NewspaperServiceUpdateFeedProcedure = "/newspaper.v1.NewspaperService/UpdateFeed"
+	// NewspaperServiceDeleteFeedProcedure is the fully-qualified name of the NewspaperService's
+	// DeleteFeed RPC.
+	NewspaperServiceDeleteFeedProcedure = "/newspaper.v1.NewspaperService/DeleteFeed"
+	// NewspaperServiceCheckFeedsProcedure is the fully-qualified name of the NewspaperService's
+	// CheckFeeds RPC.
+	NewspaperServiceCheckFeedsProcedure = "/newspaper.v1.NewspaperService/CheckFeeds"
 	// NewspaperServiceGetTrainingStatusProcedure is the fully-qualified name of the NewspaperService's
 	// GetTrainingStatus RPC.
 	NewspaperServiceGetTrainingStatusProcedure = "/newspaper.v1.NewspaperService/GetTrainingStatus"
@@ -159,6 +174,20 @@ type NewspaperServiceClient interface {
 	// DeleteSource forgets a source and the articles sent from it; the saved
 	// articles stay.
 	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
+	// ListFeeds returns the feeds (RSS, Atom, JSON Feed and news sitemaps)
+	// the server checks for new articles: those its crawls found and those
+	// added by hand.
+	ListFeeds(context.Context, *v1.ListFeedsRequest) (*v1.ListFeedsResponse, error)
+	// AddFeed adds a feed, on its own schedule or the adaptive one, after
+	// checking that it is one; a known feed is made active.
+	AddFeed(context.Context, *v1.AddFeedRequest) (*v1.AddFeedResponse, error)
+	// UpdateFeed pauses or resumes a feed, or sets its schedule.
+	UpdateFeed(context.Context, *v1.UpdateFeedRequest) (*v1.UpdateFeedResponse, error)
+	// DeleteFeed forgets a feed; the articles saved from it stay.
+	DeleteFeed(context.Context, *v1.DeleteFeedRequest) (*v1.DeleteFeedResponse, error)
+	// CheckFeeds checks the feeds that are due now and saves their new
+	// articles, without waiting for the next round.
+	CheckFeeds(context.Context, *v1.CheckFeedsRequest) (*v1.CheckFeedsResponse, error)
 	// GetTrainingStatus returns how many pages are kept for labelling and
 	// labelled, and the body model's state.
 	GetTrainingStatus(context.Context, *v1.GetTrainingStatusRequest) (*v1.GetTrainingStatusResponse, error)
@@ -301,6 +330,36 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("DeleteSource")),
 			connect.WithClientOptions(opts...),
 		),
+		listFeeds: connect.NewClient[v1.ListFeedsRequest, v1.ListFeedsResponse](
+			httpClient,
+			baseURL+NewspaperServiceListFeedsProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("ListFeeds")),
+			connect.WithClientOptions(opts...),
+		),
+		addFeed: connect.NewClient[v1.AddFeedRequest, v1.AddFeedResponse](
+			httpClient,
+			baseURL+NewspaperServiceAddFeedProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("AddFeed")),
+			connect.WithClientOptions(opts...),
+		),
+		updateFeed: connect.NewClient[v1.UpdateFeedRequest, v1.UpdateFeedResponse](
+			httpClient,
+			baseURL+NewspaperServiceUpdateFeedProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("UpdateFeed")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteFeed: connect.NewClient[v1.DeleteFeedRequest, v1.DeleteFeedResponse](
+			httpClient,
+			baseURL+NewspaperServiceDeleteFeedProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("DeleteFeed")),
+			connect.WithClientOptions(opts...),
+		),
+		checkFeeds: connect.NewClient[v1.CheckFeedsRequest, v1.CheckFeedsResponse](
+			httpClient,
+			baseURL+NewspaperServiceCheckFeedsProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("CheckFeeds")),
+			connect.WithClientOptions(opts...),
+		),
 		getTrainingStatus: connect.NewClient[v1.GetTrainingStatusRequest, v1.GetTrainingStatusResponse](
 			httpClient,
 			baseURL+NewspaperServiceGetTrainingStatusProcedure,
@@ -355,6 +414,11 @@ type newspaperServiceClient struct {
 	addSource         *connect.Client[v1.AddSourceRequest, v1.AddSourceResponse]
 	updateSource      *connect.Client[v1.UpdateSourceRequest, v1.UpdateSourceResponse]
 	deleteSource      *connect.Client[v1.DeleteSourceRequest, v1.DeleteSourceResponse]
+	listFeeds         *connect.Client[v1.ListFeedsRequest, v1.ListFeedsResponse]
+	addFeed           *connect.Client[v1.AddFeedRequest, v1.AddFeedResponse]
+	updateFeed        *connect.Client[v1.UpdateFeedRequest, v1.UpdateFeedResponse]
+	deleteFeed        *connect.Client[v1.DeleteFeedRequest, v1.DeleteFeedResponse]
+	checkFeeds        *connect.Client[v1.CheckFeedsRequest, v1.CheckFeedsResponse]
 	getTrainingStatus *connect.Client[v1.GetTrainingStatusRequest, v1.GetTrainingStatusResponse]
 	listTrainingPages *connect.Client[v1.ListTrainingPagesRequest, v1.ListTrainingPagesResponse]
 	getTrainingPage   *connect.Client[v1.GetTrainingPageRequest, v1.GetTrainingPageResponse]
@@ -529,6 +593,51 @@ func (c *newspaperServiceClient) DeleteSource(ctx context.Context, req *v1.Delet
 	return nil, err
 }
 
+// ListFeeds calls newspaper.v1.NewspaperService.ListFeeds.
+func (c *newspaperServiceClient) ListFeeds(ctx context.Context, req *v1.ListFeedsRequest) (*v1.ListFeedsResponse, error) {
+	response, err := c.listFeeds.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AddFeed calls newspaper.v1.NewspaperService.AddFeed.
+func (c *newspaperServiceClient) AddFeed(ctx context.Context, req *v1.AddFeedRequest) (*v1.AddFeedResponse, error) {
+	response, err := c.addFeed.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UpdateFeed calls newspaper.v1.NewspaperService.UpdateFeed.
+func (c *newspaperServiceClient) UpdateFeed(ctx context.Context, req *v1.UpdateFeedRequest) (*v1.UpdateFeedResponse, error) {
+	response, err := c.updateFeed.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteFeed calls newspaper.v1.NewspaperService.DeleteFeed.
+func (c *newspaperServiceClient) DeleteFeed(ctx context.Context, req *v1.DeleteFeedRequest) (*v1.DeleteFeedResponse, error) {
+	response, err := c.deleteFeed.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// CheckFeeds calls newspaper.v1.NewspaperService.CheckFeeds.
+func (c *newspaperServiceClient) CheckFeeds(ctx context.Context, req *v1.CheckFeedsRequest) (*v1.CheckFeedsResponse, error) {
+	response, err := c.checkFeeds.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // GetTrainingStatus calls newspaper.v1.NewspaperService.GetTrainingStatus.
 func (c *newspaperServiceClient) GetTrainingStatus(ctx context.Context, req *v1.GetTrainingStatusRequest) (*v1.GetTrainingStatusResponse, error) {
 	response, err := c.getTrainingStatus.CallUnary(ctx, connect.NewRequest(req))
@@ -626,6 +735,20 @@ type NewspaperServiceHandler interface {
 	// DeleteSource forgets a source and the articles sent from it; the saved
 	// articles stay.
 	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
+	// ListFeeds returns the feeds (RSS, Atom, JSON Feed and news sitemaps)
+	// the server checks for new articles: those its crawls found and those
+	// added by hand.
+	ListFeeds(context.Context, *v1.ListFeedsRequest) (*v1.ListFeedsResponse, error)
+	// AddFeed adds a feed, on its own schedule or the adaptive one, after
+	// checking that it is one; a known feed is made active.
+	AddFeed(context.Context, *v1.AddFeedRequest) (*v1.AddFeedResponse, error)
+	// UpdateFeed pauses or resumes a feed, or sets its schedule.
+	UpdateFeed(context.Context, *v1.UpdateFeedRequest) (*v1.UpdateFeedResponse, error)
+	// DeleteFeed forgets a feed; the articles saved from it stay.
+	DeleteFeed(context.Context, *v1.DeleteFeedRequest) (*v1.DeleteFeedResponse, error)
+	// CheckFeeds checks the feeds that are due now and saves their new
+	// articles, without waiting for the next round.
+	CheckFeeds(context.Context, *v1.CheckFeedsRequest) (*v1.CheckFeedsResponse, error)
 	// GetTrainingStatus returns how many pages are kept for labelling and
 	// labelled, and the body model's state.
 	GetTrainingStatus(context.Context, *v1.GetTrainingStatusRequest) (*v1.GetTrainingStatusResponse, error)
@@ -764,6 +887,36 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("DeleteSource")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceListFeedsHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceListFeedsProcedure,
+		svc.ListFeeds,
+		connect.WithSchema(newspaperServiceMethods.ByName("ListFeeds")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceAddFeedHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceAddFeedProcedure,
+		svc.AddFeed,
+		connect.WithSchema(newspaperServiceMethods.ByName("AddFeed")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceUpdateFeedHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceUpdateFeedProcedure,
+		svc.UpdateFeed,
+		connect.WithSchema(newspaperServiceMethods.ByName("UpdateFeed")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceDeleteFeedHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceDeleteFeedProcedure,
+		svc.DeleteFeed,
+		connect.WithSchema(newspaperServiceMethods.ByName("DeleteFeed")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceCheckFeedsHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceCheckFeedsProcedure,
+		svc.CheckFeeds,
+		connect.WithSchema(newspaperServiceMethods.ByName("CheckFeeds")),
+		connect.WithHandlerOptions(opts...),
+	)
 	newspaperServiceGetTrainingStatusHandler := connect.NewUnaryHandlerSimple(
 		NewspaperServiceGetTrainingStatusProcedure,
 		svc.GetTrainingStatus,
@@ -834,6 +987,16 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceUpdateSourceHandler.ServeHTTP(w, r)
 		case NewspaperServiceDeleteSourceProcedure:
 			newspaperServiceDeleteSourceHandler.ServeHTTP(w, r)
+		case NewspaperServiceListFeedsProcedure:
+			newspaperServiceListFeedsHandler.ServeHTTP(w, r)
+		case NewspaperServiceAddFeedProcedure:
+			newspaperServiceAddFeedHandler.ServeHTTP(w, r)
+		case NewspaperServiceUpdateFeedProcedure:
+			newspaperServiceUpdateFeedHandler.ServeHTTP(w, r)
+		case NewspaperServiceDeleteFeedProcedure:
+			newspaperServiceDeleteFeedHandler.ServeHTTP(w, r)
+		case NewspaperServiceCheckFeedsProcedure:
+			newspaperServiceCheckFeedsHandler.ServeHTTP(w, r)
 		case NewspaperServiceGetTrainingStatusProcedure:
 			newspaperServiceGetTrainingStatusHandler.ServeHTTP(w, r)
 		case NewspaperServiceListTrainingPagesProcedure:
@@ -927,6 +1090,26 @@ func (UnimplementedNewspaperServiceHandler) UpdateSource(context.Context, *v1.Up
 
 func (UnimplementedNewspaperServiceHandler) DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteSource is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) ListFeeds(context.Context, *v1.ListFeedsRequest) (*v1.ListFeedsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListFeeds is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) AddFeed(context.Context, *v1.AddFeedRequest) (*v1.AddFeedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.AddFeed is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) UpdateFeed(context.Context, *v1.UpdateFeedRequest) (*v1.UpdateFeedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.UpdateFeed is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) DeleteFeed(context.Context, *v1.DeleteFeedRequest) (*v1.DeleteFeedResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteFeed is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) CheckFeeds(context.Context, *v1.CheckFeedsRequest) (*v1.CheckFeedsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.CheckFeeds is not implemented"))
 }
 
 func (UnimplementedNewspaperServiceHandler) GetTrainingStatus(context.Context, *v1.GetTrainingStatusRequest) (*v1.GetTrainingStatusResponse, error) {
