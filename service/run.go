@@ -43,6 +43,7 @@ func (s *Service) runRecorded(ctx context.Context, j Job, trigger string, rec *s
 		s.metrics.running.WithLabelValues(j.Name).Set(0)
 		end := s.now()
 		rec.FinishedAt = &end
+		rec.Stopped = ctx.Err() != nil
 		if err := s.store.FinishRun(rec); err != nil {
 			log.Error("cannot record run", "err", err)
 		}

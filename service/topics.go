@@ -149,10 +149,11 @@ func Classify(vec []float32, topics map[string][]float32, minScore float32) []st
 			continue
 		}
 		sc := ollama.Cosine(vec, tv)
-		if t.Level == 1 && sc > topScore {
+		// Ties go to the lower code, so the tags do not depend on map order.
+		if t.Level == 1 && (sc > topScore || sc == topScore && code < bestTop) {
 			bestTop, topScore = code, sc
 		}
-		if t.Level > 1 && sc > subScore {
+		if t.Level > 1 && (sc > subScore || sc == subScore && code < bestSub) {
 			bestSub, subScore = code, sc
 		}
 	}

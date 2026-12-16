@@ -202,7 +202,9 @@ func (s *Service) startOverdue() {
 		if err != nil {
 			continue
 		}
-		if r, ran := last[j.Name]; ran && sched.Next(r.StartedAt).After(now) {
+		// A run cut short by a shutdown, or never finished (the process
+		// died), did not do its work: start the job again.
+		if r, ran := last[j.Name]; ran && r.FinishedAt != nil && !r.Stopped && sched.Next(r.StartedAt).After(now) {
 			continue
 		}
 		due = append(due, j.Name)

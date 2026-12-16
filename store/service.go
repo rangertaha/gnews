@@ -28,6 +28,9 @@ type JobRun struct {
 	Failed     int        `json:"failed"`  // downloads or parses that failed
 	Skipped    int        `json:"skipped"` // left for later: retry not due, host blocked, run stopped
 	Error      string     `json:"error,omitempty"`
+	// Stopped is set when the service shut down before the run finished
+	// its work: the next start treats the job as overdue.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // FetchFailure is a URL that could not be saved, and when to try it again.

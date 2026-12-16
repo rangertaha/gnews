@@ -345,6 +345,8 @@ func TestRunOverdue(t *testing.T) {
 	s, st := newTestService(t, cfg)
 	// b ran recently: only a, which never ran, is overdue.
 	r, _ := st.StartRun("b", "test", time.Now())
+	done := time.Now()
+	r.FinishedAt = &done
 	_ = st.FinishRun(r)
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
@@ -360,6 +362,41 @@ func TestRunOverdue(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("overdue job a never ran")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A run a shutdown cut short did not do its work: the next start runs the
+// job again, though its schedule says it is not due.
+func TestRunOverdueAfterStoppedRun(t *testing.T) {
+	site := newFakeSite(t)
+	cfg := testConfig(t, fmt.Sprintf("  - {name: a, site: %q, schedule: '@yearly', only_homepage: true}\n  - {name: b, site: %q, schedule: '@yearly', only_homepage: true}", site.URL, site.URL))
+	on := true
+	cfg.RunOverdue = &on
+	overdueGap = time.Millisecond
+	s, st := newTestService(t, cfg)
+	r, _ := st.StartRun("a", "test", time.Now())
+	done := time.Now()
+	r.Stopped, r.FinishedAt = true, &done
+	_ = st.FinishRun(r)
+	r, _ = st.StartRun("b", "test", time.Now())
+	r.FinishedAt = &done
+	_ = st.FinishRun(r)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		last, _ := st.LastRuns()
+		if a := last["a"]; a.Trigger == "overdue" && a.FinishedAt != nil {
+			if a.Stopped || last["b"].Trigger != "test" {
+				t.Errorf("runs = %+v", last)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stopped job a was not run again")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
