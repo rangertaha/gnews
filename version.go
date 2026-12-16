@@ -52,3 +52,9 @@ func Version() string {
 	}
 	return "dev"
 }
+
+// DefaultUserAgent is the User-Agent sent unless Config.UserAgent says
+// otherwise: the library's name and version and a link to it.
+func DefaultUserAgent() string {
+	return "newspaper-go/" + Version() + " (+https://github.com/rangertaha/newspaper)"
+}
