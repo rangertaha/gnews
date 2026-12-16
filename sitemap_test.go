@@ -68,3 +68,48 @@ func TestSitemapDate(t *testing.T) {
 		}
 	}
 }
+
+func TestSitemapsNewsFirstAndSection(t *testing.T) {
+	fresh := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	var base string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case p == "/robots.txt":
+			// More sitemaps than a build reads, the news index last.
+			for i := range 15 {
+				fmt.Fprintf(w, "Sitemap: %s/lang%d/sitemap.xml\n", base, i)
+			}
+			fmt.Fprintf(w, "Sitemap: %s/news-index.xml\n", base)
+		case p == "/news-index.xml":
+			fmt.Fprintf(w, `<sitemapindex><sitemap><loc>%s/de/news-sitemap.xml</loc></sitemap>`+
+				`<sitemap><loc>%s/en/news-sitemap.xml</loc></sitemap></sitemapindex>`, base, base)
+		case strings.HasSuffix(p, "/news-sitemap.xml"):
+			lang := strings.Split(p, "/")[1]
+			fmt.Fprintf(w, `<urlset xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">`+
+				`<url><loc>%s/%s/world/a-story-%s</loc><news:news><news:publication_date>%s</news:publication_date></news:news></url></urlset>`,
+				base, lang, lang, fresh)
+		case strings.HasSuffix(p, "/sitemap.xml"):
+			_, _ = w.Write([]byte(`<urlset></urlset>`))
+		default:
+			_, _ = w.Write([]byte(`<html><body></body></html>`))
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+
+	s := NewSource(srv.URL + "/en")
+	if err := s.BuildWith(BuildOptions{OnlyHomepage: true, KnownFeeds: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{srv.URL + "/en/news-sitemap.xml"}; !slices.Equal(s.NewsSitemaps, want) {
+		t.Errorf("news sitemaps = %q, want the section's own %q", s.NewsSitemaps, want)
+	}
+	var got []string
+	for _, a := range s.Articles {
+		got = append(got, strings.TrimPrefix(a.URL, srv.URL))
+	}
+	if !slices.Contains(got, "/en/world/a-story-en") {
+		t.Errorf("articles = %q: the news index, listed last, was not read", got)
+	}
+}

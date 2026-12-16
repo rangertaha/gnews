@@ -4,6 +4,7 @@ package newspaper
 
 import (
 	"encoding/xml"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -61,12 +62,16 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 		maxAge = sitemapAge
 	}
 	cutoff := time.Now().Add(-maxAge)
+	section := sitemapSection(s.URL)
 	queue := []string{}
 	if r, err := newFetcher(s.cfg).fetch(urls.Resolve(home, "/robots.txt")); err == nil && r.StatusCode < 400 {
 		for _, m := range sitemapLine.FindAllStringSubmatch(r.HTML, -1) {
 			queue = append(queue, m[1])
 		}
 	}
+	// News sitemaps first, the crawled section's before the others': a
+	// site can list dozens, and only maxSitemaps are read.
+	slices.SortStableFunc(queue, func(a, b string) int { return sitemapScore(b, section) - sitemapScore(a, section) })
 	queue = append(queue, urls.Resolve(home, "/news-sitemap.xml"), urls.Resolve(home, "/sitemap.xml"))
 
 	var items []feedItem
@@ -88,7 +93,8 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 			continue
 		}
 		if doc.XMLName.Local == "sitemapindex" {
-			queue = append(queue, pickSitemaps(doc, cutoff)...)
+			// Its chosen children next, before the other sitemaps listed.
+			queue = append(pickSitemaps(doc, cutoff, section), queue...)
 			continue
 		}
 		newsFile := false
@@ -114,6 +120,11 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 			s.NewsSitemaps = append(s.NewsSitemaps, u)
 		}
 	}
+	if section != "" && slices.ContainsFunc(s.NewsSitemaps, func(u string) bool { return strings.Contains(strings.ToLower(u), section) }) {
+		// The crawled section has its own news sitemaps: keep only those
+		// (dw.com/en's, not dw.com/de's).
+		s.NewsSitemaps = slices.DeleteFunc(s.NewsSitemaps, func(u string) bool { return !strings.Contains(strings.ToLower(u), section) })
+	}
 	slices.SortStableFunc(items, func(a, b feedItem) int { return b.date.Compare(a.date) })
 	if len(items) > maxSitemapLinks {
 		items = items[:maxSitemapLinks]
@@ -121,10 +132,38 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 	return items
 }
 
+// sitemapSection is the marker of the crawled section in sitemap URLs:
+// "/en/" for https://www.dw.com/en; "" for a site's homepage.
+func sitemapSection(siteURL string) string {
+	u, err := url.Parse(siteURL)
+	if err != nil {
+		return ""
+	}
+	seg, _, _ := strings.Cut(strings.Trim(u.Path, "/"), "/")
+	if seg == "" {
+		return ""
+	}
+	return "/" + strings.ToLower(seg) + "/"
+}
+
+// sitemapScore ranks a sitemap robots.txt lists: news ones first, then the
+// crawled section's.
+func sitemapScore(u, section string) int {
+	low := strings.ToLower(u)
+	n := 0
+	if strings.Contains(low, "news") {
+		n += 2
+	}
+	if section != "" && strings.Contains(low, section) {
+		n++
+	}
+	return n
+}
+
 // pickSitemaps chooses the child sitemaps of an index worth reading: news
 // ones and those changed since cutoff (or named for this month), newest
 // first.
-func pickSitemaps(doc sitemapDoc, cutoff time.Time) []string {
+func pickSitemaps(doc sitemapDoc, cutoff time.Time, section string) []string {
 	now := time.Now()
 	month := []string{now.Format("2006-01"), now.Format("2006/01"), now.Format("200601"),
 		strings.ToLower(now.Format("January")) + "-" + strconv.Itoa(now.Year())}
@@ -148,6 +187,10 @@ func pickSitemaps(doc sitemapDoc, cutoff time.Time) []string {
 			rank = 1
 		default:
 			continue
+		}
+		rank *= 2
+		if section != "" && strings.Contains(low, section) {
+			rank++ // the crawled section's own, e.g. /en/news-sitemap.xml for dw.com/en
 		}
 		kids = append(kids, child{loc, rank, mod})
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,7 +88,7 @@ func buildCommand() *cli.Command {
 			return emit(ctx, cmd, s.Articles, func(w io.Writer, format string) error {
 				switch {
 				case cmd.Bool("feeds"):
-					return writeList(w, format, "Feeds", s.Feeds)
+					return writeList(w, format, "Feeds", append(slices.Clone(s.Feeds), s.NewsSitemaps...))
 				case cmd.Bool("categories"):
 					return writeList(w, format, "Categories", s.Categories)
 				}
@@ -358,6 +359,7 @@ func writeSource(w io.Writer, format string, s *newspaper.Source) error {
 	}
 	section("Categories", s.Categories)
 	section("Feeds", s.Feeds)
+	section("News sitemaps", s.NewsSitemaps)
 	section("Articles", s.ArticleURLs())
 	_, err := io.WriteString(w, b.String())
 	return err
