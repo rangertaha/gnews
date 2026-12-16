@@ -33,6 +33,9 @@ func cleanBody(sel *goquery.Selection, set *stopwords.Set, _ Options) {
 	}
 	// Remove obvious non-content elements outright.
 	sel.Find(junkSelector).Remove()
+	// Reader comments under any of their usual names (WordPress's
+	// ol.commentlist and li#comment-123), not only .comments and #comments.
+	sel.Find("[class], [id]").FilterFunction(func(_ int, e *goquery.Selection) bool { return commentNode(nodeOf(e)) }).Remove()
 	sel.Find("p").FilterFunction(func(_ int, p *goquery.Selection) bool { return isDek(p) }).Remove()
 
 	// A <br> separates words even when the markup has no whitespace around

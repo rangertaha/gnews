@@ -165,20 +165,29 @@ func inAuthorBox(sel *goquery.Selection) bool {
 // inComments reports whether sel sits inside a reader-comment container.
 func inComments(sel *goquery.Selection) bool {
 	for n := nodeOf(sel); n != nil; n = n.Parent {
-		if n.Type != html.ElementNode {
-			continue
-		}
-		if n.Data == "body" || n.Data == "html" {
+		if n.Type == html.ElementNode && (n.Data == "body" || n.Data == "html") {
 			return false
 		}
-		for _, a := range n.Attr {
-			if a.Key != "class" && a.Key != "id" {
-				continue
-			}
-			for _, w := range strings.Fields(strings.ToLower(a.Val)) {
-				if commentToken.MatchString(w) {
-					return true
-				}
+		if commentNode(n) {
+			return true
+		}
+	}
+	return false
+}
+
+// commentNode reports whether n's own class or id names a reader-comment
+// container.
+func commentNode(n *html.Node) bool {
+	if n == nil || n.Type != html.ElementNode {
+		return false
+	}
+	for _, a := range n.Attr {
+		if a.Key != "class" && a.Key != "id" {
+			continue
+		}
+		for _, w := range strings.Fields(strings.ToLower(a.Val)) {
+			if commentToken.MatchString(w) {
+				return true
 			}
 		}
 	}
@@ -210,7 +219,7 @@ func complementSiblings(top *goquery.Selection, set *stopwords.Set) *goquery.Sel
 		// Only the paragraphs are judged on link density: goose's formula
 		// scales with the number of links, so a whole block of ordinary
 		// prose with inline links would look like a link list.
-		if sib.Is(junkSelector) {
+		if sib.Is(junkSelector) || commentNode(nodeOf(sib)) {
 			return nil
 		}
 		var out []*html.Node
@@ -220,7 +229,7 @@ func complementSiblings(top *goquery.Selection, set *stopwords.Set) *goquery.Sel
 				heading = p.Get(0)
 				return
 			}
-			if p.Closest(junkSelector).Length() > 0 || isDek(p) {
+			if p.Closest(junkSelector).Length() > 0 || isDek(p) || inComments(p) {
 				return
 			}
 			if float64(set.Stats(p.Text()).StopwordCount) > baseline && !highLinkDensity(p, set) {

@@ -246,3 +246,14 @@ func TestFallbackIgnoresCommentThread(t *testing.T) {
 		t.Errorf("text = %q", res.Text)
 	}
 }
+
+// WordPress's comment list (ol.commentlist, li#comment-123) inside the
+// article's container is cleaned out with the rest of the junk.
+func TestCleanRemovesCommentList(t *testing.T) {
+	long := strings.Repeat("I had to sleep without earplugs the other night and it was the loudest and longest night of my life. ", 4)
+	page := `<html><body><div id=content><div class=post>` + strings.Repeat("<p>"+prose+"</p>", 3) + `</div>
+<div id=commentblock><ol class=commentlist><li id=comment-1049827><div class=commenttext><p>I'm with you, ` + long + `</p></div></li></ol></div></div></body></html>`
+	if got := density(t, page); strings.Contains(got, "I'm with you") || !strings.Contains(got, "committee") {
+		t.Errorf("kept the comment list:\n%s", got)
+	}
+}
