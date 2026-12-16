@@ -227,3 +227,22 @@ func TestCaptchaIsNotTheArticle(t *testing.T) {
 		t.Errorf("text = %q", res.Text)
 	}
 }
+
+// A story with no paragraphs above a long comment thread (Slashdot) is
+// read from its own container, not lost to the comments.
+func TestFallbackIgnoresCommentThread(t *testing.T) {
+	var comments strings.Builder
+	for i := range 20 {
+		fmt.Fprintf(&comments, `<div class="commentBody"><p>Comment %d: I think that the new connector is a bad idea for all of the accessories that we have bought over the years.</p></div>`, i)
+	}
+	html := `<html><body><article><div class="body"><div id="text-1" class="p">jones_supa writes <i>"Two sources have told Reuters that the new phone will drop the classic wide dock connector used in the company's gadgets for the best part of a decade in favor of a smaller one."</i></div></div></article>
+		<div id="comments">` + comments.String() + `</div></body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := Learned(doc, stopwords.For("en"), learn.BodyModel(), AddThreshold, Options{MinWordCount: 10, MinSentenceLength: 3})
+	if !strings.Contains(res.Text, "drop the classic wide dock connector") || strings.Contains(res.Text, "Comment 3:") {
+		t.Errorf("text = %q", res.Text)
+	}
+}

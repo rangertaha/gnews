@@ -297,7 +297,13 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 		probs[i] = m.Score(BlockFeatures(c, i))
 	}
 	probs = Smooth(probs, SmoothWeight)
-	if chars := utf8.RuneCountInString(c.Density.Text); chars < 150 {
+	chars := utf8.RuneCountInString(c.Density.Text)
+	if inThread := c.Density.TopNode != nil && inComments(c.Density.TopNode); inThread || chars < 150 {
+		// A page whose only paragraphs are comments: its story, if any,
+		// is outside them.
+		if inThread {
+			chars = 0
+		}
 		// The heuristic found no article container (a page whose text is
 		// in divs and spans between <br>s, with no paragraphs): take the
 		// prose's own container instead. Characters, not words, so that
@@ -414,8 +420,11 @@ func Smooth(p []float64, w float64) []float64 {
 // 10+ words with stopwords and few links), whose blocks, links lists
 // aside, are returned in order. "" when the page has no prose.
 func proseFallback(c BodyContext) string {
+	// Comments and junk are left out of the count: on a page with a long
+	// thread they would outweigh the story and pick the comment section.
 	prose := func(b Block) bool {
-		return b.WordCount >= 10 && b.Stopwords >= 2 && b.LinkDensity() < 0.3
+		return b.WordCount >= 10 && b.Stopwords >= 2 && b.LinkDensity() < 0.3 &&
+			!inComments(b.Sel) && b.Sel.Closest(junkSelector).Length() == 0
 	}
 	words := map[*html.Node]int{}
 	total := 0
