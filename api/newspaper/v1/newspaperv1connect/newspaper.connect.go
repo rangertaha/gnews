@@ -105,6 +105,9 @@ const (
 	// NewspaperServiceUpdateSourceProcedure is the fully-qualified name of the NewspaperService's
 	// UpdateSource RPC.
 	NewspaperServiceUpdateSourceProcedure = "/newspaper.v1.NewspaperService/UpdateSource"
+	// NewspaperServiceRejectSourceProcedure is the fully-qualified name of the NewspaperService's
+	// RejectSource RPC.
+	NewspaperServiceRejectSourceProcedure = "/newspaper.v1.NewspaperService/RejectSource"
 	// NewspaperServiceDeleteSourceProcedure is the fully-qualified name of the NewspaperService's
 	// DeleteSource RPC.
 	NewspaperServiceDeleteSourceProcedure = "/newspaper.v1.NewspaperService/DeleteSource"
@@ -217,6 +220,12 @@ type NewspaperServiceClient interface {
 	// active source, or reject one so it is not made active again) or its
 	// schedule.
 	UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error)
+	// RejectSource marks a site not valid (not news, gone, spam): it is
+	// kept, with the reason, so no import, article sent or feed found adds
+	// it again until UpdateSource makes it active; it is no longer crawled
+	// and its feeds are no longer checked. An unknown site is added
+	// rejected. With purge its saved articles are deleted.
+	RejectSource(context.Context, *v1.RejectSourceRequest) (*v1.RejectSourceResponse, error)
 	// DeleteSource forgets a source and the articles sent from it; the saved
 	// articles stay.
 	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
@@ -416,6 +425,12 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("UpdateSource")),
 			connect.WithClientOptions(opts...),
 		),
+		rejectSource: connect.NewClient[v1.RejectSourceRequest, v1.RejectSourceResponse](
+			httpClient,
+			baseURL+NewspaperServiceRejectSourceProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("RejectSource")),
+			connect.WithClientOptions(opts...),
+		),
 		deleteSource: connect.NewClient[v1.DeleteSourceRequest, v1.DeleteSourceResponse](
 			httpClient,
 			baseURL+NewspaperServiceDeleteSourceProcedure,
@@ -529,6 +544,7 @@ type newspaperServiceClient struct {
 	addSource         *connect.Client[v1.AddSourceRequest, v1.AddSourceResponse]
 	importSources     *connect.Client[v1.ImportSourcesRequest, v1.ImportSourcesResponse]
 	updateSource      *connect.Client[v1.UpdateSourceRequest, v1.UpdateSourceResponse]
+	rejectSource      *connect.Client[v1.RejectSourceRequest, v1.RejectSourceResponse]
 	deleteSource      *connect.Client[v1.DeleteSourceRequest, v1.DeleteSourceResponse]
 	listFeeds         *connect.Client[v1.ListFeedsRequest, v1.ListFeedsResponse]
 	addFeed           *connect.Client[v1.AddFeedRequest, v1.AddFeedResponse]
@@ -757,6 +773,15 @@ func (c *newspaperServiceClient) UpdateSource(ctx context.Context, req *v1.Updat
 	return nil, err
 }
 
+// RejectSource calls newspaper.v1.NewspaperService.RejectSource.
+func (c *newspaperServiceClient) RejectSource(ctx context.Context, req *v1.RejectSourceRequest) (*v1.RejectSourceResponse, error) {
+	response, err := c.rejectSource.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // DeleteSource calls newspaper.v1.NewspaperService.DeleteSource.
 func (c *newspaperServiceClient) DeleteSource(ctx context.Context, req *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
 	response, err := c.deleteSource.CallUnary(ctx, connect.NewRequest(req))
@@ -951,6 +976,12 @@ type NewspaperServiceHandler interface {
 	// active source, or reject one so it is not made active again) or its
 	// schedule.
 	UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error)
+	// RejectSource marks a site not valid (not news, gone, spam): it is
+	// kept, with the reason, so no import, article sent or feed found adds
+	// it again until UpdateSource makes it active; it is no longer crawled
+	// and its feeds are no longer checked. An unknown site is added
+	// rejected. With purge its saved articles are deleted.
+	RejectSource(context.Context, *v1.RejectSourceRequest) (*v1.RejectSourceResponse, error)
 	// DeleteSource forgets a source and the articles sent from it; the saved
 	// articles stay.
 	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
@@ -1146,6 +1177,12 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("UpdateSource")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceRejectSourceHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceRejectSourceProcedure,
+		svc.RejectSource,
+		connect.WithSchema(newspaperServiceMethods.ByName("RejectSource")),
+		connect.WithHandlerOptions(opts...),
+	)
 	newspaperServiceDeleteSourceHandler := connect.NewUnaryHandlerSimple(
 		NewspaperServiceDeleteSourceProcedure,
 		svc.DeleteSource,
@@ -1280,6 +1317,8 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceImportSourcesHandler.ServeHTTP(w, r)
 		case NewspaperServiceUpdateSourceProcedure:
 			newspaperServiceUpdateSourceHandler.ServeHTTP(w, r)
+		case NewspaperServiceRejectSourceProcedure:
+			newspaperServiceRejectSourceHandler.ServeHTTP(w, r)
 		case NewspaperServiceDeleteSourceProcedure:
 			newspaperServiceDeleteSourceHandler.ServeHTTP(w, r)
 		case NewspaperServiceListFeedsProcedure:
@@ -1411,6 +1450,10 @@ func (UnimplementedNewspaperServiceHandler) ImportSources(context.Context, *v1.I
 
 func (UnimplementedNewspaperServiceHandler) UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.UpdateSource is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) RejectSource(context.Context, *v1.RejectSourceRequest) (*v1.RejectSourceResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.RejectSource is not implemented"))
 }
 
 func (UnimplementedNewspaperServiceHandler) DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {

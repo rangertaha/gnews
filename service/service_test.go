@@ -571,3 +571,18 @@ func TestDryStreakPerSite(t *testing.T) {
 		t.Errorf("the good site's story was not saved after another site's dry streak: %+v, %v", rec, err)
 	}
 }
+
+// A run drops the links of a rejected site before fetching them.
+func TestRunSkipsRejectedSite(t *testing.T) {
+	s, st := newTestService(t, testConfig(t, ""))
+	if _, _, err := st.RejectNewsSource("spam.example", "spam", false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	j := Job{Name: "urls", urls: []string{"https://www.spam.example/2026/03/14/story", "https://news.spam.example/2026/03/14/other"},
+		JobOptions: JobOptions{Limit: 5}}
+	s.conf().jobDefaults(&j)
+	rec := s.run(context.Background(), j, "test")
+	if rec.Saved != 0 || rec.Failed != 0 || rec.Skipped != 2 {
+		t.Errorf("run over a rejected site: %+v", rec)
+	}
+}

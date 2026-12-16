@@ -542,6 +542,25 @@ func TestSourcesCommands(t *testing.T) {
 	if !strings.Contains(r.stdout, "*/30 * * * *") || !strings.Contains(r.stdout, "shared") {
 		t.Errorf("sources with schedules = %q", r.stdout)
 	}
+	// reject keeps the site, hidden from the list, and add refuses it
+	// until it is approved.
+	r = runCLI(t, "", "sources", "reject", "wire.example", "--reason", "not news", "--purge")
+	mustOK(t, r)
+	if r.stdout != "wire.example: rejected, 0 articles deleted\n" {
+		t.Errorf("reject = %q", r.stdout)
+	}
+	if r = runCLI(t, "", "sources", "-of", "text"); strings.Contains(r.stdout, "wire.example") {
+		t.Errorf("rejected site listed: %q", r.stdout)
+	}
+	r = runCLI(t, "", "sources", "list", "--all", "-of", "json")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, `"Reason": "not news"`) {
+		t.Errorf("list --all = %q", r.stdout)
+	}
+	if r := runCLI(t, "", "sources", "add", "wire.example"); r.code != exitRuntime || !strings.Contains(r.stderr, "rejected") {
+		t.Errorf("add rejected: %d %q", r.code, r.stderr)
+	}
+	mustOK(t, runCLI(t, "", "sources", "approve", "wire.example"))
 	mustOK(t, runCLI(t, "", "sources", "remove", "gazette.example"))
 	for _, args := range [][]string{
 		{"sources", "approve"},

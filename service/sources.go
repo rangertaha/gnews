@@ -138,6 +138,19 @@ func (s *Service) UpdateSource(domain string, status, schedule *string) (*store.
 	return src, s.syncSourceJobs()
 }
 
+// RejectSource marks a site not valid; see store.RejectNewsSource. It
+// returns the site and the articles deleted.
+func (s *Service) RejectSource(domain, reason string, purge bool) (*store.NewsSource, int, error) {
+	src, n, err := s.store.RejectNewsSource(domain, reason, purge, s.now())
+	if err != nil {
+		return nil, n, err
+	}
+	if n > 0 {
+		s.log.Info("rejected site purged", "site", src.Domain, "articles", n)
+	}
+	return src, n, s.syncSourceJobs()
+}
+
 // DeleteSource forgets a source; its saved articles stay.
 func (s *Service) DeleteSource(domain string) error {
 	if err := s.store.DeleteNewsSource(domain); err != nil {

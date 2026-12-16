@@ -191,7 +191,9 @@ source removes its job.
 The sites in `jobs` are listed as sources too (origin `job`), and are not
 recorded again. Manage the sources with `gnews sources`, the MCP tools
 `list_sources`, `add_source`, `set_source_status` and `remove_source`, or the
-RPCs below:
+RPCs below. A site that is not valid is rejected (`gnews sources reject
+DOMAIN --reason TEXT [--purge]`, the `RejectSource` RPC): kept, never crawled,
+and never added again until approved.
 
 ```console
 $ gnews sources add reuters.com                   # crawl it from now on

@@ -85,6 +85,12 @@ service NewspaperService {
   // active source, or reject one so it is not made active again) or its
   // schedule.
   rpc UpdateSource(UpdateSourceRequest) returns (UpdateSourceResponse);
+  // RejectSource marks a site not valid (not news, gone, spam): it is
+  // kept, with the reason, so no import, article sent or feed found adds
+  // it again until UpdateSource makes it active; it is no longer crawled
+  // and its feeds are no longer checked. An unknown site is added
+  // rejected. With purge its saved articles are deleted.
+  rpc RejectSource(RejectSourceRequest) returns (RejectSourceResponse);
   // DeleteSource forgets a source and the articles sent from it; the saved
   // articles stay.
   rpc DeleteSource(DeleteSourceRequest) returns (DeleteSourceResponse);
@@ -478,6 +484,8 @@ message Source {
   double saved_per_crawl = 25;
   double matched_per_crawl = 26;
   double reliability = 27;
+  // Why it was rejected, for a rejected source.
+  string reason = 28;
 }
 
 message ListSourcesRequest {
@@ -538,6 +546,19 @@ message UpdateSourceRequest {
 
 message UpdateSourceResponse {
   Source source = 1;
+}
+
+message RejectSourceRequest {
+  string domain = 1;
+  string reason = 2;
+  // Also delete the articles saved from it.
+  bool purge = 3;
+}
+
+message RejectSourceResponse {
+  Source source = 1;
+  // Articles deleted.
+  int32 purged = 2;
 }
 
 message DeleteSourceRequest {

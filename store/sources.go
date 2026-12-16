@@ -51,7 +51,9 @@ type NewsSource struct {
 	LastError string     `json:"last_error,omitempty"`
 	// Schedule is its own cron schedule; empty for the shared sources
 	// schedule.
-	Schedule  string     `json:"schedule,omitempty"`
+	Schedule string `json:"schedule,omitempty"`
+	// Reason says why the site was rejected: not news, gone, spam.
+	Reason    string     `json:"reason,omitempty"`
 	Matches   int        `json:"matches"` // saved articles from it that a watch matched
 	LastMatch *time.Time `json:"last_match,omitempty"`
 	// The site's ranking, updated after each crawl (see RecordSourceCrawl):
@@ -234,6 +236,9 @@ func (s *Store) AddNewsSource(rawURL, name string, now time.Time) (*NewsSource, 
 			site.URL = u.Scheme + "://" + u.Host + "/"
 		}
 	}
+	if site.Status == SourceRejected {
+		return nil, fmt.Errorf("%s: %w", d, ErrRejected)
+	}
 	site.Status = SourceActive
 	if name != "" {
 		site.Name = name
@@ -241,18 +246,131 @@ func (s *Store) AddNewsSource(rawURL, name string, now time.Time) (*NewsSource, 
 	return site, s.db.Save(site).Error
 }
 
-// SetNewsSourceStatus sets a site's status.
+// SetNewsSourceStatus sets a site's status. Rejecting goes through
+// RejectNewsSource; a rejected site given another status has its reason
+// cleared and its feeds checked again.
 func (s *Store) SetNewsSourceStatus(domainOrURL, status string) (*NewsSource, error) {
 	if !slices.Contains([]string{SourceCandidate, SourceActive, SourcePaused, SourceRejected}, status) {
 		return nil, fmt.Errorf("%w: status %q", ErrInvalidSource, status)
+	}
+	if status == SourceRejected {
+		site, _, err := s.RejectNewsSource(domainOrURL, "", false, time.Now())
+		return site, err
 	}
 	site, err := s.GetNewsSource(domainOrURL)
 	if err != nil {
 		return nil, err
 	}
-	site.Status = status
-	// A site made active is due at once.
-	return site, s.db.Model(site).Updates(map[string]any{"status": status, "due": nil}).Error
+	was := site.Status
+	site.Status, site.Reason = status, ""
+	s.forgetRejected()
+	return site, s.db.Transaction(func(tx *gorm.DB) error {
+		// A site made active is due at once.
+		if err := tx.Model(site).Updates(map[string]any{"status": status, "due": nil, "reason": ""}).Error; err != nil {
+			return err
+		}
+		if was != SourceRejected {
+			return nil
+		}
+		return tx.Model(&Feed{}).Where("status = ?", FeedRejected).Where(onSite(site.Domain)).
+			Updates(map[string]any{"status": FeedActive, "due": time.Now()}).Error
+	})
+}
+
+// ErrRejected is returned for a site that was rejected: approve it first.
+var ErrRejected = errors.New("site rejected (approve it first)")
+
+// RejectNewsSource marks a site not valid: kept, with its reason, so
+// nothing adds it again (imports, articles clients send, feeds found)
+// until it is approved. It is no longer crawled, its feeds are no longer
+// checked, and with purge its saved articles are deleted. An unknown site
+// is added rejected. It returns the site and the articles deleted.
+func (s *Store) RejectNewsSource(domainOrURL, reason string, purge bool, now time.Time) (*NewsSource, int, error) {
+	d, err := SiteDomain(domainOrURL)
+	if err != nil {
+		return nil, 0, err
+	}
+	site, err := s.GetNewsSource(d)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		site = &NewsSource{Domain: d, URL: "https://" + d + "/", Origin: OriginManual, FirstSeen: now, LastSeen: now, Score: unrankedScore}
+	case err != nil:
+		return nil, 0, err
+	}
+	site.Status, site.Reason, site.NextCrawl = SourceRejected, strings.TrimSpace(reason), nil
+	s.forgetRejected()
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(site).Error; err != nil {
+			return err
+		}
+		return tx.Model(&Feed{}).Where("status IN ?", []string{FeedActive, FeedPaused}).Where(onSite(d)).
+			Update("status", FeedRejected).Error
+	})
+	if err != nil || !purge {
+		return site, 0, err
+	}
+	var ids []uint
+	if err := s.db.Model(&Article{}).Where(onSiteColumn("site", d)).Pluck("id", &ids).Error; err != nil {
+		return site, 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		ok, err := s.DeleteArticleByID(id)
+		if err != nil {
+			return site, n, err
+		}
+		if ok {
+			n++
+		}
+	}
+	return site, n, nil
+}
+
+// onSite matches the rows of a domain column on site d or its subdomains.
+func onSite(d string) clause.Expr { return onSiteColumn("domain", d) }
+
+func onSiteColumn(col, d string) clause.Expr {
+	return gorm.Expr("("+col+" = ? OR "+col+" LIKE ?)", d, "%."+d)
+}
+
+// Rejected reports whether a host is a rejected site or on one. The list
+// is cached until a status changes.
+func (s *Store) Rejected(host string) bool {
+	set := s.rejectedSet()
+	host = strings.TrimPrefix(strings.ToLower(host), "www.")
+	for h := host; h != ""; {
+		if set[h] {
+			return true
+		}
+		i := strings.IndexByte(h, '.')
+		if i < 0 {
+			break
+		}
+		h = h[i+1:]
+	}
+	return false
+}
+
+func (s *Store) rejectedSet() map[string]bool {
+	s.rejMu.Lock()
+	defer s.rejMu.Unlock()
+	if s.rejected == nil {
+		var ds []string
+		if err := s.db.Model(&NewsSource{}).Where("status = ?", SourceRejected).Pluck("domain", &ds).Error; err != nil {
+			return map[string]bool{}
+		}
+		s.rejected = make(map[string]bool, len(ds))
+		for _, d := range ds {
+			s.rejected[d] = true
+		}
+	}
+	return s.rejected
+}
+
+func (s *Store) forgetRejected() {
+	s.rejMu.Lock()
+	s.rejected = nil
+	s.rejMu.Unlock()
 }
 
 // SetNewsSourceSchedule sets a site's own crawl schedule; "" for the shared
@@ -272,6 +390,7 @@ func (s *Store) DeleteNewsSource(domainOrURL string) error {
 	if err != nil {
 		return err
 	}
+	defer s.forgetRejected()
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("domain = ?", site.Domain).Delete(&SourceHit{}).Error; err != nil {
 			return err

@@ -63,8 +63,15 @@ func TestNewsSources(t *testing.T) {
 	if err != nil || site.Domain != "wire.example" || site.URL != "http://www.wire.example/" || site.Status != SourceActive || site.Origin != OriginManual {
 		t.Errorf("add: %+v %v", site, err)
 	}
-	if site, _ := st.AddNewsSource("herald.example", "", now); site.Status != SourceActive || site.Origin != OriginClient {
-		t.Errorf("re-add rejected site: %+v", site)
+	// A rejected site is added again only once approved.
+	if _, err := st.AddNewsSource("herald.example", "", now); !errors.Is(err, ErrRejected) {
+		t.Errorf("re-add rejected site: %v", err)
+	}
+	if _, err := st.SetNewsSourceStatus("herald.example", SourceActive); err != nil {
+		t.Fatal(err)
+	}
+	if site, _ := st.AddNewsSource("herald.example", "", now); site == nil || site.Status != SourceActive || site.Origin != OriginClient {
+		t.Errorf("re-add approved site: %+v", site)
 	}
 	if err := st.MarkSourceCrawled("wire.example", now, "timeout"); err != nil {
 		t.Fatal(err)

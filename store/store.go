@@ -99,6 +99,9 @@ type Source struct {
 type Store struct {
 	db      *gorm.DB
 	storyMu sync.Mutex // serialises AssignStory
+
+	rejMu    sync.Mutex
+	rejected map[string]bool // rejected sites' domains; nil until read
 }
 
 // Open opens (creating if needed) the SQLite database at path and brings its

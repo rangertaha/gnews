@@ -688,6 +688,8 @@ type Source struct {
 	SavedPerCrawl   float64
 	MatchedPerCrawl float64
 	Reliability     float64 // share of crawls that worked
+	// Reason says why a rejected source was rejected.
+	Reason string
 	// What the last crawl learned.
 	Brand       string
 	Description string
@@ -703,7 +705,7 @@ func fromSource(s *pb.Source) Source {
 		FirstSeen: toTime(s.GetFirstSeenTime()), LastSeen: toTime(s.GetLastSeenTime()), LastCrawl: toTime(s.GetLastCrawlTime()),
 		LastError: s.GetLastError(), Brand: s.GetBrand(), Description: s.GetDescription(), Favicon: s.GetFavicon(),
 		LogoURL: s.GetLogoUrl(), Categories: s.GetCategories(), Feeds: s.GetFeeds(), Schedule: s.GetSchedule(),
-		Matches: int(s.GetWatchMatches()), LastMatch: toTime(s.GetLastMatchTime()),
+		Matches: int(s.GetWatchMatches()), LastMatch: toTime(s.GetLastMatchTime()), Reason: s.GetReason(),
 		Score: s.GetScore(), Crawls: int(s.GetCrawls()), SavedPerCrawl: s.GetSavedPerCrawl(),
 		MatchedPerCrawl: s.GetMatchedPerCrawl(), Reliability: s.GetReliability()}
 	for k, v := range sourceStatuses {
@@ -802,6 +804,20 @@ func (c *Client) SetSourceStatus(ctx context.Context, domain, status string) (*S
 	}
 	s := fromSource(r.GetSource())
 	return &s, nil
+}
+
+// RejectSource marks a site not valid (not news, gone, spam): the server
+// keeps it with the reason, stops crawling it and checking its feeds, and
+// adds it again from no import, article or feed until SetSourceStatus
+// makes it active. An unknown site is added rejected. With purge its
+// saved articles are deleted; it returns how many.
+func (c *Client) RejectSource(ctx context.Context, domain, reason string, purge bool) (*Source, int, error) {
+	r, err := c.rpc.RejectSource(ctx, &pb.RejectSourceRequest{Domain: domain, Reason: reason, Purge: purge})
+	if err != nil {
+		return nil, 0, convert(err)
+	}
+	s := fromSource(r.GetSource())
+	return &s, int(r.GetPurged()), nil
 }
 
 // SetSourceSchedule gives a source its own cron schedule, or with "" puts

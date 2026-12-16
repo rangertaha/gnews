@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -86,6 +87,7 @@ func sourcesCommand() *cli.Command {
 				Usage: "list the sources",
 				Flags: append([]cli.Flag{
 					&cli.StringFlag{Name: "status", Usage: "only `STATUS` sources: candidate, active, paused or rejected"},
+					&cli.BoolFlag{Name: "all", Usage: "also list rejected sources"},
 					&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "table", Usage: "table, json or text (domains)"},
 				}, serverFlags()...),
 				Action: listSources,
@@ -194,7 +196,39 @@ func sourcesCommand() *cli.Command {
 			},
 			setStatus("approve", client.SourceActive, "make sources active, so crawled"),
 			setStatus("pause", client.SourcePaused, "stop crawling sources for now"),
-			setStatus("reject", client.SourceRejected, "never make sources active from the articles sent"),
+			{
+				Name:      "reject",
+				Usage:     "mark sites not valid: kept, never crawled or added again until approved",
+				ArgsUsage: "DOMAIN...",
+				Flags: append([]cli.Flag{
+					&cli.StringFlag{Name: "reason", Usage: "why, e.g. \"not news\" or \"gone\""},
+					&cli.BoolFlag{Name: "purge", Usage: "also delete the articles saved from them"},
+				}, serverFlags()...),
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					if cmd.NArg() == 0 {
+						return usagef("give the sites' domains or URLs")
+					}
+					c, server, err := connect(cmd)
+					if err != nil {
+						return err
+					}
+					defer func() { _ = c.Close() }()
+					for _, d := range cmd.Args().Slice() {
+						s, n, err := c.RejectSource(ctx, d, cmd.String("reason"), cmd.Bool("purge"))
+						if err != nil {
+							return cli.Exit(fmt.Sprintf("%s on %s: %v", d, server, err), exitRuntime)
+						}
+						line := s.Domain + ": rejected"
+						if cmd.Bool("purge") {
+							line += fmt.Sprintf(", %d articles deleted", n)
+						}
+						if _, err := fmt.Fprintln(cmd.Root().Writer, line); err != nil {
+							return err
+						}
+					}
+					return nil
+				},
+			},
 			{
 				Name:      "remove",
 				Usage:     "forget sources; their saved articles stay",
@@ -235,6 +269,9 @@ func listSources(ctx context.Context, cmd *cli.Command) error {
 	src, err := c.Sources(ctx, cmd.String("status"))
 	if err != nil {
 		return cli.Exit(fmt.Sprintf("server %s: %v", server, err), exitRuntime)
+	}
+	if cmd.String("status") == "" && !cmd.Bool("all") { // rejected sites only when asked for
+		src = slices.DeleteFunc(src, func(s client.Source) bool { return s.Status == client.SourceRejected })
 	}
 	w := cmd.Root().Writer
 	switch format {

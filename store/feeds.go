@@ -18,6 +18,9 @@ const (
 	FeedActive = "active" // checked on its schedule
 	FeedPaused = "paused" // kept, not checked
 	FeedFailed = "failed" // given up on after repeated errors; not checked
+	// FeedRejected is a feed of a rejected site: not checked until the
+	// site is approved.
+	FeedRejected = "rejected"
 )
 
 // Feed is an RSS, Atom or JSON feed, checked on its own schedule for new
@@ -74,6 +77,9 @@ func (s *Store) SaveFeeds(domain string, feedURLs []string, kind, origin string,
 		if d == "" {
 			d = feedDomain(u)
 		}
+		if s.Rejected(d) || s.Rejected(feedDomain(u)) {
+			continue
+		}
 		res := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&Feed{
 			URL: u, Domain: d, Kind: kind, Status: FeedActive, Origin: origin, NextCheck: now,
 		})
@@ -91,6 +97,9 @@ func (s *Store) AddFeed(rawURL, schedule string, now time.Time) (*Feed, error) {
 	if !strings.HasPrefix(rawURL, "http") || feedDomain(rawURL) == "" {
 		return nil, errors.New("store: a feed's URL must be http(s)")
 	}
+	if s.Rejected(feedDomain(rawURL)) {
+		return nil, fmt.Errorf("%s: %w", feedDomain(rawURL), ErrRejected)
+	}
 	f := &Feed{URL: rawURL, Domain: feedDomain(rawURL), Status: FeedActive, Origin: "user", Schedule: schedule, NextCheck: now}
 	err := s.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "url"}},
@@ -107,6 +116,9 @@ func (s *Store) AddFeed(rawURL, schedule string, now time.Time) (*Feed, error) {
 func (s *Store) AddFeedIfNew(rawURL string, now time.Time) (bool, error) {
 	if !strings.HasPrefix(rawURL, "http") || feedDomain(rawURL) == "" {
 		return false, errors.New("store: a feed's URL must be http(s)")
+	}
+	if s.Rejected(feedDomain(rawURL)) {
+		return false, nil
 	}
 	f := &Feed{URL: rawURL, Domain: feedDomain(rawURL), Status: FeedActive, Origin: "config", NextCheck: now}
 	res := s.db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "url"}}, DoNothing: true}).Create(f)

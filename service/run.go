@@ -157,7 +157,7 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			tr.span("discover", discoverFrom, discoverTo, nil)
 			tr.span("queue_wait", queued, time.Now(), nil)
 			mu.Lock()
-			skip := blocked[h] || dryHost[h] || stopped || ctx.Err() != nil
+			skip := blocked[h] || dryHost[h] || stopped || ctx.Err() != nil || s.store.Rejected(h)
 			if skip {
 				rec.Skipped++
 			}
@@ -373,7 +373,7 @@ func (s *Service) pending(j Job, arts []*newspaper.Article, rec *store.JobRun) (
 		rec.New++
 		f, failed := failures[a.URL]
 		_, isBlocked := blocked[host(a.URL)]
-		if failed && (f.GaveUp || f.NextAttempt.After(now)) || isBlocked {
+		if failed && (f.GaveUp || f.NextAttempt.After(now)) || isBlocked || s.store.Rejected(host(a.URL)) {
 			rec.Skipped++
 			continue
 		}

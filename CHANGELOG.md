@@ -4,6 +4,12 @@
 
 ### Added
 
+- `gnews sources reject DOMAIN... [--reason TEXT] [--purge]` (the
+  `RejectSource` RPC) marks sites not valid: kept with the reason, no longer
+  crawled, their feeds and queued links dropped, and never added again by
+  imports, articles sent, feeds found or `sources add` until approved.
+  `--purge` deletes their saved articles. `sources list` hides rejected
+  sites unless `--all`.
 - `gnews sources import --approve FILE` (`approve` in the `ImportSources` API
   call) adds the sites active, crawled on the sites schedule, and approves
   known candidates.

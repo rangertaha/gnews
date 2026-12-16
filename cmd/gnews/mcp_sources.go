@@ -28,6 +28,7 @@ type sourceOut struct {
 	Schedule    string   `json:"schedule,omitempty" jsonschema:"its own cron schedule; empty when crawled on the server's sources schedule"`
 	Matches     int      `json:"watch_matches,omitempty" jsonschema:"saved articles from it that a watch matched"`
 	LastError   string   `json:"last_error,omitempty"`
+	Reason      string   `json:"reason,omitempty" jsonschema:"why a rejected source was rejected"`
 	Description string   `json:"description,omitempty"`
 	Feeds       []string `json:"feeds,omitempty"`
 }
@@ -53,6 +54,7 @@ type setSourceIn struct {
 	Domain   string  `json:"domain" jsonschema:"the source's domain, as list_sources gives it"`
 	Status   string  `json:"status,omitempty" jsonschema:"active to crawl it, paused, rejected, or candidate"`
 	Schedule *string `json:"schedule,omitempty" jsonschema:"its own cron schedule, e.g. @hourly; empty string for the server's sources schedule"`
+	Reason   string  `json:"reason,omitempty" jsonschema:"with status rejected: why the site is not valid, e.g. not news"`
 	serverIn
 }
 
@@ -147,7 +149,7 @@ type sourceResultOut struct {
 func fromSource(s client.Source) sourceOut {
 	out := sourceOut{Domain: s.Domain, URL: s.URL, Name: s.Name, Status: s.Status, Origin: s.Origin, Sent: s.Sent,
 		Saved: s.Saved, Queries: s.Queries, Country: s.Country, LastError: s.LastError, Description: s.Description, Feeds: s.Feeds,
-		Schedule: s.Schedule, Matches: s.Matches}
+		Schedule: s.Schedule, Matches: s.Matches, Reason: s.Reason}
 	if out.Name == "" {
 		out.Name = s.Brand
 	}
@@ -208,8 +210,9 @@ func (t *mcpTools) addSourceTools(srv *mcp.Server, serverSchema func(map[string]
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "set_source_status",
 		Title: "Approve, pause, reject or schedule a news source",
-		Description: "Set a source's status (active to crawl it, paused to stop for now, rejected so articles sent " +
-			"from it never make it active again), its own crawl schedule, or both.",
+		Description: "Set a source's status (active to crawl it, paused to stop for now, rejected for a site that is " +
+			"not valid: never crawled, and never added again by imports, articles sent or feeds until made active), " +
+			"its own crawl schedule, or both.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), IdempotentHint: true, OpenWorldHint: ptr(false)},
 		InputSchema: schemaFor[setSourceIn](func(p map[string]*jsonschema.Schema) {
 			p["status"].Enum = sourceStatusEnum
@@ -229,7 +232,13 @@ func (t *mcpTools) addSourceTools(srv *mcp.Server, serverSchema func(map[string]
 				return nil, sourceResultOut{}, err
 			}
 		}
-		if in.Status != "" {
+		switch in.Status {
+		case "":
+		case client.SourceRejected:
+			if s, _, err = c.RejectSource(ctx, in.Domain, in.Reason, false); err != nil {
+				return nil, sourceResultOut{}, err
+			}
+		default:
 			if s, err = c.SetSourceStatus(ctx, in.Domain, in.Status); err != nil {
 				return nil, sourceResultOut{}, err
 			}

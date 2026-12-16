@@ -94,6 +94,8 @@ func (g *rpcAPI) rpcError(err error) error {
 		return nil
 	case errors.Is(err, store.ErrNotFound):
 		return newError(connect.CodeNotFound, "not found")
+	case errors.Is(err, store.ErrRejected):
+		return newError(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrInvalidSource):
 		return newError(connect.CodeInvalidArgument, err.Error())
 	case errors.Is(err, ErrInvalidRequest):
@@ -501,7 +503,7 @@ func (in *sourceInfo) proto(x *store.NewsSource) *pb.Source {
 		LastError: x.LastError, SavedArticles: in.articles[x.Domain], Schedule: x.Schedule,
 		WatchMatches: int32(min(x.Matches, 1<<31-1)), LastMatchTime: tsp(x.LastMatch),
 		Score: x.Score, Crawls: int32(min(x.Crawls, 1<<31-1)), SavedPerCrawl: x.SavedAvg, MatchedPerCrawl: x.MatchedAvg,
-		Reliability: x.Reliability}
+		Reliability: x.Reliability, Reason: x.Reason}
 	if b := in.built[x.Domain]; b != nil {
 		p.Brand, p.Description, p.Favicon, p.LogoUrl = b.Brand, b.Description, b.Favicon, b.LogoURL
 		p.Categories, p.Feeds = b.Categories, b.Feeds
@@ -625,6 +627,18 @@ func (g *rpcAPI) UpdateSource(_ context.Context, req *pb.UpdateSourceRequest) (*
 		return nil, err
 	}
 	return &pb.UpdateSourceResponse{Source: p}, nil
+}
+
+func (g *rpcAPI) RejectSource(_ context.Context, req *pb.RejectSourceRequest) (*pb.RejectSourceResponse, error) {
+	src, n, err := g.s.RejectSource(req.GetDomain(), req.GetReason(), req.GetPurge())
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	p, err := g.sourceReply(src)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.RejectSourceResponse{Source: p, Purged: int32(min(n, 1<<31-1))}, nil
 }
 
 func (g *rpcAPI) DeleteSource(_ context.Context, req *pb.DeleteSourceRequest) (*pb.DeleteSourceResponse, error) {

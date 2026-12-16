@@ -152,7 +152,7 @@ $ gnews sources import --approve deploy/news-sources.csv # all of them, crawled 
 $ gnews sources import deploy/news-sources.csv --country FR
 $ gnews sources approve heatpumpmonthly.example
 $ gnews sources pause example.com
-$ gnews sources reject spam.example
+$ gnews sources reject spam.example --reason "not news" --purge
 $ gnews sources add https://www.bbc.co.uk/news --name BBC
 $ gnews sources add reuters.com --schedule "@every 30m"
 $ gnews sources schedule bbc.co.uk @hourly   # "" for the server's sources schedule
@@ -161,9 +161,18 @@ $ gnews sources remove example.com      # its saved articles stay
 
 `add --schedule` and `schedule` take a cron expression (minute hour day month
 weekday) or `@hourly`, `@daily`, `@every 30m`, …; a source with its own
-schedule is crawled by its own job. `list` takes `--status` and
-`-of table|json|text`; every subcommand takes `--server` and
+schedule is crawled by its own job. `list` takes `--status`, `--all` (rejected
+sources too) and `-of table|json|text`; every subcommand takes `--server` and
 `--client-config`.
+
+`gnews sources reject DOMAIN...` marks sites that are not valid (not news,
+gone, spam). The server keeps each one with `--reason`, so nothing adds it
+again: not an import (even `--approve`), not articles a client sends, not a
+feed a crawl finds, not `sources add`. It is no longer crawled, its feeds are
+no longer checked, and links to it already queued are dropped. `--purge` also
+deletes the articles saved from it. A site the server never knew is recorded
+rejected all the same. `gnews sources approve DOMAIN` undoes it; `remove`
+forgets the site with no trace, so it can come back.
 
 `gnews sources import FILE` adds a list of sites as **candidates**: listed
 but not crawled until you approve them (`gnews sources approve DOMAIN...`),
