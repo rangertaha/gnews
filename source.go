@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -197,6 +198,10 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 
 	if !opts.OnlyHomepage {
 		visit := order
+		if opts.MaxCategories > 0 {
+			// A capped crawl spends its visits on sections that can carry news.
+			visit = slices.DeleteFunc(slices.Clone(order), func(c string) bool { return !newsSection(c) })
+		}
 		if opts.MaxCategories > 0 && len(visit) > opts.MaxCategories {
 			visit = visit[:opts.MaxCategories] // the homepage's most prominent first
 		}
@@ -451,6 +456,21 @@ const maxFeedAnchors = 12
 
 // feedPathRe matches the paths feeds are usually served at.
 var feedPathRe = regexp.MustCompile(`(?i)(^|/)(rss|feeds?|atom)(/|\.xml$|\.rss$|$)|\.(rss|atom)$|/rss[^/]*\.xml$|[/_-](rss|feed|atom)\.xml$`)
+
+// serviceSectionRe matches the sections of a news site that carry no
+// news: the site's own pages (imprint, careers, help, subscriptions,
+// shop) and its entertainment (TV, music, games, horoscopes).
+var serviceSectionRe = regexp.MustCompile(`(?i)^/(about|about-?us|impressum|imprint|kontakt|contact|contact-?us|help|hilfe|faq|support|careers?|jobs|karriere|barrierefreiheit|accessibility|privacy|datenschutz|terms|legal|cookies?|subscribe|subscriptions?|abo|newsletters?|account|login|register|shop|store|advertise|advertising|music|tv|television|radio|listen|horoscopes?|tickets|events|torontostudios|independentproducers|games|spiele|quiz)/?$`)
+
+// newsSection reports whether the section at u can carry news stories,
+// so is worth visiting: not media, nor the site's service pages.
+func newsSection(u string) bool {
+	p, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	return !mediaFeed(u, "") && !serviceSectionRe.MatchString(p.Path)
+}
 
 // mediaRe matches the words that name a feed (or sitemap) of media
 // rather than news stories: videos, podcasts, audio, photo galleries,

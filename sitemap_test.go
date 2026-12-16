@@ -146,3 +146,25 @@ func TestMaxCategories(t *testing.T) {
 		t.Errorf("categories = %q, want all four listed", s.Categories)
 	}
 }
+
+func TestNewsSection(t *testing.T) {
+	for u, want := range map[string]bool{
+		"https://x.com/world":            true,
+		"https://x.com/ausland/":         true,
+		"https://x.com/politics":         true,
+		"https://x.com/impressum":        false,
+		"https://x.com/games/":           false,
+		"https://x.com/audio/":           false,
+		"https://x.com/karriere/":        false,
+		"https://x.com/barrierefreiheit": false,
+		"https://x.com/torontostudios":   false,
+		"https://x.com/music":            false,
+		"https://x.com/listen":           false,
+		"https://x.com/video":            false,
+		"https://x.com/livestyle":        true,
+	} {
+		if got := newsSection(u); got != want {
+			t.Errorf("%s: %v", u, got)
+		}
+	}
+}
