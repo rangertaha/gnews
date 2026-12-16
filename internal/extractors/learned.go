@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT
+
+package extractors
+
+import (
+	"math"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html"
+
+	"github.com/rangertaha/newspaper/internal/learn"
+	"github.com/rangertaha/newspaper/internal/stopwords"
+)
+
+// blockTags are the elements that start a new block of text.
+var blockTags = map[string]bool{
+	"p": true, "div": true, "section": true, "article": true, "main": true, "li": true, "ul": true, "ol": true,
+	"table": true, "tbody": true, "thead": true, "tr": true, "td": true, "th": true, "h1": true, "h2": true,
+	"h3": true, "h4": true, "h5": true, "h6": true, "pre": true, "blockquote": true, "header": true,
+	"footer": true, "aside": true, "nav": true, "form": true, "figure": true, "figcaption": true, "dl": true,
+	"dd": true, "dt": true, "center": true, "address": true, "fieldset": true, "details": true, "summary": true,
+	"hr": true, "br": true,
+}
+
+// noTextTags hold no article text.
+var noTextTags = map[string]bool{
+	"script": true, "style": true, "noscript": true, "template": true, "svg": true, "iframe": true,
+	"head": true, "select": true, "option": true, "button": true, "textarea": true, "input": true,
+}
+
+// LeafBlocks splits the page into the units the body model labels, in
+// document order: each run of inline text between block-level elements
+// (paragraphs, list items, headings, and the text sitting directly in a
+// div or between <br>s), attributed to the element that holds it.
+func LeafBlocks(doc *goquery.Document, set *stopwords.Set) []Block {
+	var out []Block
+	var walk func(n *html.Node)
+	emit := func(holder *html.Node, run []*html.Node) {
+		var b strings.Builder
+		links := 0
+		for _, c := range run {
+			t := nodeTextOf(c)
+			b.WriteString(t)
+			if c.Type == html.ElementNode && c.Data == "a" {
+				links += wordCount(t)
+			} else if c.Type == html.ElementNode {
+				links += linkWordCount(goquery.NewDocumentFromNode(c).Selection)
+			}
+		}
+		text := NormalizeWS(b.String())
+		if text == "" {
+			return
+		}
+		st := set.Stats(text)
+		sel := goquery.NewDocumentFromNode(holder).Selection
+		out = append(out, Block{Sel: sel, Text: text, Tag: holder.Data, WordCount: st.WordCount,
+			Stopwords: st.StopwordCount, LinkWords: min(links, st.WordCount)})
+	}
+	walk = func(n *html.Node) {
+		var run []*html.Node
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			switch {
+			case c.Type == html.ElementNode && noTextTags[c.Data]:
+			case c.Type == html.ElementNode && (blockTags[c.Data] || hasBlock(c)):
+				emit(n, run)
+				run = nil
+				walk(c)
+			case c.Type == html.TextNode || c.Type == html.ElementNode:
+				run = append(run, c)
+			}
+		}
+		emit(n, run)
+	}
+	if body := doc.Find("body").Nodes; len(body) > 0 {
+		walk(body[0])
+	} else if len(doc.Nodes) > 0 {
+		walk(doc.Nodes[0])
+	}
+	return out
+}
+
+// hasBlock reports whether n holds a block-level element.
+func hasBlock(n *html.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && (blockTags[c.Data] || hasBlock(c)) {
+			return true
+		}
+	}
+	return false
+}
+
+// nodeTextOf is n's text without its script and style.
+func nodeTextOf(n *html.Node) string {
+	if n.Type == html.TextNode {
+		return n.Data
+	}
+	if n.Type != html.ElementNode || noTextTags[n.Data] {
+		return ""
+	}
+	var b strings.Builder
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		b.WriteString(nodeTextOf(c))
+	}
+	return b.String()
+}
+
+// BodyContext is what the body model knows about a page beyond each block:
+// which blocks the density heuristic chose.
+type BodyContext struct {
+	Blocks  []Block
+	InTop   []bool // inside the density heuristic's top node
+	InText  []bool // in the density heuristic's cleaned text
+	Density Result
+}
+
+// NewBodyContext segments doc and runs the density heuristic on it.
+func NewBodyContext(doc *goquery.Document, set *stopwords.Set, opts Options) BodyContext {
+	top := densityTop(doc, set)
+	d := Density(doc, set, opts)
+	blocks := LeafBlocks(doc, set)
+	c := BodyContext{Blocks: blocks, InTop: make([]bool, len(blocks)), InText: make([]bool, len(blocks)), Density: d}
+	for i, b := range blocks {
+		if top != nil {
+			for n := nodeOf(b.Sel); n != nil; n = n.Parent {
+				if n == top {
+					c.InTop[i] = true
+					break
+				}
+			}
+		}
+		c.InText[i] = len(b.Text) > 0 && strings.Contains(d.Text, b.Text)
+	}
+	return c
+}
+
+// densityTop is the container the density heuristic scores highest, in the
+// document itself.
+func densityTop(doc *goquery.Document, set *stopwords.Set) *html.Node {
+	score := map[*html.Node]float64{}
+	var best *html.Node
+	doc.Find("p, pre, td").Each(func(_ int, s *goquery.Selection) {
+		st := set.Stats(s.Text())
+		if st.StopwordCount <= 2 || highLinkDensity(s, set) {
+			return
+		}
+		if p := nodeOf(s.Parent()); p != nil {
+			score[p] += float64(st.StopwordCount)
+			if best == nil || score[p] > score[best] {
+				best = p
+			}
+		}
+	})
+	return best
+}
+
+// BlockFeatures returns block i's features for the body model.
+func BlockFeatures(c BodyContext, i int) learn.Features {
+	b := c.Blocks[i]
+	n := len(c.Blocks)
+	var f []string
+	add := func(s ...string) { f = append(f, s...) }
+	words := b.WordCount
+	add("tag:"+b.Tag, "words:"+bin(words), "sw:"+ratioBin(b.StopwordRatio()), "link:"+ratioBin(b.LinkDensity()),
+		"pos:"+strconv.Itoa(min(i*10/max(n, 1), 9)), "intop:"+yn(c.InTop[i]), "intext:"+yn(c.InText[i]),
+		"tag+intext:"+b.Tag+yn(c.InText[i]), "words+intop:"+bin(words)+yn(c.InTop[i]))
+	text := b.Text
+	if text != "" {
+		last := []rune(text)[len([]rune(text))-1]
+		add("endpunct:" + yn(strings.ContainsRune(".!?。！？\"'”’»)", last)))
+		first := []rune(text)[0]
+		add("startupper:" + yn(unicode.IsUpper(first)))
+		add("commas:" + bin(strings.Count(text, ",")))
+		digits := 0
+		for _, r := range text {
+			if unicode.IsDigit(r) {
+				digits++
+			}
+		}
+		add("digits:" + ratioBin(float64(digits)/float64(len([]rune(text)))))
+		lower := strings.ToLower(text)
+		for _, cue := range cruftCues {
+			if strings.Contains(lower, cue) {
+				add("cue:" + cue)
+			}
+		}
+	}
+	// Where it sits: its parents' tags and their class and id words.
+	depth := 0
+	for p := b.Sel; p.Length() > 0 && depth < 6; p = p.Parent() {
+		tag := goquery.NodeName(p)
+		if tag == "body" || tag == "html" {
+			break
+		}
+		depth++
+		if depth <= 2 {
+			add("p" + strconv.Itoa(depth) + ":" + tag)
+		}
+		switch tag {
+		case "article", "main", "aside", "nav", "footer", "header", "form", "figure", "figcaption", "ul", "ol", "table":
+			add("in:" + tag)
+		}
+		for _, attr := range []string{"class", "id", "role", "itemprop"} {
+			v, _ := p.Attr(attr)
+			for _, w := range strings.FieldsFunc(strings.ToLower(v), func(r rune) bool { return !unicode.IsLetter(r) }) {
+				if len(w) >= 3 && len(w) <= 20 {
+					add("anc:"+w, "anc"+strconv.Itoa(min(depth, 3))+":"+w)
+				}
+			}
+		}
+	}
+	add("depth:" + strconv.Itoa(depth))
+	// Its neighbours: prose next to prose is prose.
+	for _, d := range []int{-1, 1} {
+		j := i + d
+		side := map[int]string{-1: "prev", 1: "next"}[d]
+		if j < 0 || j >= n {
+			add(side + ":none")
+			continue
+		}
+		o := c.Blocks[j]
+		add(side+"words:"+bin(o.WordCount), side+"link:"+ratioBin(o.LinkDensity()), side+"intext:"+yn(c.InText[j]),
+			side+"sametag:"+yn(o.Tag == b.Tag), side+"sameparent:"+yn(nodeOf(o.Sel) == nodeOf(b.Sel)))
+	}
+	add("bias")
+	return learn.Hash(f)
+}
+
+var cruftCues = []string{"©", "copyright", "all rights", "cookie", "subscribe", "newsletter", "sign up", "log in",
+	"advertis", "related", "read more", "share", "comment", "follow us", "click", "photo", "getty", "reuters",
+	"associated press", "updated", "published", "minute read", "min read"}
+
+func yn(b bool) string {
+	if b {
+		return "y"
+	}
+	return "n"
+}
+
+func bin(n int) string {
+	if n <= 0 {
+		return "0"
+	}
+	return strconv.Itoa(int(math.Log2(float64(n))) + 1)
+}
+
+func ratioBin(x float64) string {
+	return strconv.Itoa(min(int(x*10), 9))
+}
+
+// Learned selects the article's blocks with the body model: each block the
+// model gives a chance of at least threshold is kept, in document order.
+// TopNode is the density heuristic's, for the images.
+func Learned(doc *goquery.Document, set *stopwords.Set, m *learn.Model, threshold float64, opts Options) Result {
+	c := NewBodyContext(doc, set, opts)
+	var parts []string
+	for i := range c.Blocks {
+		if m.Score(BlockFeatures(c, i)) >= threshold {
+			parts = append(parts, c.Blocks[i].Text)
+		}
+	}
+	if len(parts) == 0 {
+		return c.Density
+	}
+	return Result{Text: strings.Join(parts, "\n\n"), TopNode: c.Density.TopNode}
+}

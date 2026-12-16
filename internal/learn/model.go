@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// Package learn holds the models the service trains from its own crawls.
+// Package learn holds the trained models: the service's link model, which
+// learns from its own crawls, and the extractor's body model, trained
+// offline from labelled pages.
 package learn
 
 import (
@@ -22,10 +24,10 @@ import (
 // dim is the number of hashed feature weights.
 const dim = 1 << 18
 
-// LinkModel predicts whether fetching a link will give a wanted article: a
-// logistic regression over hashed URL features, trained online with
-// AdaGrad from every fetch's outcome.
-type LinkModel struct {
+// Model is a logistic regression over hashed features, trained online with
+// AdaGrad. The service's LinkModel and the extractor's body model are
+// Models.
+type Model struct {
 	mu   sync.Mutex
 	w    []float32
 	g    []float32 // AdaGrad's sum of squared gradients
@@ -34,10 +36,17 @@ type LinkModel struct {
 	n    int64 // examples learned
 }
 
-// NewLinkModel returns an untrained model, which scores every link 0.5.
-func NewLinkModel() *LinkModel {
-	return &LinkModel{w: make([]float32, dim), g: make([]float32, dim)}
+// LinkModel predicts whether fetching a link will give a wanted article,
+// from LinkFeatures, learned from every fetch's outcome.
+type LinkModel = Model
+
+// NewModel returns an untrained model, which scores everything 0.5.
+func NewModel() *Model {
+	return &Model{w: make([]float32, dim), g: make([]float32, dim)}
 }
+
+// NewLinkModel returns an untrained link model.
+func NewLinkModel() *LinkModel { return NewModel() }
 
 const (
 	rate = 0.2
@@ -45,7 +54,7 @@ const (
 )
 
 // Examples returns how many outcomes the model has learned from.
-func (m *LinkModel) Examples() int64 {
+func (m *Model) Examples() int64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.n
@@ -99,8 +108,13 @@ func LinkFeatures(rawURL string, listed, now time.Time) Features {
 	if urls.Date(rawURL).IsZero() {
 		f = append(f, "urldate:no")
 	}
-	out := make(Features, len(f))
-	for i, s := range f {
+	return Hash(f)
+}
+
+// Hash turns named features into hashed ones.
+func Hash(names []string) Features {
+	out := make(Features, len(names))
+	for i, s := range names {
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(s))
 		out[i] = h.Sum32() % dim
@@ -137,13 +151,13 @@ func ageBucket(t, now time.Time) string {
 }
 
 // Score returns the probability that the link gives a wanted article.
-func (m *LinkModel) Score(f Features) float64 {
+func (m *Model) Score(f Features) float64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return sigmoid(m.dot(f))
 }
 
-func (m *LinkModel) dot(f Features) float64 {
+func (m *Model) dot(f Features) float64 {
 	z := m.bias
 	for _, i := range f {
 		z += float64(m.w[i])
@@ -155,7 +169,7 @@ func sigmoid(z float64) float64 { return 1 / (1 + math.Exp(-z)) }
 
 // Learn updates the model with one outcome: label 1 for a wanted article,
 // 0 for anything else. It returns the prediction made before the update.
-func (m *LinkModel) Learn(f Features, label float64) float64 {
+func (m *Model) Learn(f Features, label float64) float64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := sigmoid(m.dot(f))
@@ -172,7 +186,7 @@ func (m *LinkModel) Learn(f Features, label float64) float64 {
 }
 
 // MarshalBinary encodes the model's non-zero weights.
-func (m *LinkModel) MarshalBinary() ([]byte, error) {
+func (m *Model) MarshalBinary() ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var b bytes.Buffer
@@ -191,12 +205,12 @@ func (m *LinkModel) MarshalBinary() ([]byte, error) {
 }
 
 // UnmarshalBinary decodes what MarshalBinary encoded.
-func (m *LinkModel) UnmarshalBinary(data []byte) error {
+func (m *Model) UnmarshalBinary(data []byte) error {
 	if !bytes.HasPrefix(data, []byte("NPL1")) {
 		return errors.New("learn: not a link model")
 	}
 	r := bytes.NewReader(data[4:])
-	fresh := NewLinkModel()
+	fresh := NewModel()
 	if err := errors.Join(binary.Read(r, binary.LittleEndian, &fresh.n),
 		binary.Read(r, binary.LittleEndian, &fresh.bias),
 		binary.Read(r, binary.LittleEndian, &fresh.gb)); err != nil {
