@@ -318,7 +318,53 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 	if !added {
 		return c.Density
 	}
-	return Result{Text: strings.Join(parts, "\n\n"), TopNode: c.Density.TopNode}
+	return Result{Text: strings.Join(dedupeParts(parts), "\n\n"), TopNode: c.Density.TopNode}
+}
+
+// dedupeParts drops repeated text: a part seen before (pages hold captions
+// twice, once for a lightbox), and text nested in another part (a
+// blockquote and its paragraphs, a list and its items). Of a container and
+// the parts inside it, the inner parts stay when they hold all its text,
+// the container stays otherwise.
+func dedupeParts(parts []string) []string {
+	drop := make([]bool, len(parts))
+	seen := map[string]bool{}
+	for i, p := range parts {
+		if seen[p] && len(p) >= 30 { // short repeats ("Update", "Read more") can be real
+			drop[i] = true
+		}
+		seen[p] = true
+	}
+	for i, q := range parts {
+		if drop[i] {
+			continue
+		}
+		var inner []int
+		rest := q
+		for j, p := range parts {
+			if j != i && !drop[j] && len(p) < len(q) && strings.Contains(q, p) {
+				inner = append(inner, j)
+				rest = strings.Replace(rest, p, " ", 1)
+			}
+		}
+		if len(inner) == 0 {
+			continue
+		}
+		if wordCount(rest) <= 2 {
+			drop[i] = true // the container only repeats its parts
+			continue
+		}
+		for _, j := range inner {
+			drop[j] = true
+		}
+	}
+	out := make([]string, 0, len(parts))
+	for i, p := range parts {
+		if !drop[i] {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // looseProse reports whether block i is sentence-like text held directly by

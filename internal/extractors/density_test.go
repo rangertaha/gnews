@@ -3,6 +3,7 @@
 package extractors
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestDensityKeepsListOfProseItems(t *testing.T) {
 	}
 	b.WriteString("<ul class=posts>")
 	for i := 0; i < 20; i++ {
-		b.WriteString(`<li><h2>Update</h2><p>Later in the day <a href="/x">the city officials</a> said that they were still waiting for the results and that more news would come.</p></li>`)
+		fmt.Fprintf(&b, `<li><h2>Update</h2><p>Later in the day <a href="/x">the city officials</a> said that they were still waiting for the results of count %d and that more news would come.</p></li>`, i)
 	}
 	b.WriteString("</ul></div></article></body></html>")
 
@@ -165,5 +166,22 @@ func TestLearnedKeepsLooseStandfirst(t *testing.T) {
 	}
 	if strings.Contains(r.Text, "By Staff") {
 		t.Errorf("kept the byline: %q", r.Text)
+	}
+}
+
+func TestDedupeParts(t *testing.T) {
+	got := dedupeParts([]string{"A caption under the photo of the eclipse.", "Body one.",
+		"A caption under the photo of the eclipse.", "He said: “Just got the word from the vendor today.”",
+		"Quote: He said: “Just got the word from the vendor today.” And more after it."})
+	want := []string{"A caption under the photo of the eclipse.", "Body one.",
+		"Quote: He said: “Just got the word from the vendor today.” And more after it."}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %q", got)
+	}
+	// A list's text is all in its items: the items stay, the list goes.
+	got = dedupeParts([]string{"First item here. Second item here.", "First item here.", "Second item here."})
+	want = []string{"First item here.", "Second item here."}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("got %q", got)
 	}
 }

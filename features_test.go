@@ -5,6 +5,7 @@ package newspaper
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -145,7 +146,7 @@ func TestValidityChecks(t *testing.T) {
 	}
 	long := "<html><head><title>Two Words Title</title><meta property=\"og:type\" content=\"article\"></head><body><article>"
 	for i := 0; i < 40; i++ {
-		long += "<p>The council said on Monday that the plan would be put to a vote in the spring.</p>"
+		long += fmt.Sprintf("<p>The council said on Monday that plan %d would be put to a vote in the spring.</p>", i)
 	}
 	long += "</article></body></html>"
 	b, err := ParseArticle("https://site.example/2026/01/01/long-story", long, cfg)

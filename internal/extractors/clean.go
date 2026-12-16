@@ -92,7 +92,7 @@ func nodeText(sel *goquery.Selection, opts Options) string {
 	if len(paras) == 0 {
 		return NormalizeWS(sel.Text())
 	}
-	return strings.Join(paras, "\n\n")
+	return strings.Join(dedupeParts(paras), "\n\n")
 }
 
 func isHeading(tag string) bool {
@@ -118,5 +118,5 @@ func joinBlocks(blocks []Block, opts Options) string {
 		}
 		paras = append(paras, text)
 	}
-	return strings.Join(paras, "\n\n")
+	return strings.Join(dedupeParts(paras), "\n\n")
 }
