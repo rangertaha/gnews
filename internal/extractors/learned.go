@@ -114,6 +114,7 @@ type BodyContext struct {
 	InTop   []bool // inside the density heuristic's top node
 	InText  []bool // in the density heuristic's cleaned text
 	Density Result
+	Top     *html.Node // the density heuristic's top node, nil if none
 }
 
 // NewBodyContext segments doc and runs the density heuristic on it.
@@ -121,7 +122,7 @@ func NewBodyContext(doc *goquery.Document, set *stopwords.Set, opts Options) Bod
 	top := densityTop(doc, set)
 	d := Density(doc, set, opts)
 	blocks := LeafBlocks(doc, set)
-	c := BodyContext{Blocks: blocks, InTop: make([]bool, len(blocks)), InText: make([]bool, len(blocks)), Density: d}
+	c := BodyContext{Blocks: blocks, InTop: make([]bool, len(blocks)), InText: make([]bool, len(blocks)), Density: d, Top: top}
 	for i, b := range blocks {
 		if top != nil {
 			for n := nodeOf(b.Sel); n != nil; n = n.Parent {
@@ -301,6 +302,12 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 		switch {
 		case c.InText[i]:
 			parts = append(parts, b.Text)
+		case looseProse(c, i):
+			// Prose sitting directly in the article's container, outside
+			// any paragraph (a standfirst before the first <p>, text between
+			// <br>s): the density text skips it.
+			parts = append(parts, b.Text)
+			added = true
 		case probs[i] >= add && !inComments(b.Sel) && !inAuthorBox(b.Sel):
 			// Reader comments and author boxes can read like prose; the
 			// model doesn't add them.
@@ -312,6 +319,16 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 		return c.Density
 	}
 	return Result{Text: strings.Join(parts, "\n\n"), TopNode: c.Density.TopNode}
+}
+
+// looseProse reports whether block i is sentence-like text held directly by
+// the density heuristic's top node, not by a paragraph inside it.
+func looseProse(c BodyContext, i int) bool {
+	b := c.Blocks[i]
+	if c.Top == nil || nodeOf(b.Sel) != c.Top || c.InText[i] {
+		return false
+	}
+	return b.WordCount >= 15 && b.Stopwords >= 4 && float64(b.LinkWords) < 0.3*float64(b.WordCount)
 }
 
 // Smooth mixes each block's score with its neighbours': w of each

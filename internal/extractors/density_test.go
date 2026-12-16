@@ -8,6 +8,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 
+	"github.com/rangertaha/newspaper/internal/learn"
 	"github.com/rangertaha/newspaper/internal/stopwords"
 )
 
@@ -142,5 +143,27 @@ func TestDensityDropsAuthorBox(t *testing.T) {
 	got := density(t, page)
 	if strings.Contains(got, "Jane Roe") || !strings.Contains(got, "libraries") {
 		t.Errorf("text:\n%s", got)
+	}
+}
+
+// A standfirst written as loose text in the article's container, before the
+// first paragraph, is article text.
+func TestLearnedKeepsLooseStandfirst(t *testing.T) {
+	page := `<html><body><nav><a href="/">Home</a> <a href="/games">Games</a></nav>
+<div class="post">When non-gamers get on your case about sitting around with the game pad all night long, show them this sobering look at the problems that affect us.
+<p>As tongue-in-cheek as many of these entries are, a couple of them hit amazingly close to home for anyone who has spent a long night with a controller in their hands and a cold drink by the side.</p>
+<p>Not the first one, of course. That has never happened to me at all, and it never will, because I am always very careful about where I put my things when the evening is over.</p>
+</div><div class="byline">By Staff on Dec 15</div></body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := NewBodyContext(doc, stopwords.For("en"), Options{MinWordCount: 10, MinSentenceLength: 3})
+	r := LearnedText(ctx, learn.NewModel(), 2)
+	if !strings.HasPrefix(r.Text, "When non-gamers") || !strings.Contains(r.Text, "Not the first one") {
+		t.Errorf("text = %q", r.Text)
+	}
+	if strings.Contains(r.Text, "By Staff") {
+		t.Errorf("kept the byline: %q", r.Text)
 	}
 }
