@@ -209,3 +209,14 @@ notify: {desktop: false}
 		t.Errorf("reloaded %d examples, want %d", s2.links.Examples(), n)
 	}
 }
+
+func TestKeepsTrainingPages(t *testing.T) {
+	site := newFakeSite(t)
+	cfg := testConfig(t, fmt.Sprintf("  - {name: fake, site: %q, schedule: '@yearly', only_homepage: true}\ntraining: {sample: 1, keep: 10}", site.URL))
+	s, st := newTestService(t, cfg)
+	s.run(context.Background(), cfg.Jobs[0], "test")
+	_, unlabeled, err := st.TrainingCounts()
+	if err != nil || unlabeled == 0 {
+		t.Errorf("kept %d pages: %v", unlabeled, err)
+	}
+}

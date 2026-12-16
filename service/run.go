@@ -316,8 +316,10 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 		return false, s.fail(j, a, err)
 	}
 	if !a.IsValidBody() {
+		s.keepForTraining(a, "not_article")
 		return false, s.fail(j, a, errNotArticle)
 	}
+	s.keepForTraining(a, "sample")
 	if *j.NLP {
 		if err := a.NLP(); err != nil {
 			return false, s.fail(j, a, err)

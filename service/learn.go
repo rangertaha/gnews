@@ -4,6 +4,7 @@ package service
 
 import (
 	"cmp"
+	"errors"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/internal/learn"
+	"github.com/rangertaha/newspaper/store"
 )
 
 // linkModelName is the link model's name in the store.
@@ -158,3 +160,18 @@ func (s *Service) learnLink(j Job, a *newspaper.Article, saved, matched bool, st
 }
 
 func logf(x float64) float64 { return math.Log(x) }
+
+// keepForTraining keeps a sample of fetched pages for labelling, so the body
+// model can be retrained on the sites the service actually crawls.
+func (s *Service) keepForTraining(a *newspaper.Article, reason string) {
+	if a.HTML == "" || rand.Float64() >= *s.cfg.Training.Sample {
+		return
+	}
+	err := s.store.KeepTrainingPage(a.URL, a.Language, reason, a.HTML, a.Text, s.cfg.Training.Keep)
+	switch {
+	case err == nil:
+		s.metrics.trainingKept.WithLabelValues(reason).Inc()
+	case !errors.Is(err, store.ErrTrainingFull):
+		s.log.Warn("cannot keep a training page", "url", a.URL, "err", err)
+	}
+}

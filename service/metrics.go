@@ -24,6 +24,7 @@ type metrics struct {
 	notifications *prometheus.CounterVec
 	linkExamples  prometheus.Gauge
 	linkOutcomes  *prometheus.CounterVec
+	trainingKept  *prometheus.CounterVec
 }
 
 func newMetrics() *metrics {
@@ -68,8 +69,11 @@ func newMetrics() *metrics {
 	m.linkOutcomes = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: ns, Name: "link_outcomes_total", Help: "Fetches the link model learned from, by outcome (hit or miss).",
 	}, []string{"outcome"})
+	m.trainingKept = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: ns, Name: "training_pages_kept_total", Help: "Fetched pages kept for labelling, by reason.",
+	}, []string{"reason"})
 	m.reg.MustRegister(m.saved, m.failures, m.retries, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
-		m.matches, m.notifications, m.linkExamples, m.linkOutcomes,
+		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

@@ -44,6 +44,7 @@ type Config struct {
 	Defaults   JobOptions `yaml:"defaults"`
 	Sources    Sources    `yaml:"sources"`
 	Watches    []Watch    `yaml:"watches"`
+	Training   Training   `yaml:"training"`
 	Notify     Notify     `yaml:"notify"`
 	Jobs       []Job      `yaml:"jobs"`
 	// RunOverdue starts, when the service starts, the jobs whose last run is
@@ -120,6 +121,16 @@ type Sources struct {
 	ActivateAfter *int `yaml:"activate_after"`
 	// Exclude lists domains never made sources.
 	Exclude []string `yaml:"exclude"`
+}
+
+// Training configures how the service collects pages to label and
+// retrains the body model from them.
+type Training struct {
+	// Sample is the share of fetched pages kept for labelling (default
+	// 0.02; 0 keeps none).
+	Sample *float64 `yaml:"sample"`
+	// Keep caps the unlabelled pages kept at once (default 200).
+	Keep int `yaml:"keep"`
 }
 
 // Defaults returns a configuration with every default set and no jobs, for
@@ -254,6 +265,13 @@ func (c *Config) setDefaults() {
 	for i := range c.Jobs {
 		c.jobDefaults(&c.Jobs[i])
 	}
+	if c.Training.Sample == nil {
+		v := 0.02
+		c.Training.Sample = &v
+	}
+	if c.Training.Keep == 0 {
+		c.Training.Keep = 200
+	}
 	if c.RunOverdue == nil {
 		t := true
 		c.RunOverdue = &t
@@ -321,6 +339,12 @@ func (c *Config) validate() error {
 			return fmt.Errorf("%s: duplicate name", where)
 		}
 		watchNames[w.Name] = true
+	}
+	if s := *c.Training.Sample; s < 0 || s > 1 {
+		return errors.New("training: sample must be 0 to 1")
+	}
+	if c.Training.Keep < 0 {
+		return errors.New("training: keep must not be negative")
 	}
 	if c.Notify.MaxPerHour < 0 {
 		return errors.New("notify: max_per_hour must not be negative")
