@@ -23,7 +23,7 @@ import (
 
 // Config is the service's YAML configuration file.
 type Config struct {
-	// Socket is the Unix socket local clients (newspaper tui, newspaper
+	// Socket is the Unix socket local clients (news tui, newspaper
 	// mcp) use, with gRPC: default paths.DefaultSocket, "off" for none.
 	// Every user on the machine can connect to it.
 	Socket string `yaml:"socket"`

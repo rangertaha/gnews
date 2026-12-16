@@ -85,7 +85,7 @@ func openPool(ctx context.Context, cmd *cli.Command, name string) (*client.Pool,
 		}
 	}
 	_ = p.Close()
-	msg := "no newspaper server answers; start one with `newspaper serve`, or add servers to " + cfg.Path()
+	msg := "no newspaper server answers; start one with `news serve`, or add servers to " + cfg.Path()
 	if len(down) > 0 {
 		msg += "\n  " + strings.Join(down, "\n  ")
 	}

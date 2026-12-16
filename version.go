@@ -16,7 +16,7 @@ var version string
 //
 //  1. the value injected at build time with -ldflags (release builds);
 //  2. the module version from the build info, e.g. when installed with
-//     `go install github.com/rangertaha/newspaper/cmd/newspaper@v1.2.3`;
+//     `go install github.com/rangertaha/newspaper/cmd/news@v1.2.3`;
 //  3. a "dev" value annotated with the VCS revision when building from source.
 func Version() string {
 	if version != "" {

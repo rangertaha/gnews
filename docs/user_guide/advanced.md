@@ -47,7 +47,7 @@ top stories. `Site` may be combined with `Keyword`.
 `DecodeGoogleNewsURL(client, link)` decodes one link on its own (`nil` uses a default HTTP client). Set
 `g.DecodeURLs = false` to keep the Google links, which is faster.
 
-From the shell: `newspaper search` (see the [CLI reference](cli_reference.md#search-words)).
+From the shell: `news search` (see the [CLI reference](cli_reference.md#search-words)).
 
 ## Search providers
 
@@ -85,7 +85,7 @@ func init() {
 ```
 
 A program that imports the package gets the provider in `SearchNews`, and,
-built into the `newspaper` command, in `newspaper search --provider my-news`,
+built into the `newspaper` command, in `news search --provider my-news`,
 the reader and the MCP tools. Providers run in the clients: the server only
 receives the articles and publishers they find.
 
@@ -110,8 +110,8 @@ newspaper.ClearCache(cfg)    // forget everything
 ```
 
 ```console
-$ newspaper cache clean                       # everything
-$ newspaper cache clean https://www.bbc.com   # one site
+$ news cache clean                       # everything
+$ news cache clean https://www.bbc.com   # one site
 ```
 
 Downloaded pages themselves are not cached. To keep what you extracted, use
@@ -125,7 +125,7 @@ cfg.Proxy = "http://user:pass@proxy.example:3128" // or socks5://host:1080
 ```
 
 ```console
-$ newspaper -u https://example.com/story --proxy socks5://127.0.0.1:9050
+$ news -u https://example.com/story --proxy socks5://127.0.0.1:9050
 ```
 
 The standard `HTTP_PROXY`/`HTTPS_PROXY` environment variables are honoured when

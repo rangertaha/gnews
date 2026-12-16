@@ -296,7 +296,7 @@ func (t *mcpTools) addSavedTools(srv *mcp.Server) {
 	})
 }
 
-// Server tools, for newspaper mcp.
+// Server tools, for news mcp.
 
 type serverIn struct {
 	Server string `json:"server,omitempty" jsonschema:"a server's name from list_servers; default: the default server"`

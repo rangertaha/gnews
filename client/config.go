@@ -31,8 +31,8 @@ const DefaultURL = "local"
 
 // defaultConfig is written on first use. It is a template to edit, so it
 // keeps its comments.
-const defaultConfig = `# newspaper client configuration: the servers that newspaper tui and
-# newspaper mcp read from. The first is the default; choose another with
+const defaultConfig = `# newspaper client configuration: the servers that news tui and
+# news mcp read from. The first is the default; choose another with
 # --server NAME, or set NEWSPAPER_SERVER to a name or URL.
 #
 # url is one of:
@@ -45,10 +45,10 @@ servers:
 #  - name: home
 #    url: http://nas.lan:8080
 
-# News search runs here, on this machine (newspaper search, the reader's
+# News search runs here, on this machine (news search, the reader's
 # :find, the MCP tool search_news); the results are sent to a server, which
 # saves them and crawls their sites from then on. List the providers with
-# newspaper providers.
+# news providers.
 # search:
 #   provider: google-news          # the default
 #   providers:

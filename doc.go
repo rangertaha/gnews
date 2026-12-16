@@ -98,7 +98,7 @@
 //	internal/nlp/              keyword & summary algorithms
 //	internal/urls/             URL classification helpers (is this an article?)
 //	internal/topics/           LDA topic modeling
-//	cmd/newspaper/             the CLI and MCP server
+//	cmd/news/             the CLI and MCP server
 //	e2e/compare/               side-by-side benchmark against newspaper4k
 //
 // The internal/ packages are pure and side-effect free where possible: they

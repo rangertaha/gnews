@@ -13,14 +13,14 @@ or `search --download`:
 
 ```console
 $ export NEWSPAPER_DB=~/news.db
-$ newspaper -u https://example.com/2026/12/14/story -of text > /dev/null
-$ newspaper build https://www.theguardian.com --download -n 50 -of text > /dev/null
-$ newspaper search --topic SCIENCE --download > /dev/null
+$ news -u https://example.com/2026/12/14/story -of text > /dev/null
+$ news build https://www.theguardian.com --download -n 50 -of text > /dev/null
+$ news search --topic SCIENCE --download > /dev/null
 ```
 
 The `db` commands read the database given by `--db` or `NEWSPAPER_DB`, or
 else `news.db` in the data directory (`~/.local/share/newspaper` on Linux, see
-[Files](service.md#files)), which is where `newspaper serve` keeps it.
+[Files](service.md#files)), which is where `news serve` keeps it.
 
 Articles are keyed by URL: saving one again updates it. `build` also records the
 source: its brand, description, feeds and categories.
@@ -28,15 +28,15 @@ source: its brand, description, feeds and categories.
 ## Querying
 
 ```console
-$ newspaper db list                                   # newest 50
-$ newspaper db list -q "heat pump" --since 2026-12-01 --site bbc.co.uk
-$ newspaper db list -l de --order title -n 0 -of jsonl
-$ newspaper db show https://example.com/2026/12/14/story
-$ newspaper db show https://example.com/2026/12/14/story --html   # the article HTML
-$ newspaper db stats                                  # counts by site and language, date range
-$ newspaper db sources
-$ newspaper db export -of csv -o articles.csv         # everything, newspaper4k CSV columns
-$ newspaper db delete https://example.com/old-story
+$ news db list                                   # newest 50
+$ news db list -q "heat pump" --since 2026-12-01 --site bbc.co.uk
+$ news db list -l de --order title -n 0 -of jsonl
+$ news db show https://example.com/2026/12/14/story
+$ news db show https://example.com/2026/12/14/story --html   # the article HTML
+$ news db stats                                  # counts by site and language, date range
+$ news db sources
+$ news db export -of csv -o articles.csv         # everything, newspaper4k CSV columns
+$ news db delete https://example.com/old-story
 ```
 
 | Filter | Meaning |

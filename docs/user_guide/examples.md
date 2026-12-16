@@ -39,7 +39,7 @@ for _, a := range arts {
 From the shell:
 
 ```console
-$ newspaper -uf urls.txt -t 8 -of jsonl > articles.jsonl
+$ news -uf urls.txt -t 8 -of jsonl > articles.jsonl
 ```
 
 ## 2. Getting articles inside your own crawler
@@ -103,7 +103,7 @@ cfg.Downloader = browser{ctx}
 Log in once in your browser, copy the session cookie, and pass it along:
 
 ```console
-$ newspaper -u https://members.example.com/story --cookies "session=abc123; consent=yes"
+$ news -u https://members.example.com/story --cookies "session=abc123; consent=yes"
 ```
 
 ```go
@@ -122,13 +122,13 @@ random and kept for that site (`random`). `named` sends the library's own,
 other value is sent as given:
 
 ```console
-$ newspaper -u https://example.com/story -ua named
+$ news -u https://example.com/story -ua named
 ```
 
 ### Simple custom User-Agent
 
 ```console
-$ newspaper -u https://example.com/story -ua "my-research-bot/1.0 (+https://example.org/bot)"
+$ news -u https://example.com/story -ua "my-research-bot/1.0 (+https://example.org/bot)"
 ```
 
 ```go
@@ -144,9 +144,9 @@ fetching.
 Collect a topic every hour, keep everything in SQLite, and query it later:
 
 ```console
-$ newspaper search offshore wind --period 1d --download --db wind.db -of text > /dev/null
-$ newspaper db list --db wind.db --since 2026-12-01
-$ newspaper db export --db wind.db -of csv -o wind.csv
+$ news search offshore wind --period 1d --download --db wind.db -of text > /dev/null
+$ news db list --db wind.db --since 2026-12-01
+$ news db export --db wind.db -of csv -o wind.csv
 ```
 
 See [Storage](storage.md).
@@ -154,7 +154,7 @@ See [Storage](storage.md).
 ## 7. Giving an AI agent access to the news
 
 ```console
-$ claude mcp add newspaper -- newspaper mcp
+$ claude mcp add newspaper -- news mcp
 ```
 
 The agent can now extract articles, crawl sites, search Google News, and search,

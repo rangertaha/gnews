@@ -87,5 +87,5 @@ for _, t := range topics {
 ```
 
 ```console
-$ newspaper topics -k 4 $(newspaper build https://example.com -of text -n 40)
+$ news topics -k 4 $(news build https://example.com -of text -n 40)
 ```

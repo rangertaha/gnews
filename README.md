@@ -35,13 +35,13 @@ sudo dnf install ./newspaper_<version>_linux_amd64.rpm   # Fedora, RHEL
 Or install with Go:
 
 ```bash
-go install github.com/rangertaha/newspaper/cmd/newspaper@latest
+go install github.com/rangertaha/newspaper/cmd/news@latest
 ```
 
 Or build it:
 
 ```bash
-make build   # bin/newspaper
+make build   # bin/news
 ```
 
 ## Usage
@@ -49,26 +49,26 @@ make build   # bin/newspaper
 Extract an article:
 
 ```bash
-newspaper -u https://www.theguardian.com/world/2026/dec/14/some-story -of pretty
+news -u https://www.theguardian.com/world/2026/dec/14/some-story -of pretty
 ```
 
 The newspaper4k options work as they are: `-u`, `-uf` (URLs from a file), `-us` (from stdin), `-hf` (HTML from a file), `-l`, `-of json|jsonl|csv|text|pretty`, `-o`, `--skip-nlp` and so on.
 
 ```bash
 newspaper -uf urls.txt -of jsonl -o articles.jsonl
-newspaper build https://www.bbc.com --download -n 20 -of text
-newspaper search heat pumps --period 7d
-newspaper search --topic SCIENCE --download --db news.db
+news build https://www.bbc.com --download -n 20 -of text
+news search heat pumps --period 7d
+news search --topic SCIENCE --download --db news.db
 ```
 
 Save results with `--db` (or `NEWSPAPER_DB`), then search them:
 
 ```bash
-newspaper db list --db news.db -q "heat pump" --since 2026-12-01
-newspaper db export --db news.db -of csv -o articles.csv
+news db list --db news.db -q "heat pump" --since 2026-12-01
+news db export --db news.db -of csv -o articles.csv
 ```
 
-`newspaper help` lists every command, and `newspaper help <command>` its options.
+`news help` lists every command, and `news help <command>` its options.
 
 ### Library
 
@@ -89,27 +89,27 @@ fmt.Println(a.Keywords, a.Summary)
 Add it to Claude Code, or any MCP client, as a stdio server:
 
 ```bash
-claude mcp add newspaper -- newspaper mcp
+claude mcp add newspaper -- news mcp
 ```
 
-It has tools to extract articles, crawl a site and find topics, and to search the news, search, review (read, star) and collect articles, and manage news sources on the newspaper servers in `client.yaml`, all of them at once, each with a JSON Schema for its input and output. It also offers articles as resources (`newspaper://article/{url}`) and ready-made prompts such as `news_briefing` and `compare_coverage`. `newspaper mcp --http localhost:8080` serves it over HTTP instead.
+It has tools to extract articles, crawl a site and find topics, and to search the news, search, review (read, star) and collect articles, and manage news sources on the newspaper servers in `client.yaml`, all of them at once, each with a JSON Schema for its input and output. It also offers articles as resources (`newspaper://article/{url}`) and ready-made prompts such as `news_briefing` and `compare_coverage`. `news mcp --http localhost:8080` serves it over HTTP instead.
 
 ### Service
 
-`newspaper serve` crawls news sites on cron schedules and saves new articles to SQLite: the sites in its jobs, and its news sources, the sites of the articles clients send it (`newspaper search --save`, the reader's `:find`), crawled from then on. It does this with retries, per-site rate limits and bot-protection backoff. Its API is gRPC on a local socket for every user on the machine, and HTTP with JSON for clients elsewhere, with a Go client (`github.com/rangertaha/newspaper/client`), health checks, Prometheus metrics and, optionally, MCP. The first run writes `~/.config/newspaper/service.yaml` to add jobs to:
+`news serve` crawls news sites on cron schedules and saves new articles to SQLite: the sites in its jobs, and its news sources, the sites of the articles clients send it (`news search --save`, the reader's `:find`), crawled from then on. It does this with retries, per-site rate limits and bot-protection backoff. Its API is gRPC on a local socket for every user on the machine, and HTTP with JSON for clients elsewhere, with a Go client (`github.com/rangertaha/newspaper/client`), health checks, Prometheus metrics and, optionally, MCP. The first run writes `~/.config/newspaper/service.yaml` to add jobs to:
 
 ```bash
-newspaper serve
-docker run -v $PWD/service.yaml:/etc/newspaper/service.yaml:ro -v newspaper-data:/var/lib/newspaper -p 127.0.0.1:8080:8080 rangertaha/newspaper
+news serve
+docker run -v $PWD/service.yaml:/etc/newspaper/service.yaml:ro -v newspaper-data:/var/lib/news -p 127.0.0.1:8080:8080 rangertaha/newspaper
 ```
 
 See the [service guide](https://rangertaha.github.io/newspaper/user_guide/service.html) for the configuration, API, Docker image and systemd unit.
 
 ### Terminal reader
 
-`newspaper tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or a news search (`:find`), and reads from the servers in `~/.config/newspaper/client.yaml`: the local service over gRPC, or others over HTTP.
+`news tui` reads the saved articles in the terminal: a table of articles that loads as you scroll, and a reading pane that slides in from the right with the text, summary, keywords and entities. It stars and marks articles read, adds new ones by URL or a news search (`:find`), and reads from the servers in `~/.config/newspaper/client.yaml`: the local service over gRPC, or others over HTTP.
 
-![newspaper tui](docs/_static/tui-pane.svg)
+![news tui](docs/_static/tui-pane.svg)
 
 See the [reader guide](https://rangertaha.github.io/newspaper/user_guide/tui.html) for the keys.
 

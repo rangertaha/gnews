@@ -10,15 +10,15 @@ $ sudo apt install ./newspaper_<version>_linux_amd64.deb   # Debian, Ubuntu
 $ sudo dnf install ./newspaper_<version>_linux_amd64.rpm   # Fedora, RHEL
 ```
 
-The binary is installed as `/usr/bin/newspaper`.
+The binary is installed as `/usr/bin/news`.
 
 ## Go install
 
 The command-line tool:
 
 ```console
-$ go install github.com/rangertaha/newspaper/cmd/newspaper@latest
-$ newspaper version
+$ go install github.com/rangertaha/newspaper/cmd/news@latest
+$ news version
 ```
 
 The library, in your module:
@@ -32,7 +32,7 @@ $ go get github.com/rangertaha/newspaper
 ```console
 $ git clone https://github.com/rangertaha/newspaper
 $ cd newspaper
-$ make build          # → bin/newspaper
+$ make build          # → bin/news
 $ make install        # → $GOBIN/newspaper
 ```
 
@@ -52,8 +52,8 @@ environment for it.
 ## Usage
 
 ```console
-$ newspaper --url https://example.com/some/article -of pretty
-$ newspaper help
+$ news --url https://example.com/some/article -of pretty
+$ news help
 ```
 
 Continue with the [Quickstart](quickstart.md) for the library or the

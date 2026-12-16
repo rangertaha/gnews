@@ -1,6 +1,6 @@
 # MCP server (for AI agents)
 
-`newspaper mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io)
+`news mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io)
 server, so that AI agents (Claude Code, Claude Desktop, Cursor, VS Code, and
 others) can read the news: extract articles, crawl sites, search the news,
 model topics, and search, review and collect articles on your
@@ -11,7 +11,7 @@ model topics, and search, review and collect articles on your
 Claude Code:
 
 ```console
-$ claude mcp add newspaper -- newspaper mcp
+$ claude mcp add newspaper -- news mcp
 ```
 
 Claude Desktop, Cursor and other clients take a JSON entry:
@@ -30,7 +30,7 @@ Claude Desktop, Cursor and other clients take a JSON entry:
 Over HTTP (streamable HTTP transport), for remote or shared use:
 
 ```console
-$ newspaper mcp --http localhost:8080          # endpoint http://localhost:8080/
+$ news mcp --http localhost:8080          # endpoint http://localhost:8080/
 ```
 
 | Option | Default | Meaning |
@@ -42,12 +42,12 @@ $ newspaper mcp --http localhost:8080          # endpoint http://localhost:8080/
 | `--allow-file-urls` | off | let tools read `file://` URLs; off so a prompt cannot make the agent read local files |
 | network options | | `--proxy`, `-ua`, `--cookies`, `-H`, … as for the CLI |
 
-The extraction tools run in `newspaper mcp` itself. The saved-article tools
+The extraction tools run in `news mcp` itself. The saved-article tools
 go to the servers listed in `client.yaml`, the same file
-[`newspaper tui`](tui.md) reads (created on first use with the service on this
+[`news tui`](tui.md) reads (created on first use with the service on this
 machine). A search covers every server as one list, with each article once
 however many servers saved it; servers that do not answer are named in the
-result's `servers_left_out` and the others still answer. `newspaper serve`
+result's `servers_left_out` and the others still answer. `news serve`
 offers the same saved-article tools for its own database at `/mcp` (with
 `mcp: true` in `service.yaml`), without the server tools.
 
@@ -90,7 +90,7 @@ tool runs.
 | `list_jobs`† | `server?` | the server's scheduled jobs, next and last run |
 | `run_job`† | `name`, `server?` | starts a job now |
 
-† only in `newspaper mcp`, not at the service's `/mcp`: searching is the
+† only in `news mcp`, not at the service's `/mcp`: searching is the
 client's job, and the server only crawls. `server` is one of the
 names in `client.yaml` (the schema lists them); without it, a search covers
 every server and the other tools use the default server.

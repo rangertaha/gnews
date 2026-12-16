@@ -55,7 +55,7 @@ func main() {
 The same from the shell:
 
 ```console
-$ newspaper --url https://example.com/2026/03/14/city-council-transit-plan -of pretty
+$ news --url https://example.com/2026/03/14/city-council-transit-plan -of pretty
 ```
 
 ## Using the builder API
@@ -86,7 +86,7 @@ s.ParseArticles() // drops non-articles and duplicates
 ## Installation
 
 ```console
-$ go install github.com/rangertaha/newspaper/cmd/newspaper@latest   # the CLI
+$ go install github.com/rangertaha/newspaper/cmd/news@latest   # the CLI
 $ go get github.com/rangertaha/newspaper                             # the library
 ```
 

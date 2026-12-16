@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Package tui is a terminal reader for saved articles: newspaper tui.
+// Package tui is a terminal reader for saved articles: news tui.
 //
 // The articles are a table that loads more rows as you scroll. Selecting a
 // row slides a reading pane in from the right; the table stays beside it, so

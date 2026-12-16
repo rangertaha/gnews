@@ -221,7 +221,7 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 				args["url"], args["url"], n), nil
 		})},
 	}
-	if t.pool == nil { // search_news needs the client's providers: newspaper mcp only
+	if t.pool == nil { // search_news needs the client's providers: news mcp only
 		defs = slices.DeleteFunc(defs, func(d promptDef) bool {
 			return d.prompt.Name == "news_briefing" || d.prompt.Name == "compare_coverage"
 		})

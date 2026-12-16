@@ -1,9 +1,9 @@
 # /etc/newspaper/service.yaml: the newspaper service configuration.
-# newspaper serve writes a commented default here on first run; this is a
+# news serve writes a commented default here on first run; this is a
 # fuller example. ${VAR} is replaced by the environment variable.
-# Check it with: newspaper serve --check
+# Check it with: news serve --check
 
-# Local clients (newspaper tui, newspaper mcp) connect to this Unix socket
+# Local clients (news tui, news mcp) connect to this Unix socket
 # with gRPC; every user on the machine may. Default shown.
 # socket: /run/newspaper/newspaper.sock
 

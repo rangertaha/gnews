@@ -12,8 +12,8 @@ before:
 
 builds:
   - id: newspaper
-    main: ./cmd/newspaper
-    binary: newspaper
+    main: ./cmd/news
+    binary: news
     env:
       - CGO_ENABLED=0 # the SQLite driver is pure Go
     goos: [linux, darwin, windows]
@@ -84,7 +84,7 @@ release:
     # Fedora / RHEL
     sudo dnf install ./newspaper_{{ .Version }}_linux_amd64.rpm
     # Go
-    go install github.com/rangertaha/newspaper/cmd/newspaper@{{ .Tag }}
+    go install github.com/rangertaha/newspaper/cmd/news@{{ .Tag }}
     ```
 
     Documentation: https://rangertaha.github.io/newspaper/

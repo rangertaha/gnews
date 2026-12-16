@@ -1,14 +1,14 @@
 # Terminal reader
 
-`newspaper tui` is a reader for saved articles in the terminal. The articles
+`news tui` is a reader for saved articles in the terminal. The articles
 are a table that keeps loading as you scroll; selecting a row slides a reading
 pane in from the right, with the text, summary, keywords and named entities.
 Star articles, mark them read, and add new ones without leaving the shell.
 
 ```console
-$ newspaper tui                      # the first server in client.yaml
-$ newspaper tui --server home         # a server named in client.yaml
-$ newspaper tui --server '*'          # every server, as one list
+$ news tui                      # the first server in client.yaml
+$ news tui --server home         # a server named in client.yaml
+$ news tui --server '*'          # every server, as one list
 ```
 
 ![The article table](../_static/tui-table.svg)
@@ -18,7 +18,7 @@ $ newspaper tui --server '*'          # every server, as one list
 The reader reads from the servers listed in `client.yaml` in your config
 directory (`~/.config/newspaper/client.yaml`), through the
 [Go client](service.md#go-client). The file is created on first run with one
-server, `local`: the [`newspaper serve`](service.md) on this machine, over
+server, `local`: the [`news serve`](service.md) on this machine, over
 its socket. Add others, on other machines, by URL:
 
 ```yaml
@@ -33,7 +33,7 @@ The first server is the default; `--server NAME` (or `$NEWSPAPER_SERVER`)
 picks another, and also takes a URL or `unix:PATH`. When the default server
 does not answer, the reader moves to the first one that does and says so; when
 none answers it exits with each server's error. The reader always goes
-through a server: to read a database file, run `newspaper serve --db FILE`.
+through a server: to read a database file, run `news serve --db FILE`.
 The top right corner shows the server in use.
 
 ## Servers

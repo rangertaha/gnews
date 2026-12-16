@@ -15,10 +15,10 @@ import (
 
 func newApp() *cli.Command {
 	app := &cli.Command{
-		Name:  "newspaper",
+		Name:  "news",
 		Usage: "download news articles and extract their text, metadata and keywords",
-		UsageText: "newspaper [options] --url URL | --urls-from-file FILE | --urls-from-stdin\n" +
-			"newspaper <command> [options] [arguments...]",
+		UsageText: "news [options] --url URL | --urls-from-file FILE | --urls-from-stdin\n" +
+			"news <command> [options] [arguments...]",
 		Description: "Run with --url, --urls-from-file or --urls-from-stdin to extract articles\n" +
 			"(the same interface as newspaper4k's `python -m newspaper`), or use one of\n" +
 			"the commands below.",

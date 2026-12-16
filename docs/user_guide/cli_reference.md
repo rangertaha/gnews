@@ -5,8 +5,8 @@ existing scripts keep working, and adds commands for crawling sites, searching
 Google News, topic modeling, storage and the MCP server.
 
 ```text
-newspaper [options] --url URL | --urls-from-file FILE | --urls-from-stdin
-newspaper <command> [options] [arguments...]
+news [options] --url URL | --urls-from-file FILE | --urls-from-stdin
+news <command> [options] [arguments...]
 ```
 
 | Command     | Does                                                                 |
@@ -29,7 +29,7 @@ newspaper <command> [options] [arguments...]
 | `cache`     | clear memoized URLs                                                  |
 | `version`   | print the version                                                    |
 
-`newspaper help <command>` shows each command's options.
+`news help <command>` shows each command's options.
 
 ## Named Arguments
 
@@ -107,10 +107,10 @@ The JSON fields are: `url`, `read_more_link`, `language`, `title`, `top_image`,
 ### `build SITE_URL`
 
 ```console
-$ newspaper build https://www.bbc.com                 # categories, feeds, article URLs
-$ newspaper build https://www.bbc.com --feeds -of text
-$ newspaper build https://www.bbc.com/sport --only-in-path -n 20 -of text
-$ newspaper build https://www.bbc.com --download -of jsonl > bbc.jsonl
+$ news build https://www.bbc.com                 # categories, feeds, article URLs
+$ news build https://www.bbc.com --feeds -of text
+$ news build https://www.bbc.com/sport --only-in-path -n 20 -of text
+$ news build https://www.bbc.com --download -of jsonl > bbc.jsonl
 ```
 
 | Option | Description |
@@ -135,14 +135,14 @@ provider, here on this machine: the one in the `search` section of
 the articles and from then on crawls their sites as news sources.
 
 ```console
-$ newspaper search                                  # top stories
-$ newspaper search heat pumps --period 7d
-$ newspaper search --topic SCIENCE --country GB -l en -n 20
-$ newspaper search --site reuters.com --start-date 2026-12-01 --end-date 2026-12-08
-$ newspaper search election --download -of jsonl --db news.db
-$ newspaper search offshore wind --period 30d --publishers   # who covers it
-$ newspaper search heat pumps -p gdelt --period 7d
-$ newspaper search heat pumps --period 7d --save -s home  # save on the home server
+$ news search                                  # top stories
+$ news search heat pumps --period 7d
+$ news search --topic SCIENCE --country GB -l en -n 20
+$ news search --site reuters.com --start-date 2026-12-01 --end-date 2026-12-08
+$ news search election --download -of jsonl --db news.db
+$ news search offshore wind --period 30d --publishers   # who covers it
+$ news search heat pumps -p gdelt --period 7d
+$ news search heat pumps --period 7d --save -s home  # save on the home server
 ```
 
 | Option | Description |
@@ -195,15 +195,15 @@ Lists and manages a server's news sources: the sites it crawls on its
 `sources` schedule (see [News sources](service.md#news-sources)).
 
 ```console
-$ newspaper sources                           # list, on the default server
-$ newspaper sources list --status candidate -s home
-$ newspaper sources approve heatpumpmonthly.example
-$ newspaper sources pause example.com
-$ newspaper sources reject spam.example
-$ newspaper sources add https://www.bbc.co.uk/news --name BBC
-$ newspaper sources add reuters.com --schedule "@every 30m"
-$ newspaper sources schedule bbc.co.uk @hourly   # "" for the server's sources schedule
-$ newspaper sources remove example.com      # its saved articles stay
+$ news sources                           # list, on the default server
+$ news sources list --status candidate -s home
+$ news sources approve heatpumpmonthly.example
+$ news sources pause example.com
+$ news sources reject spam.example
+$ news sources add https://www.bbc.co.uk/news --name BBC
+$ news sources add reuters.com --schedule "@every 30m"
+$ news sources schedule bbc.co.uk @hourly   # "" for the server's sources schedule
+$ news sources remove example.com      # its saved articles stay
 ```
 
 `add --schedule` and `schedule` take a cron expression (minute hour day month
@@ -219,14 +219,14 @@ sitemaps it checks for new articles, each on its own schedule (see
 [Feeds](service.md#feeds)). Its crawls save the feeds they find.
 
 ```console
-$ newspaper feeds                              # list, on the default server
-$ newspaper feeds list --site bbc.com --status active -of json
-$ newspaper feeds add https://example.com/feed.xml --schedule "@every 10m"
-$ newspaper feeds schedule 3 "@every 15m"      # "" for the adaptive schedule
-$ newspaper feeds pause 3 7
-$ newspaper feeds resume 3
-$ newspaper feeds check                        # check the due feeds now
-$ newspaper feeds remove 7                     # its saved articles stay
+$ news feeds                              # list, on the default server
+$ news feeds list --site bbc.com --status active -of json
+$ news feeds add https://example.com/feed.xml --schedule "@every 10m"
+$ news feeds schedule 3 "@every 15m"      # "" for the adaptive schedule
+$ news feeds pause 3 7
+$ news feeds resume 3
+$ news feeds check                        # check the due feeds now
+$ news feeds remove 7                     # its saved articles stay
 ```
 
 Feeds are given by URL or by the id `list` shows. `list` takes `--site`,
@@ -269,16 +269,16 @@ Self-explanatory; `cache clean` forgets the URLs remembered by `build --memoize`
 
 ```console
 # newspaper4k-style
-$ newspaper --url=https://example.com/story --output-format=json --output-file=article.json
-$ newspaper --urls-from-file=url_list.txt --output-format=csv --output-file=articles.csv
-$ grep "cnn" list.txt | newspaper --urls-from-stdin --output-format=csv
-$ newspaper --url=file:///path/to/file.html --output-format=json
-$ newspaper --url=https://lemonde.fr/... --language=fr --skip-nlp --output-format=text
+$ news --url=https://example.com/story --output-format=json --output-file=article.json
+$ news --urls-from-file=url_list.txt --output-format=csv --output-file=articles.csv
+$ grep "cnn" list.txt | news --urls-from-stdin --output-format=csv
+$ news --url=file:///path/to/file.html --output-format=json
+$ news --url=https://lemonde.fr/... --language=fr --skip-nlp --output-format=text
 
 # beyond newspaper4k
-$ newspaper article -of jsonl -t 8 $(cat urls.txt) | jq -r .title
-$ newspaper -u https://example.com/story -of pretty
+$ news article -of jsonl -t 8 $(cat urls.txt) | jq -r .title
+$ news -u https://example.com/story -of pretty
 $ curl -s https://example.com/story | newspaper -hf - -u https://example.com/story
-$ newspaper build https://www.theguardian.com --download --db news.db -of text > /dev/null
-$ newspaper db list --db news.db -q "climate" --since 2026-12-01
+$ news build https://www.theguardian.com --download --db news.db -of text > /dev/null
+$ news db list --db news.db -q "climate" --since 2026-12-01
 ```

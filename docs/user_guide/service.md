@@ -1,17 +1,17 @@
 # Service: scheduled crawling and an API
 
-`newspaper serve` runs as a long-lived service that crawls news sites: the
+`news serve` runs as a long-lived service that crawls news sites: the
 sites in its jobs, each on its own cron schedule, and its news sources, the
 sites of the articles clients send it. It downloads the articles it has not
 saved yet and stores them in SQLite. It does not search the news itself:
-clients do that on their own machines (`newspaper search --save`, the
+clients do that on their own machines (`news search --save`, the
 reader's `:find`, the MCP tool `search_news`) and send it the results. One API serves the articles and job status in
 two ways: gRPC on a Unix socket for clients on the same machine, and HTTP
 with JSON for clients anywhere. Health checks, Prometheus metrics and
 optionally MCP come with it.
 
 ```console
-$ newspaper serve
+$ news serve
 ```
 
 The first run writes a default configuration with no jobs (see
@@ -43,12 +43,12 @@ the usual locations on macOS and Windows.
 | What | Where (first match wins) |
 |---|---|
 | Service configuration | `--config FILE`; `$NEWSPAPER_CONFIG`; `$CONFIGURATION_DIRECTORY/service.yaml` under systemd; `$XDG_CONFIG_HOME/newspaper/service.yaml` (`~/.config/newspaper/service.yaml`); `/etc/newspaper/service.yaml`. macOS: `~/Library/Application Support/newspaper/service.yaml`; Windows: `%AppData%\newspaper\service.yaml`. Created with the defaults when none exists: under systemd or for root in `/etc/newspaper`, else in your config directory |
-| Client configuration | `client.yaml` in your config directory (`~/.config/newspaper/client.yaml`), or `$NEWSPAPER_CLIENT_CONFIG`: the servers [`newspaper tui`](tui.md) and [`newspaper mcp`](mcp.md) read from. Created on first use |
+| Client configuration | `client.yaml` in your config directory (`~/.config/newspaper/client.yaml`), or `$NEWSPAPER_CLIENT_CONFIG`: the servers [`news tui`](tui.md) and [`news mcp`](mcp.md) read from. Created on first use |
 | Database | `--db PATH`; `$NEWSPAPER_DB`; `database:` in the configuration; `$STATE_DIRECTORY/news.db` under systemd (`/var/lib/newspaper`); `$XDG_DATA_HOME/newspaper/news.db` (`~/.local/share/newspaper/news.db`). macOS: `~/Library/Application Support/newspaper/news.db`; Windows: `%LocalAppData%\newspaper\news.db` |
 | Download cache | `$XDG_CACHE_HOME/newspaper` (`~/.cache/newspaper`) |
 | Local socket | `socket:` or `--socket`; `$RUNTIME_DIRECTORY/newspaper.sock` under systemd (`/run/newspaper/newspaper.sock`); `$XDG_RUNTIME_DIR/newspaper/newspaper.sock`; `newspaper.sock` in the data directory |
 
-The `db` commands use the same default database, so `newspaper db list` reads
+The `db` commands use the same default database, so `news db list` reads
 what the service saved without `--db`.
 
 ## Configuration
@@ -59,7 +59,7 @@ A complete example is in
 Check a file without starting anything:
 
 ```console
-$ newspaper serve --check
+$ news serve --check
 /home/me/.config/newspaper/service.yaml: OK, 4 jobs
 ```
 
@@ -138,21 +138,21 @@ leaves the shared `sources` schedule. Pausing, rejecting or removing the
 source removes its job.
 
 The sites in `jobs` are listed as sources too (origin `job`), and are not
-recorded again. Manage the sources with `newspaper sources`, the MCP tools
+recorded again. Manage the sources with `news sources`, the MCP tools
 `list_sources`, `add_source`, `set_source_status` and `remove_source`, or the
 RPCs below:
 
 ```console
-$ newspaper search "heat pumps" --period 7d --save   # search here, save on the server
-$ newspaper sources
+$ news search "heat pumps" --period 7d --save   # search here, save on the server
+$ news sources
 SOURCE                       STATUS    ORIGIN  SENT  SAVED  CRAWLED    NAME
 theguardian.com              active    job        0    212  2026-12-15 
 heatpumpmonthly.example      active    client     4      9  2026-12-15 Heat Pump Monthly
-$ newspaper sources pause heatpumpmonthly.example
-$ newspaper sources add https://www.bbc.co.uk/news
-$ newspaper sources add reuters.com --schedule "@every 30m"   # its own schedule
-$ newspaper sources schedule bbc.co.uk @hourly
-$ newspaper sources schedule bbc.co.uk ""                     # back to the shared one
+$ news sources pause heatpumpmonthly.example
+$ news sources add https://www.bbc.co.uk/news
+$ news sources add reuters.com --schedule "@every 30m"   # its own schedule
+$ news sources schedule bbc.co.uk @hourly
+$ news sources schedule bbc.co.uk ""                     # back to the shared one
 ```
 
 ### Feeds
@@ -186,14 +186,14 @@ feeds:
 ```
 
 ```console
-$ newspaper feeds                                     # list, on the default server
+$ news feeds                                     # list, on the default server
   ID KIND    STATUS  ORIGIN CHECKS  ITEMS  SCHEDULE       NEXT        URL
    3 rss     active  crawl      41    212  every 15m      12-16 03:10 https://www.bbc.com/news/rss.xml
    7 sitemap active  crawl      12     88  every 30m      12-16 03:25 https://www.lemonde.fr/sitemap_news.xml
-$ newspaper feeds add https://example.com/feed.xml --schedule "@every 10m"
-$ newspaper feeds schedule 3 ""                       # back to the adaptive schedule
-$ newspaper feeds pause 7
-$ newspaper feeds check                               # check the due ones now
+$ news feeds add https://example.com/feed.xml --schedule "@every 10m"
+$ news feeds schedule 3 ""                       # back to the adaptive schedule
+$ news feeds pause 7
+$ news feeds check                               # check the due ones now
 ```
 
 ### Watches
@@ -231,7 +231,7 @@ articles" and the first headlines). The command runs without a shell (use
 `NEWSPAPER_URL` and `NEWSPAPER_COUNT` set. Desktop notifications need the
 service to run in your desktop session (a `systemctl --user` unit or a
 terminal); a system service has no desktop to show them on, so use `command`
-there. `newspaper watches` lists the watches and their matches, and
+there. `news watches` lists the watches and their matches, and
 `ListArticles` with `watch` a watch's articles.
 
 ### Topics
@@ -382,7 +382,7 @@ offers it in two places:
 | | Local socket | Public address |
 |---|---|---|
 | Where | `socket:` (see [Files](#files)) | `listen:` (`localhost:8080`) |
-| For | `newspaper tui`, `newspaper mcp`, programs on this machine | clients anywhere: other machines, scripts, browsers |
+| For | `news tui`, `news mcp`, programs on this machine | clients anywhere: other machines, scripts, browsers |
 | Protocol | gRPC (HTTP/2, protobuf); Connect and JSON work too | HTTP with JSON bodies only: protobuf and gRPC requests get `415` |
 | Who may connect | every user on the machine (the socket is mode `666`) | anyone who can reach the address |
 
@@ -562,7 +562,7 @@ the port on `127.0.0.1` unless the network is trusted. Use `/healthz` and
 to it. Read the database from the host with the same image:
 
 ```console
-$ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/newspaper db stats
+$ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/news db stats
 ```
 
 ## systemd
@@ -570,7 +570,7 @@ $ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/newspaper db s
 [`deploy/systemd/newspaper.service`](https://github.com/rangertaha/newspaper/blob/main/deploy/systemd/newspaper.service)
 runs the service as a dynamic user with a hardened sandbox. systemd creates
 `/var/lib/newspaper` (database), `/var/cache/newspaper` (cache) and
-`/run/newspaper` (the local socket, which every user's `newspaper tui` finds
+`/run/newspaper` (the local socket, which every user's `news tui` finds
 by itself). The first start writes `/etc/newspaper/service.yaml` with the
 defaults; add jobs and restart.
 
@@ -579,5 +579,5 @@ $ sudo install -Dm644 deploy/systemd/newspaper.service /etc/systemd/system/newsp
 $ sudo systemctl daemon-reload
 $ sudo systemctl enable --now newspaper
 $ sudoedit /etc/newspaper/service.yaml && sudo systemctl restart newspaper
-$ journalctl -u newspaper -f
+$ journalctl -u news -f
 ```

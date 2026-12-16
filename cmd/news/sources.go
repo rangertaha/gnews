@@ -81,7 +81,7 @@ func sourcesCommand() *cli.Command {
 			Flags:     serverFlags(),
 			Action: func(ctx context.Context, cmd *cli.Command) error {
 				if cmd.NArg() == 0 {
-					return usagef("give the sources' domains (see newspaper sources list)")
+					return usagef("give the sources' domains (see news sources list)")
 				}
 				c, server, err := connect(cmd)
 				if err != nil {
@@ -104,7 +104,7 @@ func sourcesCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "sources",
 		Usage: "list and manage a server's news sources: the sites it crawls on its schedule",
-		Description: "A server's news sources are the sites of the articles sent to it (newspaper search\n" +
+		Description: "A server's news sources are the sites of the articles sent to it (news search\n" +
 			"--save, the reader's :find and :e URL, MCP search_news with save), those added here,\n" +
 			"and those its jobs crawl. Active sources are crawled on the server's sources schedule;\n" +
 			"new ones become active after sources.activate_after articles (see service.yaml).",
@@ -232,7 +232,7 @@ func listSources(ctx context.Context, cmd *cli.Command) error {
 		return nil
 	}
 	if len(src) == 0 {
-		_, err := fmt.Fprintf(w, "No sources on %s yet: send it articles with newspaper search --save, or add sites with newspaper sources add.\n", server)
+		_, err := fmt.Fprintf(w, "No sources on %s yet: send it articles with news search --save, or add sites with news sources add.\n", server)
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "%-28s %-9s %-6s %5s %6s %7s  %-10s %-14s %s\n", "SOURCE", "STATUS", "ORIGIN", "SENT", "SAVED", "MATCHES", "CRAWLED", "SCHEDULE", "NAME"); err != nil {
@@ -275,7 +275,7 @@ func watchesCommand() *cli.Command {
 		Usage: "list a server's watches and how many saved articles each matched",
 		Description: "Watches are set in the server's service.yaml: keywords or a regular expression that\n" +
 			"saved articles are matched against. Matches are notified, and the server crawls the\n" +
-			"links and sources with matches first. newspaper tui's :watch NAME lists a watch's articles.",
+			"links and sources with matches first. news tui's :watch NAME lists a watch's articles.",
 		Flags: append([]cli.Flag{
 			&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "table", Usage: "table or json"},
 		}, serverFlags()...),

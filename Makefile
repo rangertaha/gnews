@@ -1,7 +1,7 @@
 # newspaper build and quality targets
 
-BINARY      := newspaper
-PKG         := ./cmd/newspaper
+BINARY      := news
+PKG         := ./cmd/news
 VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS     := -ldflags "-X github.com/rangertaha/newspaper.version=$(VERSION)"
 GOFILES     := $(shell find . -name '*.go' -not -path './vendor/*')

@@ -32,7 +32,7 @@ type result struct {
 func runCLI(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
 	var out, errb bytes.Buffer
-	code := run(context.Background(), append([]string{"newspaper"}, args...), strings.NewReader(stdin), &out, &errb)
+	code := run(context.Background(), append([]string{"news"}, args...), strings.NewReader(stdin), &out, &errb)
 	return result{code, out.String(), errb.String()}
 }
 

@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Records kept by the crawling service (newspaper serve): one row per job run,
+// Records kept by the crawling service (news serve): one row per job run,
 // the URLs that failed and when to try them again, and the hosts that blocked
 // us.
 

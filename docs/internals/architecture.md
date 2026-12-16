@@ -53,7 +53,7 @@ newspaper/                  ← public API (the root package)
 ├── internal/nlp/           ← keyword & summary algorithms
 ├── internal/urls/          ← URL classification (is a link an article?)
 │
-└── cmd/newspaper/          ← the CLI (urfave/cli subcommands)
+└── cmd/news/          ← the CLI (urfave/cli subcommands)
 ```
 
 ## Data flow inside Parse

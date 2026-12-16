@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Package client talks to newspaper servers (newspaper serve): over gRPC on
+// Package client talks to newspaper servers (news serve): over gRPC on
 // a server's local Unix socket, or over HTTP with JSON bodies to a server
 // elsewhere.
 //

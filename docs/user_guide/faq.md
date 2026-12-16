@@ -45,7 +45,7 @@ responsible for honouring it, for example with `--obey-robots`. See
 
 ## How do I get only new articles from a site each day?
 
-`newspaper build SITE --memoize --download`, or `Config.MemoizeArticles` in
+`news build SITE --memoize --download`, or `Config.MemoizeArticles` in
 Go. See [Caching](advanced.md#caching).
 
 ## How do I keep everything I've extracted?
@@ -54,7 +54,7 @@ Add `--db news.db`. See [Storage](storage.md).
 
 ## How do I use it with Claude or another agent?
 
-`claude mcp add newspaper -- newspaper mcp`. See [MCP server](mcp.md).
+`claude mcp add newspaper -- news mcp`. See [MCP server](mcp.md).
 
 ## The extracted text includes junk, or misses paragraphs
 

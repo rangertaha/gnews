@@ -14,10 +14,10 @@ import (
 // setting at its default, commented, and no jobs, so the service starts and
 // serves clients until jobs are added.
 const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by the environment
-# variable. Check it with: newspaper serve --check
+# variable. Check it with: news serve --check
 # Every setting below is at its default; uncomment to change it.
 
-# Local clients (newspaper tui, newspaper mcp) connect to this Unix socket
+# Local clients (news tui, news mcp) connect to this Unix socket
 # with gRPC. Every user on the machine may connect. "off" for none.
 # socket: /run/newspaper/newspaper.sock
 
@@ -65,7 +65,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   exclude: []            # domains never made sources
 
 # Feeds: the RSS, Atom and JSON feeds and news sitemaps crawls find (and
-# those added with newspaper feeds add), each checked on its own schedule:
+# those added with news feeds add), each checked on its own schedule:
 # about twice as often as it publishes, within these bounds.
 # feeds:
 #   check: 1m             # how often due feeds are looked for; "off" stops feed checks

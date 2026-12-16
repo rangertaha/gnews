@@ -356,7 +356,7 @@ func head(s string, n int) string {
 	return s
 }
 
-// mcpPoolSession connects to newspaper mcp's server for the client config
+// mcpPoolSession connects to news mcp's server for the client config
 // cfgYAML.
 func mcpPoolSession(t *testing.T, cfgYAML string) *mcp.ClientSession {
 	t.Helper()

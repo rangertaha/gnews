@@ -98,14 +98,14 @@ func buildCommand() *cli.Command {
 	}
 }
 
-// searchCommand is "newspaper search"; with hidden set it is the old
-// "newspaper gnews", which always uses Google News.
+// searchCommand is "news search"; with hidden set it is the old
+// "news gnews", which always uses Google News.
 func searchCommand(name string, hidden bool) *cli.Command {
 	flags := []cli.Flag{
 		&cli.StringFlag{Name: "provider", Aliases: []string{"p"}, Sources: cli.EnvVars("NEWSPAPER_PROVIDER"),
-			Usage: "search `PROVIDER` (see newspaper providers; default: client.yaml's, else google-news)"},
+			Usage: "search `PROVIDER` (see news providers; default: client.yaml's, else google-news)"},
 		&cli.StringFlag{Name: "keyword", Aliases: []string{"k", "q"}, Usage: "search for `TERMS` (or give them as arguments)"},
-		&cli.StringFlag{Name: "topic", Usage: "a provider `TOPIC`, e.g. SCIENCE (see newspaper providers)"},
+		&cli.StringFlag{Name: "topic", Usage: "a provider `TOPIC`, e.g. SCIENCE (see news providers)"},
 		&cli.StringFlag{Name: "location", Usage: "headlines for a `PLACE`"},
 		&cli.StringFlag{Name: "site", Usage: "only articles from `DOMAIN`"},
 		&cli.StringFlag{Name: "country", Usage: "country `CODE` (provider default when empty)"},
@@ -127,10 +127,10 @@ func searchCommand(name string, hidden bool) *cli.Command {
 		Usage:     "find news articles by subject, topic, place or publisher, through a search provider",
 		ArgsUsage: "[WORDS...]",
 		Description: "Searches a news search provider here, on this machine (Google News by default;\n" +
-			"see newspaper providers and the search section of client.yaml), and lists the\n" +
+			"see news providers and the search section of client.yaml), and lists the\n" +
 			"stories found, or downloads them with --download. --publishers lists the publishers\n" +
 			"instead. --save sends the results to a newspaper server, which saves the articles\n" +
-			"and from then on crawls their sites as news sources (see newspaper sources).",
+			"and from then on crawls their sites as news sources (see news sources).",
 		Flags: append(flags, networkFlags()...),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			provider := cmd.String("provider")

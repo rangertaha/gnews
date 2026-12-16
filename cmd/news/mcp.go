@@ -38,7 +38,7 @@ func mcpCommand() *cli.Command {
 		Name:  "mcp",
 		Usage: "run an MCP server exposing article extraction tools to AI agents",
 		Description: "Speaks MCP over stdin/stdout by default. Register it with an agent, e.g.\n" +
-			"  claude mcp add newspaper -- newspaper mcp\n" +
+			"  claude mcp add newspaper -- news mcp\n" +
 			"Extraction tools run here; network flags set the defaults for their requests.\n" +
 			"Saved-article, review and collection tools go to the newspaper servers in\n" +
 			"client.yaml, searching them all as one list.",
@@ -223,12 +223,12 @@ type mcpTools struct {
 	cfg        *newspaper.Config
 	allowFiles bool
 	store      *store.Store  // the service's database: extracted articles are saved there
-	pool       *client.Pool  // the client's servers, for newspaper mcp
+	pool       *client.Pool  // the client's servers, for news mcp
 	saved      savedArticles // nil when there is neither
 }
 
 // newMCPServer returns the MCP server. The service passes its database
-// (st); newspaper mcp passes the client's servers (pool). With neither,
+// (st); news mcp passes the client's servers (pool). With neither,
 // only the extraction tools are offered.
 func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store, pool *client.Pool) *mcp.Server {
 	t := &mcpTools{cfg: cfg, allowFiles: allowFiles, store: st, pool: pool}
