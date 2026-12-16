@@ -26,6 +26,7 @@ const (
 const (
 	OriginClient = "client" // articles from it were sent by a client
 	OriginManual = "manual" // added by hand
+	OriginImport = "import" // imported from a list of news sites
 )
 
 // maxQueries is how many searches a site remembers.
@@ -271,4 +272,52 @@ func (s *Store) DeleteNewsSource(domainOrURL string) error {
 func (s *Store) MarkSourceCrawled(domain string, at time.Time, crawlErr string) error {
 	return s.db.Model(&NewsSource{}).Where("domain = ?", domain).
 		Updates(map[string]any{"last_crawl": at, "last_error": crawlErr}).Error
+}
+
+// SourceSeed is one site of an imported list.
+type SourceSeed struct {
+	URL     string // its home page, any URL on it, or its domain
+	Name    string
+	Country string // ISO 3166-1 alpha-2, if known
+}
+
+// ImportNewsSources adds the seeds' sites as candidates, so listed but not
+// crawled until approved or until clients send their articles. A site
+// already known keeps its status and settings; seeds naming no valid
+// domain are counted invalid. It returns how many sites were added.
+func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time) (added, existing, invalid int, err error) {
+	rows := make([]NewsSource, 0, len(seeds))
+	seen := map[string]bool{}
+	for _, sd := range seeds {
+		d, derr := SiteDomain(sd.URL)
+		if derr != nil {
+			invalid++
+			continue
+		}
+		if seen[d] {
+			existing++
+			continue
+		}
+		seen[d] = true
+		home := "https://" + d + "/"
+		if u, perr := url.Parse(strings.TrimSpace(sd.URL)); perr == nil && u.Scheme != "" && u.Host != "" {
+			home = u.Scheme + "://" + u.Host + "/"
+		}
+		rows = append(rows, NewsSource{Domain: d, URL: home, Name: strings.TrimSpace(sd.Name),
+			Country: strings.ToUpper(strings.TrimSpace(sd.Country)), Status: SourceCandidate,
+			Origin: OriginImport, FirstSeen: now, LastSeen: now})
+	}
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		for i := 0; i < len(rows); i += 500 {
+			batch := rows[i:min(i+500, len(rows))]
+			res := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "domain"}}, DoNothing: true}).Create(&batch)
+			if res.Error != nil {
+				return res.Error
+			}
+			added += int(res.RowsAffected)
+			existing += len(batch) - int(res.RowsAffected)
+		}
+		return nil
+	})
+	return added, existing, invalid, err
 }

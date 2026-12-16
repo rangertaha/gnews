@@ -26,6 +26,15 @@
 - Fixed: entity counts and topic and embedding passes "since" a time compared stored times as text, so on machines not on UTC they dropped or added hours of articles; a re-saved article now refreshes its story's metrics; a story written over an existing one keeps its creation time and metrics; ties between stories go to the most recently active; `ListEntities` accepts lower-case types, rejects unknown ones and no longer doubles a `TYPE:` prefix; the HTTP cache is pruned daily in a long-running service, and a body over the size limit is passed through whole instead of cut
 - Fixed: a reader comment longer than the article could be taken for the article body; prose inside comment containers (`#comments`, `.commentlist`, `li#comment-123`, Disqus) no longer counts when choosing the body, unless comments are all the page has (Dragnet learning set F1 0.858 → 0.875)
 - Querying by named entity: `news db list --entity NAME` (a name, an alias or `TYPE:name`), `news db entities [TEXT]` to look one up; the API's `ListArticles` takes `entity`, and new `ListStories`, `GetStory` and `ListEntities` RPCs (on the local socket and the public HTTP API) return stories with their metrics, sources, IPTC topics and entities; the client library has `Stories`, `Story` and `Entities`; MCP gains `search_stories`, `get_story` and `find_entities`, and `search_saved_articles` takes `entity`
+- `news sources import FILE` (and the `ImportSources` API call) adds a list
+  of news sites to a server as candidates, listed but not crawled until
+  approved. `deploy/news-sources.csv` ships 17,467 news sites (14,344
+  enabled) from the gns spider catalogue.
+- Paywalls: `Article.Paywalled` is set when a page declares
+  `isAccessibleForFree: false` (JSON-LD or microdata), and JSON output adds
+  `"paywalled": true`. The service saves such a story from its headline and
+  lead (40+ words) instead of rejecting it as not an article, flagged
+  `paywalled` in the database.
 - Opening a new database from several processes at once no longer fails
   with "database is locked" when switching it to WAL mode.
 - Service crawls stop sending a site's links after `politeness.dry_streak`

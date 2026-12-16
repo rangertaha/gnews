@@ -588,6 +588,18 @@ func (g *rpcAPI) AddSource(_ context.Context, req *pb.AddSourceRequest) (*pb.Add
 	return &pb.AddSourceResponse{Source: p}, nil
 }
 
+func (g *rpcAPI) ImportSources(_ context.Context, req *pb.ImportSourcesRequest) (*pb.ImportSourcesResponse, error) {
+	seeds := make([]store.SourceSeed, 0, len(req.GetSources()))
+	for _, sd := range req.GetSources() {
+		seeds = append(seeds, store.SourceSeed{URL: sd.GetUrl(), Name: sd.GetName(), Country: sd.GetCountry()})
+	}
+	added, existing, invalid, err := g.s.ImportSources(seeds)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.ImportSourcesResponse{Added: int32(added), Existing: int32(existing), Invalid: int32(invalid)}, nil
+}
+
 func (g *rpcAPI) UpdateSource(_ context.Context, req *pb.UpdateSourceRequest) (*pb.UpdateSourceResponse, error) {
 	var status *string
 	if req.GetStatus() != pb.SourceStatus_SOURCE_STATUS_UNSPECIFIED {

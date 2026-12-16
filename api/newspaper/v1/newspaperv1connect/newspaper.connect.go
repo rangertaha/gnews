@@ -84,6 +84,9 @@ const (
 	// NewspaperServiceAddSourceProcedure is the fully-qualified name of the NewspaperService's
 	// AddSource RPC.
 	NewspaperServiceAddSourceProcedure = "/newspaper.v1.NewspaperService/AddSource"
+	// NewspaperServiceImportSourcesProcedure is the fully-qualified name of the NewspaperService's
+	// ImportSources RPC.
+	NewspaperServiceImportSourcesProcedure = "/newspaper.v1.NewspaperService/ImportSources"
 	// NewspaperServiceUpdateSourceProcedure is the fully-qualified name of the NewspaperService's
 	// UpdateSource RPC.
 	NewspaperServiceUpdateSourceProcedure = "/newspaper.v1.NewspaperService/UpdateSource"
@@ -176,6 +179,9 @@ type NewspaperServiceClient interface {
 	// AddSource adds a news source to crawl, on its own schedule or the
 	// shared one, or makes a known one active.
 	AddSource(context.Context, *v1.AddSourceRequest) (*v1.AddSourceResponse, error)
+	// ImportSources adds a list of news sites as candidates: listed, not
+	// crawled until approved. Known sites are left as they are.
+	ImportSources(context.Context, *v1.ImportSourcesRequest) (*v1.ImportSourcesResponse, error)
 	// UpdateSource sets a source's status (approve a candidate, pause an
 	// active source, or reject one so it is not made active again) or its
 	// schedule.
@@ -337,6 +343,12 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("AddSource")),
 			connect.WithClientOptions(opts...),
 		),
+		importSources: connect.NewClient[v1.ImportSourcesRequest, v1.ImportSourcesResponse](
+			httpClient,
+			baseURL+NewspaperServiceImportSourcesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("ImportSources")),
+			connect.WithClientOptions(opts...),
+		),
 		updateSource: connect.NewClient[v1.UpdateSourceRequest, v1.UpdateSourceResponse](
 			httpClient,
 			baseURL+NewspaperServiceUpdateSourceProcedure,
@@ -449,6 +461,7 @@ type newspaperServiceClient struct {
 	addArticles       *connect.Client[v1.AddArticlesRequest, v1.AddArticlesResponse]
 	listSources       *connect.Client[v1.ListSourcesRequest, v1.ListSourcesResponse]
 	addSource         *connect.Client[v1.AddSourceRequest, v1.AddSourceResponse]
+	importSources     *connect.Client[v1.ImportSourcesRequest, v1.ImportSourcesResponse]
 	updateSource      *connect.Client[v1.UpdateSourceRequest, v1.UpdateSourceResponse]
 	deleteSource      *connect.Client[v1.DeleteSourceRequest, v1.DeleteSourceResponse]
 	listFeeds         *connect.Client[v1.ListFeedsRequest, v1.ListFeedsResponse]
@@ -609,6 +622,15 @@ func (c *newspaperServiceClient) ListSources(ctx context.Context, req *v1.ListSo
 // AddSource calls newspaper.v1.NewspaperService.AddSource.
 func (c *newspaperServiceClient) AddSource(ctx context.Context, req *v1.AddSourceRequest) (*v1.AddSourceResponse, error) {
 	response, err := c.addSource.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ImportSources calls newspaper.v1.NewspaperService.ImportSources.
+func (c *newspaperServiceClient) ImportSources(ctx context.Context, req *v1.ImportSourcesRequest) (*v1.ImportSourcesResponse, error) {
+	response, err := c.importSources.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -795,6 +817,9 @@ type NewspaperServiceHandler interface {
 	// AddSource adds a news source to crawl, on its own schedule or the
 	// shared one, or makes a known one active.
 	AddSource(context.Context, *v1.AddSourceRequest) (*v1.AddSourceResponse, error)
+	// ImportSources adds a list of news sites as candidates: listed, not
+	// crawled until approved. Known sites are left as they are.
+	ImportSources(context.Context, *v1.ImportSourcesRequest) (*v1.ImportSourcesResponse, error)
 	// UpdateSource sets a source's status (approve a candidate, pause an
 	// active source, or reject one so it is not made active again) or its
 	// schedule.
@@ -952,6 +977,12 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("AddSource")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceImportSourcesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceImportSourcesProcedure,
+		svc.ImportSources,
+		connect.WithSchema(newspaperServiceMethods.ByName("ImportSources")),
+		connect.WithHandlerOptions(opts...),
+	)
 	newspaperServiceUpdateSourceHandler := connect.NewUnaryHandlerSimple(
 		NewspaperServiceUpdateSourceProcedure,
 		svc.UpdateSource,
@@ -1078,6 +1109,8 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceListSourcesHandler.ServeHTTP(w, r)
 		case NewspaperServiceAddSourceProcedure:
 			newspaperServiceAddSourceHandler.ServeHTTP(w, r)
+		case NewspaperServiceImportSourcesProcedure:
+			newspaperServiceImportSourcesHandler.ServeHTTP(w, r)
 		case NewspaperServiceUpdateSourceProcedure:
 			newspaperServiceUpdateSourceHandler.ServeHTTP(w, r)
 		case NewspaperServiceDeleteSourceProcedure:
@@ -1183,6 +1216,10 @@ func (UnimplementedNewspaperServiceHandler) ListSources(context.Context, *v1.Lis
 
 func (UnimplementedNewspaperServiceHandler) AddSource(context.Context, *v1.AddSourceRequest) (*v1.AddSourceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.AddSource is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) ImportSources(context.Context, *v1.ImportSourcesRequest) (*v1.ImportSourcesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ImportSources is not implemented"))
 }
 
 func (UnimplementedNewspaperServiceHandler) UpdateSource(context.Context, *v1.UpdateSourceRequest) (*v1.UpdateSourceResponse, error) {

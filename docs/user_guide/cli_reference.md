@@ -212,6 +212,8 @@ Lists and manages a server's news sources: the sites it crawls on its
 ```console
 $ news sources                           # list, on the default server
 $ news sources list --status candidate -s home
+$ news sources import deploy/news-sources.csv           # 14,344 news sites, as candidates
+$ news sources import deploy/news-sources.csv --country FR
 $ news sources approve heatpumpmonthly.example
 $ news sources pause example.com
 $ news sources reject spam.example
@@ -226,6 +228,19 @@ weekday) or `@hourly`, `@daily`, `@every 30m`, …; a source with its own
 schedule is crawled by its own job. `list` takes `--status` and
 `-of table|json|text`; every subcommand takes `--server` and
 `--client-config`.
+
+`news sources import FILE` adds a list of sites as **candidates**: listed
+but not crawled until you approve them (`news sources approve DOMAIN...`),
+so importing thousands of sites does not start thousands of crawls. FILE is
+a CSV whose header names a `domain` or `url` column (and optionally `title`
+or `name`, `country`, `enabled`), or a plain list of domains or URLs, one
+per line. Sites the server already knows keep their status. Rows marked
+`enabled=false` are skipped unless `--all`; `--country CC` keeps one
+country's.
+
+`deploy/news-sources.csv` lists 17,467 news sites (14,344 enabled) from the
+gns spider catalogue, with their title, language, country, home page and
+known feeds.
 
 ### `feeds`
 

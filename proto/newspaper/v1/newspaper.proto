@@ -62,6 +62,9 @@ service NewspaperService {
   // AddSource adds a news source to crawl, on its own schedule or the
   // shared one, or makes a known one active.
   rpc AddSource(AddSourceRequest) returns (AddSourceResponse);
+  // ImportSources adds a list of news sites as candidates: listed, not
+  // crawled until approved. Known sites are left as they are.
+  rpc ImportSources(ImportSourcesRequest) returns (ImportSourcesResponse);
   // UpdateSource sets a source's status (approve a candidate, pause an
   // active source, or reject one so it is not made active again) or its
   // schedule.
@@ -473,6 +476,28 @@ message AddSourceRequest {
 
 message AddSourceResponse {
   Source source = 1;
+}
+
+message ImportSourcesRequest {
+  repeated SourceSeed sources = 1;
+}
+
+// SourceSeed is one site of an imported list.
+message SourceSeed {
+  // Its home page, any URL on it, or its domain.
+  string url = 1;
+  string name = 2;
+  // ISO 3166-1 alpha-2, if known.
+  string country = 3;
+}
+
+message ImportSourcesResponse {
+  // Sites added as candidates.
+  int32 added = 1;
+  // Sites already known (or repeated in the list), left as they were.
+  int32 existing = 2;
+  // Entries naming no valid domain.
+  int32 invalid = 3;
 }
 
 message UpdateSourceRequest {

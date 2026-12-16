@@ -2953,6 +2953,176 @@ func (x *AddSourceResponse) GetSource() *Source {
 	return nil
 }
 
+type ImportSourcesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sources       []*SourceSeed          `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportSourcesRequest) Reset() {
+	*x = ImportSourcesRequest{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSourcesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSourcesRequest) ProtoMessage() {}
+
+func (x *ImportSourcesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSourcesRequest.ProtoReflect.Descriptor instead.
+func (*ImportSourcesRequest) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *ImportSourcesRequest) GetSources() []*SourceSeed {
+	if x != nil {
+		return x.Sources
+	}
+	return nil
+}
+
+// SourceSeed is one site of an imported list.
+type SourceSeed struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its home page, any URL on it, or its domain.
+	Url  string `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// ISO 3166-1 alpha-2, if known.
+	Country       string `protobuf:"bytes,3,opt,name=country,proto3" json:"country,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SourceSeed) Reset() {
+	*x = SourceSeed{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SourceSeed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SourceSeed) ProtoMessage() {}
+
+func (x *SourceSeed) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SourceSeed.ProtoReflect.Descriptor instead.
+func (*SourceSeed) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *SourceSeed) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *SourceSeed) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SourceSeed) GetCountry() string {
+	if x != nil {
+		return x.Country
+	}
+	return ""
+}
+
+type ImportSourcesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Sites added as candidates.
+	Added int32 `protobuf:"varint,1,opt,name=added,proto3" json:"added,omitempty"`
+	// Sites already known (or repeated in the list), left as they were.
+	Existing int32 `protobuf:"varint,2,opt,name=existing,proto3" json:"existing,omitempty"`
+	// Entries naming no valid domain.
+	Invalid       int32 `protobuf:"varint,3,opt,name=invalid,proto3" json:"invalid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportSourcesResponse) Reset() {
+	*x = ImportSourcesResponse{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportSourcesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportSourcesResponse) ProtoMessage() {}
+
+func (x *ImportSourcesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportSourcesResponse.ProtoReflect.Descriptor instead.
+func (*ImportSourcesResponse) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *ImportSourcesResponse) GetAdded() int32 {
+	if x != nil {
+		return x.Added
+	}
+	return 0
+}
+
+func (x *ImportSourcesResponse) GetExisting() int32 {
+	if x != nil {
+		return x.Existing
+	}
+	return 0
+}
+
+func (x *ImportSourcesResponse) GetInvalid() int32 {
+	if x != nil {
+		return x.Invalid
+	}
+	return 0
+}
+
 type UpdateSourceRequest struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Domain string                 `protobuf:"bytes,1,opt,name=domain,proto3" json:"domain,omitempty"`
@@ -2966,7 +3136,7 @@ type UpdateSourceRequest struct {
 
 func (x *UpdateSourceRequest) Reset() {
 	*x = UpdateSourceRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[40]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2978,7 +3148,7 @@ func (x *UpdateSourceRequest) String() string {
 func (*UpdateSourceRequest) ProtoMessage() {}
 
 func (x *UpdateSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[40]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2991,7 +3161,7 @@ func (x *UpdateSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSourceRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSourceRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{40}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *UpdateSourceRequest) GetDomain() string {
@@ -3024,7 +3194,7 @@ type UpdateSourceResponse struct {
 
 func (x *UpdateSourceResponse) Reset() {
 	*x = UpdateSourceResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[41]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3036,7 +3206,7 @@ func (x *UpdateSourceResponse) String() string {
 func (*UpdateSourceResponse) ProtoMessage() {}
 
 func (x *UpdateSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[41]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3049,7 +3219,7 @@ func (x *UpdateSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSourceResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSourceResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{41}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *UpdateSourceResponse) GetSource() *Source {
@@ -3068,7 +3238,7 @@ type DeleteSourceRequest struct {
 
 func (x *DeleteSourceRequest) Reset() {
 	*x = DeleteSourceRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[42]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3080,7 +3250,7 @@ func (x *DeleteSourceRequest) String() string {
 func (*DeleteSourceRequest) ProtoMessage() {}
 
 func (x *DeleteSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[42]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3093,7 +3263,7 @@ func (x *DeleteSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSourceRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSourceRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{42}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *DeleteSourceRequest) GetDomain() string {
@@ -3111,7 +3281,7 @@ type DeleteSourceResponse struct {
 
 func (x *DeleteSourceResponse) Reset() {
 	*x = DeleteSourceResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[43]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3123,7 +3293,7 @@ func (x *DeleteSourceResponse) String() string {
 func (*DeleteSourceResponse) ProtoMessage() {}
 
 func (x *DeleteSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[43]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3136,7 +3306,7 @@ func (x *DeleteSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSourceResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSourceResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{43}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{46}
 }
 
 type Feed struct {
@@ -3171,7 +3341,7 @@ type Feed struct {
 
 func (x *Feed) Reset() {
 	*x = Feed{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[44]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3183,7 +3353,7 @@ func (x *Feed) String() string {
 func (*Feed) ProtoMessage() {}
 
 func (x *Feed) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[44]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3196,7 +3366,7 @@ func (x *Feed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Feed.ProtoReflect.Descriptor instead.
 func (*Feed) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{44}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *Feed) GetId() int64 {
@@ -3323,7 +3493,7 @@ type ListFeedsRequest struct {
 
 func (x *ListFeedsRequest) Reset() {
 	*x = ListFeedsRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[45]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3335,7 +3505,7 @@ func (x *ListFeedsRequest) String() string {
 func (*ListFeedsRequest) ProtoMessage() {}
 
 func (x *ListFeedsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[45]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3348,7 +3518,7 @@ func (x *ListFeedsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsRequest.ProtoReflect.Descriptor instead.
 func (*ListFeedsRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{45}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ListFeedsRequest) GetDomain() string {
@@ -3374,7 +3544,7 @@ type ListFeedsResponse struct {
 
 func (x *ListFeedsResponse) Reset() {
 	*x = ListFeedsResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[46]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3386,7 +3556,7 @@ func (x *ListFeedsResponse) String() string {
 func (*ListFeedsResponse) ProtoMessage() {}
 
 func (x *ListFeedsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[46]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3399,7 +3569,7 @@ func (x *ListFeedsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFeedsResponse.ProtoReflect.Descriptor instead.
 func (*ListFeedsResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{46}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ListFeedsResponse) GetFeeds() []*Feed {
@@ -3420,7 +3590,7 @@ type AddFeedRequest struct {
 
 func (x *AddFeedRequest) Reset() {
 	*x = AddFeedRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[47]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3432,7 +3602,7 @@ func (x *AddFeedRequest) String() string {
 func (*AddFeedRequest) ProtoMessage() {}
 
 func (x *AddFeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[47]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3445,7 +3615,7 @@ func (x *AddFeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddFeedRequest.ProtoReflect.Descriptor instead.
 func (*AddFeedRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{47}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *AddFeedRequest) GetUrl() string {
@@ -3471,7 +3641,7 @@ type AddFeedResponse struct {
 
 func (x *AddFeedResponse) Reset() {
 	*x = AddFeedResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[48]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3483,7 +3653,7 @@ func (x *AddFeedResponse) String() string {
 func (*AddFeedResponse) ProtoMessage() {}
 
 func (x *AddFeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[48]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3496,7 +3666,7 @@ func (x *AddFeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddFeedResponse.ProtoReflect.Descriptor instead.
 func (*AddFeedResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{48}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *AddFeedResponse) GetFeed() *Feed {
@@ -3520,7 +3690,7 @@ type UpdateFeedRequest struct {
 
 func (x *UpdateFeedRequest) Reset() {
 	*x = UpdateFeedRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[49]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3532,7 +3702,7 @@ func (x *UpdateFeedRequest) String() string {
 func (*UpdateFeedRequest) ProtoMessage() {}
 
 func (x *UpdateFeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[49]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3545,7 +3715,7 @@ func (x *UpdateFeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateFeedRequest.ProtoReflect.Descriptor instead.
 func (*UpdateFeedRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{49}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *UpdateFeedRequest) GetFeed() string {
@@ -3578,7 +3748,7 @@ type UpdateFeedResponse struct {
 
 func (x *UpdateFeedResponse) Reset() {
 	*x = UpdateFeedResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[50]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3590,7 +3760,7 @@ func (x *UpdateFeedResponse) String() string {
 func (*UpdateFeedResponse) ProtoMessage() {}
 
 func (x *UpdateFeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[50]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3603,7 +3773,7 @@ func (x *UpdateFeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateFeedResponse.ProtoReflect.Descriptor instead.
 func (*UpdateFeedResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{50}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *UpdateFeedResponse) GetFeed() *Feed {
@@ -3623,7 +3793,7 @@ type DeleteFeedRequest struct {
 
 func (x *DeleteFeedRequest) Reset() {
 	*x = DeleteFeedRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[51]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3635,7 +3805,7 @@ func (x *DeleteFeedRequest) String() string {
 func (*DeleteFeedRequest) ProtoMessage() {}
 
 func (x *DeleteFeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[51]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3648,7 +3818,7 @@ func (x *DeleteFeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteFeedRequest.ProtoReflect.Descriptor instead.
 func (*DeleteFeedRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{51}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *DeleteFeedRequest) GetFeed() string {
@@ -3666,7 +3836,7 @@ type DeleteFeedResponse struct {
 
 func (x *DeleteFeedResponse) Reset() {
 	*x = DeleteFeedResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[52]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3678,7 +3848,7 @@ func (x *DeleteFeedResponse) String() string {
 func (*DeleteFeedResponse) ProtoMessage() {}
 
 func (x *DeleteFeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[52]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3691,7 +3861,7 @@ func (x *DeleteFeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteFeedResponse.ProtoReflect.Descriptor instead.
 func (*DeleteFeedResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{52}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{55}
 }
 
 type CheckFeedsRequest struct {
@@ -3702,7 +3872,7 @@ type CheckFeedsRequest struct {
 
 func (x *CheckFeedsRequest) Reset() {
 	*x = CheckFeedsRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[53]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3714,7 +3884,7 @@ func (x *CheckFeedsRequest) String() string {
 func (*CheckFeedsRequest) ProtoMessage() {}
 
 func (x *CheckFeedsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[53]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3727,7 +3897,7 @@ func (x *CheckFeedsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckFeedsRequest.ProtoReflect.Descriptor instead.
 func (*CheckFeedsRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{53}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{56}
 }
 
 type CheckFeedsResponse struct {
@@ -3743,7 +3913,7 @@ type CheckFeedsResponse struct {
 
 func (x *CheckFeedsResponse) Reset() {
 	*x = CheckFeedsResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[54]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3755,7 +3925,7 @@ func (x *CheckFeedsResponse) String() string {
 func (*CheckFeedsResponse) ProtoMessage() {}
 
 func (x *CheckFeedsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[54]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3768,7 +3938,7 @@ func (x *CheckFeedsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckFeedsResponse.ProtoReflect.Descriptor instead.
 func (*CheckFeedsResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{54}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *CheckFeedsResponse) GetChecked() int32 {
@@ -3813,7 +3983,7 @@ type Watch struct {
 
 func (x *Watch) Reset() {
 	*x = Watch{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[55]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3825,7 +3995,7 @@ func (x *Watch) String() string {
 func (*Watch) ProtoMessage() {}
 
 func (x *Watch) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[55]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3838,7 +4008,7 @@ func (x *Watch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Watch.ProtoReflect.Descriptor instead.
 func (*Watch) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{55}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *Watch) GetName() string {
@@ -3905,7 +4075,7 @@ type ListWatchesRequest struct {
 
 func (x *ListWatchesRequest) Reset() {
 	*x = ListWatchesRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[56]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3917,7 +4087,7 @@ func (x *ListWatchesRequest) String() string {
 func (*ListWatchesRequest) ProtoMessage() {}
 
 func (x *ListWatchesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[56]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3930,7 +4100,7 @@ func (x *ListWatchesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWatchesRequest.ProtoReflect.Descriptor instead.
 func (*ListWatchesRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{56}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{59}
 }
 
 type ListWatchesResponse struct {
@@ -3942,7 +4112,7 @@ type ListWatchesResponse struct {
 
 func (x *ListWatchesResponse) Reset() {
 	*x = ListWatchesResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[57]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3954,7 +4124,7 @@ func (x *ListWatchesResponse) String() string {
 func (*ListWatchesResponse) ProtoMessage() {}
 
 func (x *ListWatchesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[57]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3967,7 +4137,7 @@ func (x *ListWatchesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWatchesResponse.ProtoReflect.Descriptor instead.
 func (*ListWatchesResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{57}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListWatchesResponse) GetWatches() []*Watch {
@@ -3995,7 +4165,7 @@ type TrainingPage struct {
 
 func (x *TrainingPage) Reset() {
 	*x = TrainingPage{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[58]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4007,7 +4177,7 @@ func (x *TrainingPage) String() string {
 func (*TrainingPage) ProtoMessage() {}
 
 func (x *TrainingPage) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[58]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4020,7 +4190,7 @@ func (x *TrainingPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrainingPage.ProtoReflect.Descriptor instead.
 func (*TrainingPage) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{58}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *TrainingPage) GetId() uint64 {
@@ -4097,7 +4267,7 @@ type TextBlock struct {
 
 func (x *TextBlock) Reset() {
 	*x = TextBlock{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[59]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4109,7 +4279,7 @@ func (x *TextBlock) String() string {
 func (*TextBlock) ProtoMessage() {}
 
 func (x *TextBlock) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[59]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4122,7 +4292,7 @@ func (x *TextBlock) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TextBlock.ProtoReflect.Descriptor instead.
 func (*TextBlock) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{59}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *TextBlock) GetIndex() int32 {
@@ -4175,7 +4345,7 @@ type GetTrainingStatusRequest struct {
 
 func (x *GetTrainingStatusRequest) Reset() {
 	*x = GetTrainingStatusRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[60]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4187,7 +4357,7 @@ func (x *GetTrainingStatusRequest) String() string {
 func (*GetTrainingStatusRequest) ProtoMessage() {}
 
 func (x *GetTrainingStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[60]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4200,7 +4370,7 @@ func (x *GetTrainingStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTrainingStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetTrainingStatusRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{60}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{63}
 }
 
 type GetTrainingStatusResponse struct {
@@ -4222,7 +4392,7 @@ type GetTrainingStatusResponse struct {
 
 func (x *GetTrainingStatusResponse) Reset() {
 	*x = GetTrainingStatusResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[61]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4234,7 +4404,7 @@ func (x *GetTrainingStatusResponse) String() string {
 func (*GetTrainingStatusResponse) ProtoMessage() {}
 
 func (x *GetTrainingStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[61]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4247,7 +4417,7 @@ func (x *GetTrainingStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTrainingStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetTrainingStatusResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{61}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GetTrainingStatusResponse) GetLabeled() int64 {
@@ -4316,7 +4486,7 @@ type ListTrainingPagesRequest struct {
 
 func (x *ListTrainingPagesRequest) Reset() {
 	*x = ListTrainingPagesRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[62]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4328,7 +4498,7 @@ func (x *ListTrainingPagesRequest) String() string {
 func (*ListTrainingPagesRequest) ProtoMessage() {}
 
 func (x *ListTrainingPagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[62]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4341,7 +4511,7 @@ func (x *ListTrainingPagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTrainingPagesRequest.ProtoReflect.Descriptor instead.
 func (*ListTrainingPagesRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{62}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ListTrainingPagesRequest) GetLabeled() bool {
@@ -4367,7 +4537,7 @@ type ListTrainingPagesResponse struct {
 
 func (x *ListTrainingPagesResponse) Reset() {
 	*x = ListTrainingPagesResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[63]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4379,7 +4549,7 @@ func (x *ListTrainingPagesResponse) String() string {
 func (*ListTrainingPagesResponse) ProtoMessage() {}
 
 func (x *ListTrainingPagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[63]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4392,7 +4562,7 @@ func (x *ListTrainingPagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTrainingPagesResponse.ProtoReflect.Descriptor instead.
 func (*ListTrainingPagesResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{63}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ListTrainingPagesResponse) GetPages() []*TrainingPage {
@@ -4411,7 +4581,7 @@ type GetTrainingPageRequest struct {
 
 func (x *GetTrainingPageRequest) Reset() {
 	*x = GetTrainingPageRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[64]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4423,7 +4593,7 @@ func (x *GetTrainingPageRequest) String() string {
 func (*GetTrainingPageRequest) ProtoMessage() {}
 
 func (x *GetTrainingPageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[64]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4436,7 +4606,7 @@ func (x *GetTrainingPageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTrainingPageRequest.ProtoReflect.Descriptor instead.
 func (*GetTrainingPageRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{64}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *GetTrainingPageRequest) GetId() uint64 {
@@ -4456,7 +4626,7 @@ type GetTrainingPageResponse struct {
 
 func (x *GetTrainingPageResponse) Reset() {
 	*x = GetTrainingPageResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[65]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4468,7 +4638,7 @@ func (x *GetTrainingPageResponse) String() string {
 func (*GetTrainingPageResponse) ProtoMessage() {}
 
 func (x *GetTrainingPageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[65]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4481,7 +4651,7 @@ func (x *GetTrainingPageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTrainingPageResponse.ProtoReflect.Descriptor instead.
 func (*GetTrainingPageResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{65}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GetTrainingPageResponse) GetPage() *TrainingPage {
@@ -4513,7 +4683,7 @@ type LabelTrainingPageRequest struct {
 
 func (x *LabelTrainingPageRequest) Reset() {
 	*x = LabelTrainingPageRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[66]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4525,7 +4695,7 @@ func (x *LabelTrainingPageRequest) String() string {
 func (*LabelTrainingPageRequest) ProtoMessage() {}
 
 func (x *LabelTrainingPageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[66]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4538,7 +4708,7 @@ func (x *LabelTrainingPageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LabelTrainingPageRequest.ProtoReflect.Descriptor instead.
 func (*LabelTrainingPageRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{66}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *LabelTrainingPageRequest) GetId() uint64 {
@@ -4578,7 +4748,7 @@ type LabelTrainingPageResponse struct {
 
 func (x *LabelTrainingPageResponse) Reset() {
 	*x = LabelTrainingPageResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[67]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4590,7 +4760,7 @@ func (x *LabelTrainingPageResponse) String() string {
 func (*LabelTrainingPageResponse) ProtoMessage() {}
 
 func (x *LabelTrainingPageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[67]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4603,7 +4773,7 @@ func (x *LabelTrainingPageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LabelTrainingPageResponse.ProtoReflect.Descriptor instead.
 func (*LabelTrainingPageResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{67}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *LabelTrainingPageResponse) GetPage() *TrainingPage {
@@ -4621,7 +4791,7 @@ type TrainBodyModelRequest struct {
 
 func (x *TrainBodyModelRequest) Reset() {
 	*x = TrainBodyModelRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[68]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4633,7 +4803,7 @@ func (x *TrainBodyModelRequest) String() string {
 func (*TrainBodyModelRequest) ProtoMessage() {}
 
 func (x *TrainBodyModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[68]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4646,7 +4816,7 @@ func (x *TrainBodyModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrainBodyModelRequest.ProtoReflect.Descriptor instead.
 func (*TrainBodyModelRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{68}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{71}
 }
 
 type TrainBodyModelResponse struct {
@@ -4665,7 +4835,7 @@ type TrainBodyModelResponse struct {
 
 func (x *TrainBodyModelResponse) Reset() {
 	*x = TrainBodyModelResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[69]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4677,7 +4847,7 @@ func (x *TrainBodyModelResponse) String() string {
 func (*TrainBodyModelResponse) ProtoMessage() {}
 
 func (x *TrainBodyModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[69]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4690,7 +4860,7 @@ func (x *TrainBodyModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrainBodyModelResponse.ProtoReflect.Descriptor instead.
 func (*TrainBodyModelResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{69}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *TrainBodyModelResponse) GetLabeled() int32 {
@@ -4788,7 +4958,7 @@ type Story struct {
 
 func (x *Story) Reset() {
 	*x = Story{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[70]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4800,7 +4970,7 @@ func (x *Story) String() string {
 func (*Story) ProtoMessage() {}
 
 func (x *Story) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[70]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4813,7 +4983,7 @@ func (x *Story) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Story.ProtoReflect.Descriptor instead.
 func (*Story) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{70}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *Story) GetId() uint64 {
@@ -4962,7 +5132,7 @@ type StoryArticle struct {
 
 func (x *StoryArticle) Reset() {
 	*x = StoryArticle{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[71]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4974,7 +5144,7 @@ func (x *StoryArticle) String() string {
 func (*StoryArticle) ProtoMessage() {}
 
 func (x *StoryArticle) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[71]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4987,7 +5157,7 @@ func (x *StoryArticle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoryArticle.ProtoReflect.Descriptor instead.
 func (*StoryArticle) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{71}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *StoryArticle) GetArticleId() uint64 {
@@ -5036,7 +5206,7 @@ type StoryTopic struct {
 
 func (x *StoryTopic) Reset() {
 	*x = StoryTopic{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[72]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5048,7 +5218,7 @@ func (x *StoryTopic) String() string {
 func (*StoryTopic) ProtoMessage() {}
 
 func (x *StoryTopic) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[72]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5061,7 +5231,7 @@ func (x *StoryTopic) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoryTopic.ProtoReflect.Descriptor instead.
 func (*StoryTopic) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{72}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *StoryTopic) GetCode() string {
@@ -5124,7 +5294,7 @@ type NamedEntity struct {
 
 func (x *NamedEntity) Reset() {
 	*x = NamedEntity{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[73]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5136,7 +5306,7 @@ func (x *NamedEntity) String() string {
 func (*NamedEntity) ProtoMessage() {}
 
 func (x *NamedEntity) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[73]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5149,7 +5319,7 @@ func (x *NamedEntity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NamedEntity.ProtoReflect.Descriptor instead.
 func (*NamedEntity) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{73}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *NamedEntity) GetId() uint64 {
@@ -5256,7 +5426,7 @@ type ListStoriesRequest struct {
 
 func (x *ListStoriesRequest) Reset() {
 	*x = ListStoriesRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[74]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5268,7 +5438,7 @@ func (x *ListStoriesRequest) String() string {
 func (*ListStoriesRequest) ProtoMessage() {}
 
 func (x *ListStoriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[74]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5281,7 +5451,7 @@ func (x *ListStoriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStoriesRequest.ProtoReflect.Descriptor instead.
 func (*ListStoriesRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{74}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ListStoriesRequest) GetSearch() string {
@@ -5365,7 +5535,7 @@ type ListStoriesResponse struct {
 
 func (x *ListStoriesResponse) Reset() {
 	*x = ListStoriesResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[75]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5377,7 +5547,7 @@ func (x *ListStoriesResponse) String() string {
 func (*ListStoriesResponse) ProtoMessage() {}
 
 func (x *ListStoriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[75]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5390,7 +5560,7 @@ func (x *ListStoriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStoriesResponse.ProtoReflect.Descriptor instead.
 func (*ListStoriesResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{75}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ListStoriesResponse) GetStories() []*Story {
@@ -5416,7 +5586,7 @@ type GetStoryRequest struct {
 
 func (x *GetStoryRequest) Reset() {
 	*x = GetStoryRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[76]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5428,7 +5598,7 @@ func (x *GetStoryRequest) String() string {
 func (*GetStoryRequest) ProtoMessage() {}
 
 func (x *GetStoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[76]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5441,7 +5611,7 @@ func (x *GetStoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStoryRequest.ProtoReflect.Descriptor instead.
 func (*GetStoryRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{76}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *GetStoryRequest) GetId() uint64 {
@@ -5460,7 +5630,7 @@ type GetStoryResponse struct {
 
 func (x *GetStoryResponse) Reset() {
 	*x = GetStoryResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[77]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5472,7 +5642,7 @@ func (x *GetStoryResponse) String() string {
 func (*GetStoryResponse) ProtoMessage() {}
 
 func (x *GetStoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[77]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5485,7 +5655,7 @@ func (x *GetStoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStoryResponse.ProtoReflect.Descriptor instead.
 func (*GetStoryResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{77}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *GetStoryResponse) GetStory() *Story {
@@ -5513,7 +5683,7 @@ type ListEntitiesRequest struct {
 
 func (x *ListEntitiesRequest) Reset() {
 	*x = ListEntitiesRequest{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[78]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5525,7 +5695,7 @@ func (x *ListEntitiesRequest) String() string {
 func (*ListEntitiesRequest) ProtoMessage() {}
 
 func (x *ListEntitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[78]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5538,7 +5708,7 @@ func (x *ListEntitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEntitiesRequest.ProtoReflect.Descriptor instead.
 func (*ListEntitiesRequest) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{78}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ListEntitiesRequest) GetSearch() string {
@@ -5578,7 +5748,7 @@ type ListEntitiesResponse struct {
 
 func (x *ListEntitiesResponse) Reset() {
 	*x = ListEntitiesResponse{}
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[79]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5590,7 +5760,7 @@ func (x *ListEntitiesResponse) String() string {
 func (*ListEntitiesResponse) ProtoMessage() {}
 
 func (x *ListEntitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_newspaper_v1_newspaper_proto_msgTypes[79]
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5603,7 +5773,7 @@ func (x *ListEntitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEntitiesResponse.ProtoReflect.Descriptor instead.
 func (*ListEntitiesResponse) Descriptor() ([]byte, []int) {
-	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{79}
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ListEntitiesResponse) GetEntities() []*NamedEntity {
@@ -5823,7 +5993,18 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
 	"\bschedule\x18\x03 \x01(\tR\bschedule\"A\n" +
 	"\x11AddSourceResponse\x12,\n" +
-	"\x06source\x18\x01 \x01(\v2\x14.newspaper.v1.SourceR\x06source\"\x8f\x01\n" +
+	"\x06source\x18\x01 \x01(\v2\x14.newspaper.v1.SourceR\x06source\"J\n" +
+	"\x14ImportSourcesRequest\x122\n" +
+	"\asources\x18\x01 \x03(\v2\x18.newspaper.v1.SourceSeedR\asources\"L\n" +
+	"\n" +
+	"SourceSeed\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
+	"\acountry\x18\x03 \x01(\tR\acountry\"c\n" +
+	"\x15ImportSourcesResponse\x12\x14\n" +
+	"\x05added\x18\x01 \x01(\x05R\x05added\x12\x1a\n" +
+	"\bexisting\x18\x02 \x01(\x05R\bexisting\x12\x18\n" +
+	"\ainvalid\x18\x03 \x01(\x05R\ainvalid\"\x8f\x01\n" +
 	"\x13UpdateSourceRequest\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x122\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x1a.newspaper.v1.SourceStatusR\x06status\x12\x1f\n" +
@@ -6056,7 +6237,7 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x12STORY_ORDER_RECENT\x10\x01\x12\x17\n" +
 	"\x13STORY_ORDER_SOURCES\x10\x02\x12\x14\n" +
 	"\x10STORY_ORDER_RATE\x10\x03\x12\x15\n" +
-	"\x11STORY_ORDER_SITES\x10\x042\x85\x15\n" +
+	"\x11STORY_ORDER_SITES\x10\x042\xdf\x15\n" +
 	"\x10NewspaperService\x12U\n" +
 	"\fListArticles\x12!.newspaper.v1.ListArticlesRequest\x1a\".newspaper.v1.ListArticlesResponse\x12O\n" +
 	"\n" +
@@ -6075,7 +6256,8 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\fListFailures\x12!.newspaper.v1.ListFailuresRequest\x1a\".newspaper.v1.ListFailuresResponse\x12R\n" +
 	"\vAddArticles\x12 .newspaper.v1.AddArticlesRequest\x1a!.newspaper.v1.AddArticlesResponse\x12R\n" +
 	"\vListSources\x12 .newspaper.v1.ListSourcesRequest\x1a!.newspaper.v1.ListSourcesResponse\x12L\n" +
-	"\tAddSource\x12\x1e.newspaper.v1.AddSourceRequest\x1a\x1f.newspaper.v1.AddSourceResponse\x12U\n" +
+	"\tAddSource\x12\x1e.newspaper.v1.AddSourceRequest\x1a\x1f.newspaper.v1.AddSourceResponse\x12X\n" +
+	"\rImportSources\x12\".newspaper.v1.ImportSourcesRequest\x1a#.newspaper.v1.ImportSourcesResponse\x12U\n" +
 	"\fUpdateSource\x12!.newspaper.v1.UpdateSourceRequest\x1a\".newspaper.v1.UpdateSourceResponse\x12U\n" +
 	"\fDeleteSource\x12!.newspaper.v1.DeleteSourceRequest\x1a\".newspaper.v1.DeleteSourceResponse\x12L\n" +
 	"\tListFeeds\x12\x1e.newspaper.v1.ListFeedsRequest\x1a\x1f.newspaper.v1.ListFeedsResponse\x12F\n" +
@@ -6108,7 +6290,7 @@ func file_newspaper_v1_newspaper_proto_rawDescGZIP() []byte {
 }
 
 var file_newspaper_v1_newspaper_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_newspaper_v1_newspaper_proto_msgTypes = make([]protoimpl.MessageInfo, 80)
+var file_newspaper_v1_newspaper_proto_msgTypes = make([]protoimpl.MessageInfo, 83)
 var file_newspaper_v1_newspaper_proto_goTypes = []any{
 	(ArticleView)(0),                  // 0: newspaper.v1.ArticleView
 	(ArticleOrder)(0),                 // 1: newspaper.v1.ArticleOrder
@@ -6155,56 +6337,59 @@ var file_newspaper_v1_newspaper_proto_goTypes = []any{
 	(*ListSourcesResponse)(nil),       // 42: newspaper.v1.ListSourcesResponse
 	(*AddSourceRequest)(nil),          // 43: newspaper.v1.AddSourceRequest
 	(*AddSourceResponse)(nil),         // 44: newspaper.v1.AddSourceResponse
-	(*UpdateSourceRequest)(nil),       // 45: newspaper.v1.UpdateSourceRequest
-	(*UpdateSourceResponse)(nil),      // 46: newspaper.v1.UpdateSourceResponse
-	(*DeleteSourceRequest)(nil),       // 47: newspaper.v1.DeleteSourceRequest
-	(*DeleteSourceResponse)(nil),      // 48: newspaper.v1.DeleteSourceResponse
-	(*Feed)(nil),                      // 49: newspaper.v1.Feed
-	(*ListFeedsRequest)(nil),          // 50: newspaper.v1.ListFeedsRequest
-	(*ListFeedsResponse)(nil),         // 51: newspaper.v1.ListFeedsResponse
-	(*AddFeedRequest)(nil),            // 52: newspaper.v1.AddFeedRequest
-	(*AddFeedResponse)(nil),           // 53: newspaper.v1.AddFeedResponse
-	(*UpdateFeedRequest)(nil),         // 54: newspaper.v1.UpdateFeedRequest
-	(*UpdateFeedResponse)(nil),        // 55: newspaper.v1.UpdateFeedResponse
-	(*DeleteFeedRequest)(nil),         // 56: newspaper.v1.DeleteFeedRequest
-	(*DeleteFeedResponse)(nil),        // 57: newspaper.v1.DeleteFeedResponse
-	(*CheckFeedsRequest)(nil),         // 58: newspaper.v1.CheckFeedsRequest
-	(*CheckFeedsResponse)(nil),        // 59: newspaper.v1.CheckFeedsResponse
-	(*Watch)(nil),                     // 60: newspaper.v1.Watch
-	(*ListWatchesRequest)(nil),        // 61: newspaper.v1.ListWatchesRequest
-	(*ListWatchesResponse)(nil),       // 62: newspaper.v1.ListWatchesResponse
-	(*TrainingPage)(nil),              // 63: newspaper.v1.TrainingPage
-	(*TextBlock)(nil),                 // 64: newspaper.v1.TextBlock
-	(*GetTrainingStatusRequest)(nil),  // 65: newspaper.v1.GetTrainingStatusRequest
-	(*GetTrainingStatusResponse)(nil), // 66: newspaper.v1.GetTrainingStatusResponse
-	(*ListTrainingPagesRequest)(nil),  // 67: newspaper.v1.ListTrainingPagesRequest
-	(*ListTrainingPagesResponse)(nil), // 68: newspaper.v1.ListTrainingPagesResponse
-	(*GetTrainingPageRequest)(nil),    // 69: newspaper.v1.GetTrainingPageRequest
-	(*GetTrainingPageResponse)(nil),   // 70: newspaper.v1.GetTrainingPageResponse
-	(*LabelTrainingPageRequest)(nil),  // 71: newspaper.v1.LabelTrainingPageRequest
-	(*LabelTrainingPageResponse)(nil), // 72: newspaper.v1.LabelTrainingPageResponse
-	(*TrainBodyModelRequest)(nil),     // 73: newspaper.v1.TrainBodyModelRequest
-	(*TrainBodyModelResponse)(nil),    // 74: newspaper.v1.TrainBodyModelResponse
-	(*Story)(nil),                     // 75: newspaper.v1.Story
-	(*StoryArticle)(nil),              // 76: newspaper.v1.StoryArticle
-	(*StoryTopic)(nil),                // 77: newspaper.v1.StoryTopic
-	(*NamedEntity)(nil),               // 78: newspaper.v1.NamedEntity
-	(*ListStoriesRequest)(nil),        // 79: newspaper.v1.ListStoriesRequest
-	(*ListStoriesResponse)(nil),       // 80: newspaper.v1.ListStoriesResponse
-	(*GetStoryRequest)(nil),           // 81: newspaper.v1.GetStoryRequest
-	(*GetStoryResponse)(nil),          // 82: newspaper.v1.GetStoryResponse
-	(*ListEntitiesRequest)(nil),       // 83: newspaper.v1.ListEntitiesRequest
-	(*ListEntitiesResponse)(nil),      // 84: newspaper.v1.ListEntitiesResponse
-	(*timestamppb.Timestamp)(nil),     // 85: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),       // 86: google.protobuf.Duration
-	(*structpb.Struct)(nil),           // 87: google.protobuf.Struct
+	(*ImportSourcesRequest)(nil),      // 45: newspaper.v1.ImportSourcesRequest
+	(*SourceSeed)(nil),                // 46: newspaper.v1.SourceSeed
+	(*ImportSourcesResponse)(nil),     // 47: newspaper.v1.ImportSourcesResponse
+	(*UpdateSourceRequest)(nil),       // 48: newspaper.v1.UpdateSourceRequest
+	(*UpdateSourceResponse)(nil),      // 49: newspaper.v1.UpdateSourceResponse
+	(*DeleteSourceRequest)(nil),       // 50: newspaper.v1.DeleteSourceRequest
+	(*DeleteSourceResponse)(nil),      // 51: newspaper.v1.DeleteSourceResponse
+	(*Feed)(nil),                      // 52: newspaper.v1.Feed
+	(*ListFeedsRequest)(nil),          // 53: newspaper.v1.ListFeedsRequest
+	(*ListFeedsResponse)(nil),         // 54: newspaper.v1.ListFeedsResponse
+	(*AddFeedRequest)(nil),            // 55: newspaper.v1.AddFeedRequest
+	(*AddFeedResponse)(nil),           // 56: newspaper.v1.AddFeedResponse
+	(*UpdateFeedRequest)(nil),         // 57: newspaper.v1.UpdateFeedRequest
+	(*UpdateFeedResponse)(nil),        // 58: newspaper.v1.UpdateFeedResponse
+	(*DeleteFeedRequest)(nil),         // 59: newspaper.v1.DeleteFeedRequest
+	(*DeleteFeedResponse)(nil),        // 60: newspaper.v1.DeleteFeedResponse
+	(*CheckFeedsRequest)(nil),         // 61: newspaper.v1.CheckFeedsRequest
+	(*CheckFeedsResponse)(nil),        // 62: newspaper.v1.CheckFeedsResponse
+	(*Watch)(nil),                     // 63: newspaper.v1.Watch
+	(*ListWatchesRequest)(nil),        // 64: newspaper.v1.ListWatchesRequest
+	(*ListWatchesResponse)(nil),       // 65: newspaper.v1.ListWatchesResponse
+	(*TrainingPage)(nil),              // 66: newspaper.v1.TrainingPage
+	(*TextBlock)(nil),                 // 67: newspaper.v1.TextBlock
+	(*GetTrainingStatusRequest)(nil),  // 68: newspaper.v1.GetTrainingStatusRequest
+	(*GetTrainingStatusResponse)(nil), // 69: newspaper.v1.GetTrainingStatusResponse
+	(*ListTrainingPagesRequest)(nil),  // 70: newspaper.v1.ListTrainingPagesRequest
+	(*ListTrainingPagesResponse)(nil), // 71: newspaper.v1.ListTrainingPagesResponse
+	(*GetTrainingPageRequest)(nil),    // 72: newspaper.v1.GetTrainingPageRequest
+	(*GetTrainingPageResponse)(nil),   // 73: newspaper.v1.GetTrainingPageResponse
+	(*LabelTrainingPageRequest)(nil),  // 74: newspaper.v1.LabelTrainingPageRequest
+	(*LabelTrainingPageResponse)(nil), // 75: newspaper.v1.LabelTrainingPageResponse
+	(*TrainBodyModelRequest)(nil),     // 76: newspaper.v1.TrainBodyModelRequest
+	(*TrainBodyModelResponse)(nil),    // 77: newspaper.v1.TrainBodyModelResponse
+	(*Story)(nil),                     // 78: newspaper.v1.Story
+	(*StoryArticle)(nil),              // 79: newspaper.v1.StoryArticle
+	(*StoryTopic)(nil),                // 80: newspaper.v1.StoryTopic
+	(*NamedEntity)(nil),               // 81: newspaper.v1.NamedEntity
+	(*ListStoriesRequest)(nil),        // 82: newspaper.v1.ListStoriesRequest
+	(*ListStoriesResponse)(nil),       // 83: newspaper.v1.ListStoriesResponse
+	(*GetStoryRequest)(nil),           // 84: newspaper.v1.GetStoryRequest
+	(*GetStoryResponse)(nil),          // 85: newspaper.v1.GetStoryResponse
+	(*ListEntitiesRequest)(nil),       // 86: newspaper.v1.ListEntitiesRequest
+	(*ListEntitiesResponse)(nil),      // 87: newspaper.v1.ListEntitiesResponse
+	(*timestamppb.Timestamp)(nil),     // 88: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),       // 89: google.protobuf.Duration
+	(*structpb.Struct)(nil),           // 90: google.protobuf.Struct
 }
 var file_newspaper_v1_newspaper_proto_depIdxs = []int32{
-	85,  // 0: newspaper.v1.Article.publish_time:type_name -> google.protobuf.Timestamp
+	88,  // 0: newspaper.v1.Article.publish_time:type_name -> google.protobuf.Timestamp
 	6,   // 1: newspaper.v1.Article.entities:type_name -> newspaper.v1.Entity
-	85,  // 2: newspaper.v1.Article.save_time:type_name -> google.protobuf.Timestamp
-	85,  // 3: newspaper.v1.ListArticlesRequest.since:type_name -> google.protobuf.Timestamp
-	85,  // 4: newspaper.v1.ListArticlesRequest.until:type_name -> google.protobuf.Timestamp
+	88,  // 2: newspaper.v1.Article.save_time:type_name -> google.protobuf.Timestamp
+	88,  // 3: newspaper.v1.ListArticlesRequest.since:type_name -> google.protobuf.Timestamp
+	88,  // 4: newspaper.v1.ListArticlesRequest.until:type_name -> google.protobuf.Timestamp
 	1,   // 5: newspaper.v1.ListArticlesRequest.order:type_name -> newspaper.v1.ArticleOrder
 	0,   // 6: newspaper.v1.ListArticlesRequest.view:type_name -> newspaper.v1.ArticleView
 	5,   // 7: newspaper.v1.ListArticlesResponse.articles:type_name -> newspaper.v1.Article
@@ -6212,135 +6397,138 @@ var file_newspaper_v1_newspaper_proto_depIdxs = []int32{
 	5,   // 9: newspaper.v1.UpdateArticleResponse.article:type_name -> newspaper.v1.Article
 	5,   // 10: newspaper.v1.FetchArticleResponse.article:type_name -> newspaper.v1.Article
 	19,  // 11: newspaper.v1.ListSitesResponse.sites:type_name -> newspaper.v1.Site
-	85,  // 12: newspaper.v1.Site.latest_time:type_name -> google.protobuf.Timestamp
-	85,  // 13: newspaper.v1.Job.running_since_time:type_name -> google.protobuf.Timestamp
-	85,  // 14: newspaper.v1.Job.next_run_time:type_name -> google.protobuf.Timestamp
+	88,  // 12: newspaper.v1.Site.latest_time:type_name -> google.protobuf.Timestamp
+	88,  // 13: newspaper.v1.Job.running_since_time:type_name -> google.protobuf.Timestamp
+	88,  // 14: newspaper.v1.Job.next_run_time:type_name -> google.protobuf.Timestamp
 	21,  // 15: newspaper.v1.Job.last_run:type_name -> newspaper.v1.Run
-	85,  // 16: newspaper.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	85,  // 17: newspaper.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
+	88,  // 16: newspaper.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	88,  // 17: newspaper.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
 	20,  // 18: newspaper.v1.ListJobsResponse.jobs:type_name -> newspaper.v1.Job
 	21,  // 19: newspaper.v1.ListRunsResponse.runs:type_name -> newspaper.v1.Run
 	21,  // 20: newspaper.v1.CollectResponse.run:type_name -> newspaper.v1.Run
 	21,  // 21: newspaper.v1.GetRunResponse.run:type_name -> newspaper.v1.Run
 	21,  // 22: newspaper.v1.WatchRunResponse.run:type_name -> newspaper.v1.Run
 	36,  // 23: newspaper.v1.ListFailuresResponse.failures:type_name -> newspaper.v1.Failure
-	85,  // 24: newspaper.v1.Failure.next_attempt_time:type_name -> google.protobuf.Timestamp
-	85,  // 25: newspaper.v1.ArticleLink.publish_time:type_name -> google.protobuf.Timestamp
+	88,  // 24: newspaper.v1.Failure.next_attempt_time:type_name -> google.protobuf.Timestamp
+	88,  // 25: newspaper.v1.ArticleLink.publish_time:type_name -> google.protobuf.Timestamp
 	37,  // 26: newspaper.v1.AddArticlesRequest.articles:type_name -> newspaper.v1.ArticleLink
 	40,  // 27: newspaper.v1.AddArticlesResponse.sources:type_name -> newspaper.v1.Source
 	21,  // 28: newspaper.v1.AddArticlesResponse.run:type_name -> newspaper.v1.Run
 	2,   // 29: newspaper.v1.Source.status:type_name -> newspaper.v1.SourceStatus
-	85,  // 30: newspaper.v1.Source.first_seen_time:type_name -> google.protobuf.Timestamp
-	85,  // 31: newspaper.v1.Source.last_seen_time:type_name -> google.protobuf.Timestamp
-	85,  // 32: newspaper.v1.Source.last_crawl_time:type_name -> google.protobuf.Timestamp
-	85,  // 33: newspaper.v1.Source.last_match_time:type_name -> google.protobuf.Timestamp
+	88,  // 30: newspaper.v1.Source.first_seen_time:type_name -> google.protobuf.Timestamp
+	88,  // 31: newspaper.v1.Source.last_seen_time:type_name -> google.protobuf.Timestamp
+	88,  // 32: newspaper.v1.Source.last_crawl_time:type_name -> google.protobuf.Timestamp
+	88,  // 33: newspaper.v1.Source.last_match_time:type_name -> google.protobuf.Timestamp
 	2,   // 34: newspaper.v1.ListSourcesRequest.status:type_name -> newspaper.v1.SourceStatus
 	40,  // 35: newspaper.v1.ListSourcesResponse.sources:type_name -> newspaper.v1.Source
 	40,  // 36: newspaper.v1.AddSourceResponse.source:type_name -> newspaper.v1.Source
-	2,   // 37: newspaper.v1.UpdateSourceRequest.status:type_name -> newspaper.v1.SourceStatus
-	40,  // 38: newspaper.v1.UpdateSourceResponse.source:type_name -> newspaper.v1.Source
-	3,   // 39: newspaper.v1.Feed.status:type_name -> newspaper.v1.FeedStatus
-	86,  // 40: newspaper.v1.Feed.interval:type_name -> google.protobuf.Duration
-	85,  // 41: newspaper.v1.Feed.next_check_time:type_name -> google.protobuf.Timestamp
-	85,  // 42: newspaper.v1.Feed.last_check_time:type_name -> google.protobuf.Timestamp
-	85,  // 43: newspaper.v1.Feed.last_new_time:type_name -> google.protobuf.Timestamp
-	3,   // 44: newspaper.v1.ListFeedsRequest.status:type_name -> newspaper.v1.FeedStatus
-	49,  // 45: newspaper.v1.ListFeedsResponse.feeds:type_name -> newspaper.v1.Feed
-	49,  // 46: newspaper.v1.AddFeedResponse.feed:type_name -> newspaper.v1.Feed
-	3,   // 47: newspaper.v1.UpdateFeedRequest.status:type_name -> newspaper.v1.FeedStatus
-	49,  // 48: newspaper.v1.UpdateFeedResponse.feed:type_name -> newspaper.v1.Feed
-	85,  // 49: newspaper.v1.Watch.last_match_time:type_name -> google.protobuf.Timestamp
-	60,  // 50: newspaper.v1.ListWatchesResponse.watches:type_name -> newspaper.v1.Watch
-	85,  // 51: newspaper.v1.TrainingPage.create_time:type_name -> google.protobuf.Timestamp
-	85,  // 52: newspaper.v1.GetTrainingStatusResponse.body_model_time:type_name -> google.protobuf.Timestamp
-	63,  // 53: newspaper.v1.ListTrainingPagesResponse.pages:type_name -> newspaper.v1.TrainingPage
-	63,  // 54: newspaper.v1.GetTrainingPageResponse.page:type_name -> newspaper.v1.TrainingPage
-	64,  // 55: newspaper.v1.GetTrainingPageResponse.blocks:type_name -> newspaper.v1.TextBlock
-	63,  // 56: newspaper.v1.LabelTrainingPageResponse.page:type_name -> newspaper.v1.TrainingPage
-	85,  // 57: newspaper.v1.Story.first_seen:type_name -> google.protobuf.Timestamp
-	85,  // 58: newspaper.v1.Story.last_seen:type_name -> google.protobuf.Timestamp
-	85,  // 59: newspaper.v1.Story.updated_at:type_name -> google.protobuf.Timestamp
-	76,  // 60: newspaper.v1.Story.articles:type_name -> newspaper.v1.StoryArticle
-	77,  // 61: newspaper.v1.Story.topics:type_name -> newspaper.v1.StoryTopic
-	78,  // 62: newspaper.v1.Story.entities:type_name -> newspaper.v1.NamedEntity
-	85,  // 63: newspaper.v1.NamedEntity.first_seen:type_name -> google.protobuf.Timestamp
-	85,  // 64: newspaper.v1.NamedEntity.last_seen:type_name -> google.protobuf.Timestamp
-	87,  // 65: newspaper.v1.NamedEntity.meta:type_name -> google.protobuf.Struct
-	85,  // 66: newspaper.v1.ListStoriesRequest.since:type_name -> google.protobuf.Timestamp
-	4,   // 67: newspaper.v1.ListStoriesRequest.order:type_name -> newspaper.v1.StoryOrder
-	75,  // 68: newspaper.v1.ListStoriesResponse.stories:type_name -> newspaper.v1.Story
-	75,  // 69: newspaper.v1.GetStoryResponse.story:type_name -> newspaper.v1.Story
-	85,  // 70: newspaper.v1.ListEntitiesRequest.since:type_name -> google.protobuf.Timestamp
-	78,  // 71: newspaper.v1.ListEntitiesResponse.entities:type_name -> newspaper.v1.NamedEntity
-	7,   // 72: newspaper.v1.NewspaperService.ListArticles:input_type -> newspaper.v1.ListArticlesRequest
-	9,   // 73: newspaper.v1.NewspaperService.GetArticle:input_type -> newspaper.v1.GetArticleRequest
-	11,  // 74: newspaper.v1.NewspaperService.UpdateArticle:input_type -> newspaper.v1.UpdateArticleRequest
-	13,  // 75: newspaper.v1.NewspaperService.DeleteArticle:input_type -> newspaper.v1.DeleteArticleRequest
-	15,  // 76: newspaper.v1.NewspaperService.FetchArticle:input_type -> newspaper.v1.FetchArticleRequest
-	17,  // 77: newspaper.v1.NewspaperService.ListSites:input_type -> newspaper.v1.ListSitesRequest
-	61,  // 78: newspaper.v1.NewspaperService.ListWatches:input_type -> newspaper.v1.ListWatchesRequest
-	22,  // 79: newspaper.v1.NewspaperService.ListJobs:input_type -> newspaper.v1.ListJobsRequest
-	24,  // 80: newspaper.v1.NewspaperService.RunJob:input_type -> newspaper.v1.RunJobRequest
-	26,  // 81: newspaper.v1.NewspaperService.ListRuns:input_type -> newspaper.v1.ListRunsRequest
-	28,  // 82: newspaper.v1.NewspaperService.Collect:input_type -> newspaper.v1.CollectRequest
-	30,  // 83: newspaper.v1.NewspaperService.GetRun:input_type -> newspaper.v1.GetRunRequest
-	32,  // 84: newspaper.v1.NewspaperService.WatchRun:input_type -> newspaper.v1.WatchRunRequest
-	34,  // 85: newspaper.v1.NewspaperService.ListFailures:input_type -> newspaper.v1.ListFailuresRequest
-	38,  // 86: newspaper.v1.NewspaperService.AddArticles:input_type -> newspaper.v1.AddArticlesRequest
-	41,  // 87: newspaper.v1.NewspaperService.ListSources:input_type -> newspaper.v1.ListSourcesRequest
-	43,  // 88: newspaper.v1.NewspaperService.AddSource:input_type -> newspaper.v1.AddSourceRequest
-	45,  // 89: newspaper.v1.NewspaperService.UpdateSource:input_type -> newspaper.v1.UpdateSourceRequest
-	47,  // 90: newspaper.v1.NewspaperService.DeleteSource:input_type -> newspaper.v1.DeleteSourceRequest
-	50,  // 91: newspaper.v1.NewspaperService.ListFeeds:input_type -> newspaper.v1.ListFeedsRequest
-	52,  // 92: newspaper.v1.NewspaperService.AddFeed:input_type -> newspaper.v1.AddFeedRequest
-	54,  // 93: newspaper.v1.NewspaperService.UpdateFeed:input_type -> newspaper.v1.UpdateFeedRequest
-	56,  // 94: newspaper.v1.NewspaperService.DeleteFeed:input_type -> newspaper.v1.DeleteFeedRequest
-	58,  // 95: newspaper.v1.NewspaperService.CheckFeeds:input_type -> newspaper.v1.CheckFeedsRequest
-	65,  // 96: newspaper.v1.NewspaperService.GetTrainingStatus:input_type -> newspaper.v1.GetTrainingStatusRequest
-	67,  // 97: newspaper.v1.NewspaperService.ListTrainingPages:input_type -> newspaper.v1.ListTrainingPagesRequest
-	69,  // 98: newspaper.v1.NewspaperService.GetTrainingPage:input_type -> newspaper.v1.GetTrainingPageRequest
-	71,  // 99: newspaper.v1.NewspaperService.LabelTrainingPage:input_type -> newspaper.v1.LabelTrainingPageRequest
-	73,  // 100: newspaper.v1.NewspaperService.TrainBodyModel:input_type -> newspaper.v1.TrainBodyModelRequest
-	79,  // 101: newspaper.v1.NewspaperService.ListStories:input_type -> newspaper.v1.ListStoriesRequest
-	81,  // 102: newspaper.v1.NewspaperService.GetStory:input_type -> newspaper.v1.GetStoryRequest
-	83,  // 103: newspaper.v1.NewspaperService.ListEntities:input_type -> newspaper.v1.ListEntitiesRequest
-	8,   // 104: newspaper.v1.NewspaperService.ListArticles:output_type -> newspaper.v1.ListArticlesResponse
-	10,  // 105: newspaper.v1.NewspaperService.GetArticle:output_type -> newspaper.v1.GetArticleResponse
-	12,  // 106: newspaper.v1.NewspaperService.UpdateArticle:output_type -> newspaper.v1.UpdateArticleResponse
-	14,  // 107: newspaper.v1.NewspaperService.DeleteArticle:output_type -> newspaper.v1.DeleteArticleResponse
-	16,  // 108: newspaper.v1.NewspaperService.FetchArticle:output_type -> newspaper.v1.FetchArticleResponse
-	18,  // 109: newspaper.v1.NewspaperService.ListSites:output_type -> newspaper.v1.ListSitesResponse
-	62,  // 110: newspaper.v1.NewspaperService.ListWatches:output_type -> newspaper.v1.ListWatchesResponse
-	23,  // 111: newspaper.v1.NewspaperService.ListJobs:output_type -> newspaper.v1.ListJobsResponse
-	25,  // 112: newspaper.v1.NewspaperService.RunJob:output_type -> newspaper.v1.RunJobResponse
-	27,  // 113: newspaper.v1.NewspaperService.ListRuns:output_type -> newspaper.v1.ListRunsResponse
-	29,  // 114: newspaper.v1.NewspaperService.Collect:output_type -> newspaper.v1.CollectResponse
-	31,  // 115: newspaper.v1.NewspaperService.GetRun:output_type -> newspaper.v1.GetRunResponse
-	33,  // 116: newspaper.v1.NewspaperService.WatchRun:output_type -> newspaper.v1.WatchRunResponse
-	35,  // 117: newspaper.v1.NewspaperService.ListFailures:output_type -> newspaper.v1.ListFailuresResponse
-	39,  // 118: newspaper.v1.NewspaperService.AddArticles:output_type -> newspaper.v1.AddArticlesResponse
-	42,  // 119: newspaper.v1.NewspaperService.ListSources:output_type -> newspaper.v1.ListSourcesResponse
-	44,  // 120: newspaper.v1.NewspaperService.AddSource:output_type -> newspaper.v1.AddSourceResponse
-	46,  // 121: newspaper.v1.NewspaperService.UpdateSource:output_type -> newspaper.v1.UpdateSourceResponse
-	48,  // 122: newspaper.v1.NewspaperService.DeleteSource:output_type -> newspaper.v1.DeleteSourceResponse
-	51,  // 123: newspaper.v1.NewspaperService.ListFeeds:output_type -> newspaper.v1.ListFeedsResponse
-	53,  // 124: newspaper.v1.NewspaperService.AddFeed:output_type -> newspaper.v1.AddFeedResponse
-	55,  // 125: newspaper.v1.NewspaperService.UpdateFeed:output_type -> newspaper.v1.UpdateFeedResponse
-	57,  // 126: newspaper.v1.NewspaperService.DeleteFeed:output_type -> newspaper.v1.DeleteFeedResponse
-	59,  // 127: newspaper.v1.NewspaperService.CheckFeeds:output_type -> newspaper.v1.CheckFeedsResponse
-	66,  // 128: newspaper.v1.NewspaperService.GetTrainingStatus:output_type -> newspaper.v1.GetTrainingStatusResponse
-	68,  // 129: newspaper.v1.NewspaperService.ListTrainingPages:output_type -> newspaper.v1.ListTrainingPagesResponse
-	70,  // 130: newspaper.v1.NewspaperService.GetTrainingPage:output_type -> newspaper.v1.GetTrainingPageResponse
-	72,  // 131: newspaper.v1.NewspaperService.LabelTrainingPage:output_type -> newspaper.v1.LabelTrainingPageResponse
-	74,  // 132: newspaper.v1.NewspaperService.TrainBodyModel:output_type -> newspaper.v1.TrainBodyModelResponse
-	80,  // 133: newspaper.v1.NewspaperService.ListStories:output_type -> newspaper.v1.ListStoriesResponse
-	82,  // 134: newspaper.v1.NewspaperService.GetStory:output_type -> newspaper.v1.GetStoryResponse
-	84,  // 135: newspaper.v1.NewspaperService.ListEntities:output_type -> newspaper.v1.ListEntitiesResponse
-	104, // [104:136] is the sub-list for method output_type
-	72,  // [72:104] is the sub-list for method input_type
-	72,  // [72:72] is the sub-list for extension type_name
-	72,  // [72:72] is the sub-list for extension extendee
-	0,   // [0:72] is the sub-list for field type_name
+	46,  // 37: newspaper.v1.ImportSourcesRequest.sources:type_name -> newspaper.v1.SourceSeed
+	2,   // 38: newspaper.v1.UpdateSourceRequest.status:type_name -> newspaper.v1.SourceStatus
+	40,  // 39: newspaper.v1.UpdateSourceResponse.source:type_name -> newspaper.v1.Source
+	3,   // 40: newspaper.v1.Feed.status:type_name -> newspaper.v1.FeedStatus
+	89,  // 41: newspaper.v1.Feed.interval:type_name -> google.protobuf.Duration
+	88,  // 42: newspaper.v1.Feed.next_check_time:type_name -> google.protobuf.Timestamp
+	88,  // 43: newspaper.v1.Feed.last_check_time:type_name -> google.protobuf.Timestamp
+	88,  // 44: newspaper.v1.Feed.last_new_time:type_name -> google.protobuf.Timestamp
+	3,   // 45: newspaper.v1.ListFeedsRequest.status:type_name -> newspaper.v1.FeedStatus
+	52,  // 46: newspaper.v1.ListFeedsResponse.feeds:type_name -> newspaper.v1.Feed
+	52,  // 47: newspaper.v1.AddFeedResponse.feed:type_name -> newspaper.v1.Feed
+	3,   // 48: newspaper.v1.UpdateFeedRequest.status:type_name -> newspaper.v1.FeedStatus
+	52,  // 49: newspaper.v1.UpdateFeedResponse.feed:type_name -> newspaper.v1.Feed
+	88,  // 50: newspaper.v1.Watch.last_match_time:type_name -> google.protobuf.Timestamp
+	63,  // 51: newspaper.v1.ListWatchesResponse.watches:type_name -> newspaper.v1.Watch
+	88,  // 52: newspaper.v1.TrainingPage.create_time:type_name -> google.protobuf.Timestamp
+	88,  // 53: newspaper.v1.GetTrainingStatusResponse.body_model_time:type_name -> google.protobuf.Timestamp
+	66,  // 54: newspaper.v1.ListTrainingPagesResponse.pages:type_name -> newspaper.v1.TrainingPage
+	66,  // 55: newspaper.v1.GetTrainingPageResponse.page:type_name -> newspaper.v1.TrainingPage
+	67,  // 56: newspaper.v1.GetTrainingPageResponse.blocks:type_name -> newspaper.v1.TextBlock
+	66,  // 57: newspaper.v1.LabelTrainingPageResponse.page:type_name -> newspaper.v1.TrainingPage
+	88,  // 58: newspaper.v1.Story.first_seen:type_name -> google.protobuf.Timestamp
+	88,  // 59: newspaper.v1.Story.last_seen:type_name -> google.protobuf.Timestamp
+	88,  // 60: newspaper.v1.Story.updated_at:type_name -> google.protobuf.Timestamp
+	79,  // 61: newspaper.v1.Story.articles:type_name -> newspaper.v1.StoryArticle
+	80,  // 62: newspaper.v1.Story.topics:type_name -> newspaper.v1.StoryTopic
+	81,  // 63: newspaper.v1.Story.entities:type_name -> newspaper.v1.NamedEntity
+	88,  // 64: newspaper.v1.NamedEntity.first_seen:type_name -> google.protobuf.Timestamp
+	88,  // 65: newspaper.v1.NamedEntity.last_seen:type_name -> google.protobuf.Timestamp
+	90,  // 66: newspaper.v1.NamedEntity.meta:type_name -> google.protobuf.Struct
+	88,  // 67: newspaper.v1.ListStoriesRequest.since:type_name -> google.protobuf.Timestamp
+	4,   // 68: newspaper.v1.ListStoriesRequest.order:type_name -> newspaper.v1.StoryOrder
+	78,  // 69: newspaper.v1.ListStoriesResponse.stories:type_name -> newspaper.v1.Story
+	78,  // 70: newspaper.v1.GetStoryResponse.story:type_name -> newspaper.v1.Story
+	88,  // 71: newspaper.v1.ListEntitiesRequest.since:type_name -> google.protobuf.Timestamp
+	81,  // 72: newspaper.v1.ListEntitiesResponse.entities:type_name -> newspaper.v1.NamedEntity
+	7,   // 73: newspaper.v1.NewspaperService.ListArticles:input_type -> newspaper.v1.ListArticlesRequest
+	9,   // 74: newspaper.v1.NewspaperService.GetArticle:input_type -> newspaper.v1.GetArticleRequest
+	11,  // 75: newspaper.v1.NewspaperService.UpdateArticle:input_type -> newspaper.v1.UpdateArticleRequest
+	13,  // 76: newspaper.v1.NewspaperService.DeleteArticle:input_type -> newspaper.v1.DeleteArticleRequest
+	15,  // 77: newspaper.v1.NewspaperService.FetchArticle:input_type -> newspaper.v1.FetchArticleRequest
+	17,  // 78: newspaper.v1.NewspaperService.ListSites:input_type -> newspaper.v1.ListSitesRequest
+	64,  // 79: newspaper.v1.NewspaperService.ListWatches:input_type -> newspaper.v1.ListWatchesRequest
+	22,  // 80: newspaper.v1.NewspaperService.ListJobs:input_type -> newspaper.v1.ListJobsRequest
+	24,  // 81: newspaper.v1.NewspaperService.RunJob:input_type -> newspaper.v1.RunJobRequest
+	26,  // 82: newspaper.v1.NewspaperService.ListRuns:input_type -> newspaper.v1.ListRunsRequest
+	28,  // 83: newspaper.v1.NewspaperService.Collect:input_type -> newspaper.v1.CollectRequest
+	30,  // 84: newspaper.v1.NewspaperService.GetRun:input_type -> newspaper.v1.GetRunRequest
+	32,  // 85: newspaper.v1.NewspaperService.WatchRun:input_type -> newspaper.v1.WatchRunRequest
+	34,  // 86: newspaper.v1.NewspaperService.ListFailures:input_type -> newspaper.v1.ListFailuresRequest
+	38,  // 87: newspaper.v1.NewspaperService.AddArticles:input_type -> newspaper.v1.AddArticlesRequest
+	41,  // 88: newspaper.v1.NewspaperService.ListSources:input_type -> newspaper.v1.ListSourcesRequest
+	43,  // 89: newspaper.v1.NewspaperService.AddSource:input_type -> newspaper.v1.AddSourceRequest
+	45,  // 90: newspaper.v1.NewspaperService.ImportSources:input_type -> newspaper.v1.ImportSourcesRequest
+	48,  // 91: newspaper.v1.NewspaperService.UpdateSource:input_type -> newspaper.v1.UpdateSourceRequest
+	50,  // 92: newspaper.v1.NewspaperService.DeleteSource:input_type -> newspaper.v1.DeleteSourceRequest
+	53,  // 93: newspaper.v1.NewspaperService.ListFeeds:input_type -> newspaper.v1.ListFeedsRequest
+	55,  // 94: newspaper.v1.NewspaperService.AddFeed:input_type -> newspaper.v1.AddFeedRequest
+	57,  // 95: newspaper.v1.NewspaperService.UpdateFeed:input_type -> newspaper.v1.UpdateFeedRequest
+	59,  // 96: newspaper.v1.NewspaperService.DeleteFeed:input_type -> newspaper.v1.DeleteFeedRequest
+	61,  // 97: newspaper.v1.NewspaperService.CheckFeeds:input_type -> newspaper.v1.CheckFeedsRequest
+	68,  // 98: newspaper.v1.NewspaperService.GetTrainingStatus:input_type -> newspaper.v1.GetTrainingStatusRequest
+	70,  // 99: newspaper.v1.NewspaperService.ListTrainingPages:input_type -> newspaper.v1.ListTrainingPagesRequest
+	72,  // 100: newspaper.v1.NewspaperService.GetTrainingPage:input_type -> newspaper.v1.GetTrainingPageRequest
+	74,  // 101: newspaper.v1.NewspaperService.LabelTrainingPage:input_type -> newspaper.v1.LabelTrainingPageRequest
+	76,  // 102: newspaper.v1.NewspaperService.TrainBodyModel:input_type -> newspaper.v1.TrainBodyModelRequest
+	82,  // 103: newspaper.v1.NewspaperService.ListStories:input_type -> newspaper.v1.ListStoriesRequest
+	84,  // 104: newspaper.v1.NewspaperService.GetStory:input_type -> newspaper.v1.GetStoryRequest
+	86,  // 105: newspaper.v1.NewspaperService.ListEntities:input_type -> newspaper.v1.ListEntitiesRequest
+	8,   // 106: newspaper.v1.NewspaperService.ListArticles:output_type -> newspaper.v1.ListArticlesResponse
+	10,  // 107: newspaper.v1.NewspaperService.GetArticle:output_type -> newspaper.v1.GetArticleResponse
+	12,  // 108: newspaper.v1.NewspaperService.UpdateArticle:output_type -> newspaper.v1.UpdateArticleResponse
+	14,  // 109: newspaper.v1.NewspaperService.DeleteArticle:output_type -> newspaper.v1.DeleteArticleResponse
+	16,  // 110: newspaper.v1.NewspaperService.FetchArticle:output_type -> newspaper.v1.FetchArticleResponse
+	18,  // 111: newspaper.v1.NewspaperService.ListSites:output_type -> newspaper.v1.ListSitesResponse
+	65,  // 112: newspaper.v1.NewspaperService.ListWatches:output_type -> newspaper.v1.ListWatchesResponse
+	23,  // 113: newspaper.v1.NewspaperService.ListJobs:output_type -> newspaper.v1.ListJobsResponse
+	25,  // 114: newspaper.v1.NewspaperService.RunJob:output_type -> newspaper.v1.RunJobResponse
+	27,  // 115: newspaper.v1.NewspaperService.ListRuns:output_type -> newspaper.v1.ListRunsResponse
+	29,  // 116: newspaper.v1.NewspaperService.Collect:output_type -> newspaper.v1.CollectResponse
+	31,  // 117: newspaper.v1.NewspaperService.GetRun:output_type -> newspaper.v1.GetRunResponse
+	33,  // 118: newspaper.v1.NewspaperService.WatchRun:output_type -> newspaper.v1.WatchRunResponse
+	35,  // 119: newspaper.v1.NewspaperService.ListFailures:output_type -> newspaper.v1.ListFailuresResponse
+	39,  // 120: newspaper.v1.NewspaperService.AddArticles:output_type -> newspaper.v1.AddArticlesResponse
+	42,  // 121: newspaper.v1.NewspaperService.ListSources:output_type -> newspaper.v1.ListSourcesResponse
+	44,  // 122: newspaper.v1.NewspaperService.AddSource:output_type -> newspaper.v1.AddSourceResponse
+	47,  // 123: newspaper.v1.NewspaperService.ImportSources:output_type -> newspaper.v1.ImportSourcesResponse
+	49,  // 124: newspaper.v1.NewspaperService.UpdateSource:output_type -> newspaper.v1.UpdateSourceResponse
+	51,  // 125: newspaper.v1.NewspaperService.DeleteSource:output_type -> newspaper.v1.DeleteSourceResponse
+	54,  // 126: newspaper.v1.NewspaperService.ListFeeds:output_type -> newspaper.v1.ListFeedsResponse
+	56,  // 127: newspaper.v1.NewspaperService.AddFeed:output_type -> newspaper.v1.AddFeedResponse
+	58,  // 128: newspaper.v1.NewspaperService.UpdateFeed:output_type -> newspaper.v1.UpdateFeedResponse
+	60,  // 129: newspaper.v1.NewspaperService.DeleteFeed:output_type -> newspaper.v1.DeleteFeedResponse
+	62,  // 130: newspaper.v1.NewspaperService.CheckFeeds:output_type -> newspaper.v1.CheckFeedsResponse
+	69,  // 131: newspaper.v1.NewspaperService.GetTrainingStatus:output_type -> newspaper.v1.GetTrainingStatusResponse
+	71,  // 132: newspaper.v1.NewspaperService.ListTrainingPages:output_type -> newspaper.v1.ListTrainingPagesResponse
+	73,  // 133: newspaper.v1.NewspaperService.GetTrainingPage:output_type -> newspaper.v1.GetTrainingPageResponse
+	75,  // 134: newspaper.v1.NewspaperService.LabelTrainingPage:output_type -> newspaper.v1.LabelTrainingPageResponse
+	77,  // 135: newspaper.v1.NewspaperService.TrainBodyModel:output_type -> newspaper.v1.TrainBodyModelResponse
+	83,  // 136: newspaper.v1.NewspaperService.ListStories:output_type -> newspaper.v1.ListStoriesResponse
+	85,  // 137: newspaper.v1.NewspaperService.GetStory:output_type -> newspaper.v1.GetStoryResponse
+	87,  // 138: newspaper.v1.NewspaperService.ListEntities:output_type -> newspaper.v1.ListEntitiesResponse
+	106, // [106:139] is the sub-list for method output_type
+	73,  // [73:106] is the sub-list for method input_type
+	73,  // [73:73] is the sub-list for extension type_name
+	73,  // [73:73] is the sub-list for extension extendee
+	0,   // [0:73] is the sub-list for field type_name
 }
 
 func init() { file_newspaper_v1_newspaper_proto_init() }
@@ -6352,15 +6540,15 @@ func file_newspaper_v1_newspaper_proto_init() {
 	file_newspaper_v1_newspaper_proto_msgTypes[10].OneofWrappers = []any{}
 	file_newspaper_v1_newspaper_proto_msgTypes[23].OneofWrappers = []any{}
 	file_newspaper_v1_newspaper_proto_msgTypes[33].OneofWrappers = []any{}
-	file_newspaper_v1_newspaper_proto_msgTypes[40].OneofWrappers = []any{}
-	file_newspaper_v1_newspaper_proto_msgTypes[49].OneofWrappers = []any{}
+	file_newspaper_v1_newspaper_proto_msgTypes[43].OneofWrappers = []any{}
+	file_newspaper_v1_newspaper_proto_msgTypes[52].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_newspaper_v1_newspaper_proto_rawDesc), len(file_newspaper_v1_newspaper_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   80,
+			NumMessages:   83,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

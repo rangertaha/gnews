@@ -89,3 +89,22 @@ func TestNewsSources(t *testing.T) {
 		t.Errorf("all = %d", len(all))
 	}
 }
+
+func TestImportNewsSources(t *testing.T) {
+	s := open(t)
+	if _, err := s.AddNewsSource("https://www.lemonde.fr/", "Le Monde", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	added, existing, invalid, err := s.ImportNewsSources([]SourceSeed{
+		{URL: "lemonde.fr", Name: "Other"}, {URL: "https://www.dw.com/en/", Name: "DW", Country: "de"},
+		{URL: "dw.com"}, {URL: "not a domain"}, {URL: "20minutes.fr", Country: "FR"},
+	}, time.Now())
+	if err != nil || added != 2 || existing != 2 || invalid != 1 {
+		t.Fatalf("added %d existing %d invalid %d, %v", added, existing, invalid, err)
+	}
+	lm, _ := s.GetNewsSource("lemonde.fr")
+	dw, _ := s.GetNewsSource("dw.com")
+	if lm.Status != SourceActive || lm.Name != "Le Monde" || dw.Status != SourceCandidate || dw.Country != "DE" || dw.Origin != OriginImport {
+		t.Errorf("lemonde %+v\ndw %+v", lm, dw)
+	}
+}

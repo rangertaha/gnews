@@ -740,6 +740,40 @@ func (c *Client) AddSource(ctx context.Context, url string, opts SourceOptions) 
 	return &s, nil
 }
 
+// SourceSeed is one site of a list to import.
+type SourceSeed struct {
+	URL     string // home page, any URL on it, or its domain
+	Name    string
+	Country string // ISO 3166-1 alpha-2, if known
+}
+
+// ImportResult counts what an import did.
+type ImportResult struct {
+	Added, Existing, Invalid int
+}
+
+// ImportSources adds a list of news sites as candidates (listed, not
+// crawled until approved), in batches of 2,000; known sites are left as
+// they are.
+func (c *Client) ImportSources(ctx context.Context, seeds []SourceSeed) (ImportResult, error) {
+	var res ImportResult
+	for i := 0; i < len(seeds); i += 2000 {
+		batch := seeds[i:min(i+2000, len(seeds))]
+		req := &pb.ImportSourcesRequest{Sources: make([]*pb.SourceSeed, 0, len(batch))}
+		for _, s := range batch {
+			req.Sources = append(req.Sources, &pb.SourceSeed{Url: s.URL, Name: s.Name, Country: s.Country})
+		}
+		r, err := c.rpc.ImportSources(ctx, req)
+		if err != nil {
+			return res, convert(err)
+		}
+		res.Added += int(r.GetAdded())
+		res.Existing += int(r.GetExisting())
+		res.Invalid += int(r.GetInvalid())
+	}
+	return res, nil
+}
+
 // SetSourceStatus approves, pauses or rejects a source.
 func (c *Client) SetSourceStatus(ctx context.Context, domain, status string) (*Source, error) {
 	st, ok := sourceStatuses[status]

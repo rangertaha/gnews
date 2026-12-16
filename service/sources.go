@@ -145,3 +145,19 @@ func (s *Service) DeleteSource(domain string) error {
 	}
 	return s.syncSourceJobs()
 }
+
+// maxImport caps the sites one import call may carry.
+const maxImport = 50000
+
+// ImportSources adds a list of news sites as candidates: listed, not
+// crawled until approved. Known sites are left as they are.
+func (s *Service) ImportSources(seeds []store.SourceSeed) (added, existing, invalid int, err error) {
+	if len(seeds) > maxImport {
+		return 0, 0, 0, fmt.Errorf("%w: at most %d sites per import", ErrInvalidRequest, maxImport)
+	}
+	added, existing, invalid, err = s.store.ImportNewsSources(seeds, s.now())
+	if err == nil {
+		s.log.Info("sources imported", "added", added, "existing", existing, "invalid", invalid)
+	}
+	return added, existing, invalid, err
+}

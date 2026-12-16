@@ -4,7 +4,10 @@ package main
 
 import (
 	"context"
+	"encoding/csv"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -148,6 +151,46 @@ func sourcesCommand() *cli.Command {
 						}
 					}
 					return nil
+				},
+			},
+			{
+				Name:      "import",
+				Usage:     "add a list of news sites to a server as candidates (listed, not crawled until approved)",
+				ArgsUsage: "FILE|-",
+				Description: "FILE is a CSV with a header naming a domain or url column, and optionally\n" +
+					"title (or name), country and enabled columns, or a plain list of domains or URLs,\n" +
+					"one per line (# starts a comment). Rows with enabled=false are skipped unless --all.\n" +
+					"Sites the server already knows keep their status. The repository ships 17,467\n" +
+					"news sites, from the gns spider catalogue:\n\n" +
+					"   news sources import deploy/news-sources.csv\n" +
+					"   news sources list --status candidate -of text | head\n" +
+					"   news sources approve lemonde.fr dw.com",
+				Flags: append([]cli.Flag{
+					&cli.BoolFlag{Name: "all", Usage: "also import rows marked enabled=false"},
+					&cli.StringFlag{Name: "country", Usage: "only rows for `CC` (ISO 3166-1 alpha-2, e.g. FR)"},
+				}, serverFlags()...),
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					if cmd.NArg() != 1 {
+						return usagef("give one FILE (or - for stdin)")
+					}
+					seeds, err := readSourceSeeds(cmd.Args().First(), cmd.Bool("all"), cmd.String("country"))
+					if err != nil {
+						return cli.Exit(err.Error(), exitRuntime)
+					}
+					if len(seeds) == 0 {
+						return cli.Exit("no sites to import", exitRuntime)
+					}
+					c, server, err := connect(cmd)
+					if err != nil {
+						return err
+					}
+					defer func() { _ = c.Close() }()
+					res, err := c.ImportSources(ctx, seeds)
+					if err != nil {
+						return cli.Exit(fmt.Sprintf("import on %s: %v", server, err), exitRuntime)
+					}
+					_, err = fmt.Fprintf(cmd.Root().Writer, "%d added as candidates, %d already known, %d invalid\n", res.Added, res.Existing, res.Invalid)
+					return err
 				},
 			},
 			{
@@ -319,4 +362,78 @@ func watchesCommand() *cli.Command {
 			return nil
 		},
 	}
+}
+
+// readSourceSeeds reads a CSV of sites (a header naming domain or url, and
+// optionally title or name, country and enabled), or a plain list of
+// domains or URLs, one per line.
+func readSourceSeeds(path string, all bool, country string) ([]client.SourceSeed, error) {
+	var r io.Reader = os.Stdin
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		r = f
+	}
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	country = strings.ToUpper(strings.TrimSpace(country))
+	first, _, _ := strings.Cut(string(data), "\n")
+	if !strings.Contains(first, ",") {
+		var out []client.SourceSeed
+		for line := range strings.Lines(string(data)) {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			out = append(out, client.SourceSeed{URL: line})
+		}
+		return out, nil
+	}
+	cr := csv.NewReader(strings.NewReader(string(data)))
+	cr.FieldsPerRecord = -1
+	rows, err := cr.ReadAll()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	col := map[string]int{}
+	for i, h := range rows[0] {
+		col[strings.ToLower(strings.TrimSpace(h))] = i
+	}
+	get := func(row []string, names ...string) string {
+		for _, n := range names {
+			if i, ok := col[n]; ok && i < len(row) {
+				return strings.TrimSpace(row[i])
+			}
+		}
+		return ""
+	}
+	if _, ok := col["url"]; !ok {
+		if _, ok := col["domain"]; !ok {
+			return nil, fmt.Errorf("%s: the header names no domain or url column", path)
+		}
+	}
+	var out []client.SourceSeed
+	for _, row := range rows[1:] {
+		if !all && strings.EqualFold(get(row, "enabled"), "false") {
+			continue
+		}
+		cc := get(row, "country")
+		if country != "" && !strings.EqualFold(cc, country) {
+			continue
+		}
+		u := get(row, "url")
+		if u == "" {
+			u = get(row, "domain")
+		}
+		if u == "" {
+			continue
+		}
+		out = append(out, client.SourceSeed{URL: u, Name: get(row, "title", "name"), Country: cc})
+	}
+	return out, nil
 }
