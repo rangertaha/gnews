@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -625,5 +626,48 @@ func TestSearchSaveAndSources(t *testing.T) {
 	}
 	if r := runCLI(t, "", "sources", "remove", "gazette.example"); r.code != exitRuntime {
 		t.Errorf("remove twice: exit %d", r.code)
+	}
+}
+
+// news backfill downloads, extracts and saves the stories a site's archive
+// sitemaps list for the window, and only those.
+func TestBackfillCommand(t *testing.T) {
+	var base string
+	var sb strings.Builder
+	for i := range 30 {
+		fmt.Fprintf(&sb, "<p>The council said on Monday that part %d of the harbour plan would be put to a vote in the spring, after a long debate.</p>", i)
+	}
+	body := sb.String()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/":
+			_, _ = w.Write([]byte(`<html><body><a href="/news/today-big-story-here">Today</a></body></html>`))
+		case r.URL.Path == "/robots.txt":
+			fmt.Fprintf(w, "Sitemap: %s/sitemaps/index.xml\n", base)
+		case r.URL.Path == "/sitemaps/index.xml":
+			fmt.Fprintf(w, `<sitemapindex><sitemap><loc>%[1]s/sitemaps/2026-09.xml</loc></sitemap><sitemap><loc>%[1]s/sitemaps/2026-10.xml</loc></sitemap></sitemapindex>`, base)
+		case r.URL.Path == "/sitemaps/2026-09.xml":
+			fmt.Fprintf(w, `<urlset><url><loc>%[1]s/news/2026/09/10/harbour-plan</loc><lastmod>2026-09-10T08:00:00Z</lastmod></url></urlset>`, base)
+		case r.URL.Path == "/sitemaps/2026-10.xml":
+			fmt.Fprintf(w, `<urlset><url><loc>%[1]s/news/2026/10/02/october-story</loc><lastmod>2026-10-02T08:00:00Z</lastmod></url></urlset>`, base)
+		case strings.HasPrefix(r.URL.Path, "/news/"):
+			fmt.Fprintf(w, `<html><head><title>Harbour plan</title></head><body><article><h1>Harbour plan</h1>%s</article></body></html>`, body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+	db := filepath.Join(t.TempDir(), "news.db")
+
+	if r := runCLI(t, "", "backfill", base); r.code == 0 || !strings.Contains(r.stderr, "--since") {
+		t.Errorf("backfill without --since: code %d, %q", r.code, r.stderr)
+	}
+	r := runCLI(t, "", "backfill", base, "--since", "2026-09-01", "--until", "2026-10-01", "--skip-nlp", "--db", db, "-of", "json")
+	mustOK(t, r)
+	r = runCLI(t, "", "db", "list", "--db", db, "-of", "json")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "/news/2026/09/10/harbour-plan") || strings.Contains(r.stdout, "october-story") || strings.Contains(r.stdout, "today-big-story") {
+		t.Errorf("saved:\n%s", r.stdout)
 	}
 }

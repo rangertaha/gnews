@@ -89,6 +89,25 @@ type BuildOptions struct {
 	// say). When given, they are read and the usual feed paths (/feed,
 	// /rss, ...) are not guessed; feeds the pages declare are still read.
 	KnownFeeds []string
+	// Since and Until make the build a backfill of the stories published
+	// in [Since, Until) (Until zero: up to now). The site's archive
+	// sitemaps, the monthly or daily ones a normal build skips as old, are
+	// read for the window, and only links dated inside it (by a sitemap, a
+	// feed or the URL) are kept: undated links, almost always current
+	// stories, are dropped. MaxAge and Enough are ignored.
+	Since, Until time.Time
+}
+
+// backfill reports whether opts ask for a window of past stories.
+func (opts BuildOptions) backfill() bool { return !opts.Since.IsZero() }
+
+// window returns the backfill's [from, to) range.
+func (opts BuildOptions) window() (time.Time, time.Time) {
+	to := opts.Until
+	if to.IsZero() {
+		to = time.Now()
+	}
+	return opts.Since, to
 }
 
 // NewSource creates a Source with the default configuration.
@@ -211,7 +230,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	// article, so they come first, and a site whose sitemaps already list
 	// opts.Enough fresh articles is not crawled further.
 	if opts.InputHTML == "" {
-		for _, it := range s.sitemapItems(homeURL, onSite, classifier.IsArticle, opts.MaxAge) {
+		for _, it := range s.sitemapItems(homeURL, onSite, classifier.IsArticle, opts) {
 			add(urls.StripFragment(it.link), "sitemap", it.date, it.title, true)
 		}
 	}
@@ -219,7 +238,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	// section pages unnecessary. The feeds are still found on a site with
 	// none known yet; a site with known feeds has them checked on their own
 	// schedule, so they are not read again here.
-	early := opts.Enough > 0 && s.freshCount(found, opts) >= opts.Enough
+	early := opts.Enough > 0 && !opts.backfill() && s.freshCount(found, opts) >= opts.Enough
 	if early && len(opts.KnownFeeds) > 0 {
 		for _, f := range opts.KnownFeeds {
 			feeds[f] = struct{}{}
@@ -315,11 +334,18 @@ func (s *Source) finish(found map[string]*listing, opts BuildOptions, homeURL st
 	if opts.MaxAge > 0 {
 		cut = time.Now().Add(-opts.MaxAge)
 	}
+	from, to := opts.window()
 	for u, l := range found {
 		if opts.OnlyInPath && !inPath(u, s.URL) {
 			continue
 		}
-		if !cut.IsZero() && !l.date.IsZero() && l.date.Before(cut) {
+		if opts.backfill() {
+			// Only stories dated inside the window; a URL's date is a
+			// whole day, so it counts if the day overlaps.
+			if l.date.IsZero() || !l.date.Before(to) || l.date.Before(from.Truncate(24*time.Hour)) {
+				continue
+			}
+		} else if !cut.IsZero() && !l.date.IsZero() && l.date.Before(cut) {
 			continue
 		}
 		list = append(list, u)

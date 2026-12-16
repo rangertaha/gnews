@@ -22,6 +22,11 @@ const (
 	maxSitemaps     = 12   // sitemap files read per build
 	maxSitemapLinks = 1000 // article links taken from them per build
 	sitemapAge      = 48 * time.Hour
+
+	// A backfill reads a site's archive: many more files and links.
+	maxBackfillSitemaps = 150
+	maxBackfillLinks    = 50000
+	maxBackfillChildren = 100 // children taken from one sitemap index
 )
 
 var sitemapLine = regexp.MustCompile(`(?im)^\s*sitemap:\s*(\S+)`)
@@ -55,13 +60,21 @@ func sitemapDate(s string) time.Time {
 
 // sitemapItems reads the sitemaps of the site at home (those robots.txt
 // lists, and /sitemap.xml and /news-sitemap.xml) and returns the article
-// links they date within maxAge (48 hours when maxAge is 0), newest first.
-// News-sitemap entries count as articles; others must look like one.
-func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle func(string) bool, maxAge time.Duration) []feedItem {
+// links they date within opts.MaxAge (48 hours when 0), or in a backfill's
+// window, newest first. News-sitemap entries count as articles; others
+// must look like one.
+func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle func(string) bool, opts BuildOptions) []feedItem {
+	maxAge := opts.MaxAge
 	if maxAge <= 0 {
 		maxAge = sitemapAge
 	}
-	cutoff := time.Now().Add(-maxAge)
+	cutoff, upper := time.Now().Add(-maxAge), time.Now().Add(24*time.Hour)
+	readMax, linkMax := maxSitemaps, maxSitemapLinks
+	backfill := opts.backfill()
+	if backfill {
+		cutoff, upper = opts.window()
+		readMax, linkMax = maxBackfillSitemaps, maxBackfillLinks
+	}
 	section := sitemapSection(s.URL)
 	queue := []string{}
 	if r, err := newFetcher(s.cfg).fetch(urls.Resolve(home, "/robots.txt")); err == nil && r.StatusCode < 400 {
@@ -79,16 +92,16 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 
 	var items []feedItem
 	seen := map[string]bool{}
-	for read := 0; len(queue) > 0 && read < maxSitemaps; {
+	for read := 0; len(queue) > 0 && read < readMax; {
 		u := queue[0]
 		queue = queue[1:]
 		if seen[u] || strings.HasSuffix(strings.ToLower(u), ".gz") || !onSite(u) {
 			continue
 		}
-		if low := strings.ToLower(u); !strings.Contains(low, "news") && (notStories.MatchString(low) || datedBefore(low, cutoff)) {
-			continue // lists authors, tags, sections, or an earlier month's stories
+		if low := strings.ToLower(u); !strings.Contains(low, "news") && (notStories.MatchString(low) || datedBefore(low, cutoff) || datedAfter(low, upper)) {
+			continue // lists authors, tags, sections, or stories outside the window
 		}
-		if len(s.NewsSitemaps) > 0 && !strings.Contains(strings.ToLower(u), "news") {
+		if !backfill && len(s.NewsSitemaps) > 0 && !strings.Contains(strings.ToLower(u), "news") {
 			// A news sitemap already dated the recent stories: the others
 			// list older ones.
 			continue
@@ -105,7 +118,7 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 		}
 		if doc.XMLName.Local == "sitemapindex" {
 			// Its chosen children next, before the other sitemaps listed.
-			queue = append(pickSitemaps(doc, cutoff, section), queue...)
+			queue = append(pickSitemaps(doc, cutoff, upper, section, backfill), queue...)
 			continue
 		}
 		newsFile := false
@@ -122,12 +135,12 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 			if date.IsZero() {
 				date = sitemapDate(e.LastMod)
 			}
-			if date.IsZero() || date.Before(cutoff) || (!news && !isArticle(link)) {
+			if date.IsZero() || date.Before(cutoff) || !date.Before(upper) || (!news && !isArticle(link)) {
 				continue
 			}
-			if d, ok := urlDate(link); ok && d.AddDate(0, 0, 1).Before(cutoff) {
-				// The link is dated: a recent lastmod only means an old story
-				// was touched.
+			if d, ok := urlDate(link); ok && (d.AddDate(0, 0, 1).Before(cutoff) || !d.Before(upper)) {
+				// The link is dated: a lastmod in the window only means a
+				// story from outside it was touched.
 				continue
 			}
 			items = append(items, feedItem{link: link, date: date, title: strings.TrimSpace(e.News.Title)})
@@ -142,8 +155,8 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 		s.NewsSitemaps = slices.DeleteFunc(s.NewsSitemaps, func(u string) bool { return !strings.Contains(strings.ToLower(u), section) })
 	}
 	slices.SortStableFunc(items, func(a, b feedItem) int { return b.date.Compare(a.date) })
-	if len(items) > maxSitemapLinks {
-		items = items[:maxSitemapLinks]
+	if len(items) > linkMax {
+		items = items[:linkMax]
 	}
 	return items
 }
@@ -209,9 +222,9 @@ func urlDate(u string) (time.Time, bool) {
 	return t, err == nil
 }
 
-// datedBefore reports whether a sitemap's name dates it to a month (or
-// day) wholly before cutoff.
-func datedBefore(name string, cutoff time.Time) bool {
+// sitemapPeriod returns the month or day a sitemap's name dates it to, as
+// [start, end); ok is false when the name holds no date.
+func sitemapPeriod(name string) (start, end time.Time, ok bool) {
 	for _, d := range sitemapNameDates {
 		m := d.re.FindStringSubmatch(name)
 		if m == nil {
@@ -221,19 +234,33 @@ func datedBefore(name string, cutoff time.Time) bool {
 		if err != nil {
 			continue
 		}
-		end := t.AddDate(0, 1, 0) // the month's end
 		if d.layout == "2006-01-02" || d.layout == "02-01-2006" {
-			end = t.AddDate(0, 0, 1)
+			return t, t.AddDate(0, 0, 1), true
 		}
-		return end.Before(cutoff)
+		return t, t.AddDate(0, 1, 0), true
 	}
-	return false
+	return time.Time{}, time.Time{}, false
+}
+
+// datedBefore reports whether a sitemap's name dates it to a month (or
+// day) wholly before cutoff.
+func datedBefore(name string, cutoff time.Time) bool {
+	_, end, ok := sitemapPeriod(name)
+	return ok && !end.After(cutoff) // a period ending at cutoff holds nothing after it
+}
+
+// datedAfter reports whether a sitemap's name dates it to a month (or day)
+// starting at or after upper.
+func datedAfter(name string, upper time.Time) bool {
+	start, _, ok := sitemapPeriod(name)
+	return ok && !start.Before(upper)
 }
 
 // pickSitemaps chooses the child sitemaps of an index worth reading: news
 // ones and those changed since cutoff (or named for this month), newest
-// first.
-func pickSitemaps(doc sitemapDoc, cutoff time.Time, section string) []string {
+// first. In a backfill, the children named for a period in [cutoff, upper),
+// or changed since cutoff, or undated, up to maxBackfillChildren.
+func pickSitemaps(doc sitemapDoc, cutoff, upper time.Time, section string, backfill bool) []string {
 	now := time.Now()
 	month := []string{now.Format("2006-01"), now.Format("2006/01"), now.Format("200601"),
 		strings.ToLower(now.Format("January")) + "-" + strconv.Itoa(now.Year())}
@@ -253,8 +280,23 @@ func pickSitemaps(doc sitemapDoc, cutoff time.Time, section string) []string {
 			continue // video and image sitemaps list no stories
 		case notStories.MatchString(low):
 			continue // authors, sections, tags, elections: no new stories
-		case datedBefore(low, cutoff):
-			continue // named for an earlier month or day
+		case datedBefore(low, cutoff) || datedAfter(low, upper):
+			continue // named for a month or day outside the window
+		case backfill:
+			// The archive: a child named for the window first, then one
+			// changed since its start, then an undated one, which may hold
+			// anything. A child last changed before the window holds none.
+			_, _, named := sitemapPeriod(low)
+			switch {
+			case named:
+				rank = 3
+			case !mod.IsZero() && mod.Before(cutoff):
+				continue
+			case !mod.IsZero():
+				rank = 2
+			default:
+				rank = 1
+			}
 		case strings.Contains(low, "news"):
 			rank = 3
 		case !mod.IsZero() && !mod.Before(cutoff):
@@ -276,8 +318,12 @@ func pickSitemaps(doc sitemapDoc, cutoff time.Time, section string) []string {
 		}
 		return b.mod.Compare(a.mod)
 	})
-	out := make([]string, 0, min(len(kids), 6))
-	for _, k := range kids[:min(len(kids), 6)] {
+	take := 6
+	if backfill {
+		take = maxBackfillChildren
+	}
+	out := make([]string, 0, min(len(kids), take))
+	for _, k := range kids[:min(len(kids), take)] {
 		out = append(out, k.loc)
 	}
 	return out

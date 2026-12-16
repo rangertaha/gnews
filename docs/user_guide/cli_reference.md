@@ -120,11 +120,26 @@ $ news build https://www.bbc.com --download -of jsonl > bbc.jsonl
 | `--only-homepage` | do not visit category pages |
 | `--only-in-path` | only articles under the URL's path |
 | `--memoize`, `--cache-dir DIR` | skip URLs returned by earlier runs |
+| `--since YYYY-MM-DD`, `--until YYYY-MM-DD` | backfill: only stories published in the window, read from the site's archive sitemaps |
 | `--download`, `-d` | download and parse the articles and print them (any article output format) |
 | `--keep-all` | with `--download`, keep pages that fail `IsValidBody` |
 | `--skip-nlp`, `--threads`, `--db`, `-of`, `-o`, network options | as above |
 
 Without `--download`, `-of` is `pretty` (default), `json` or `text` (one URL per line).
+
+### `backfill SITE_URL --since YYYY-MM-DD [--until YYYY-MM-DD]`
+
+```console
+$ news backfill https://www.theguardian.com --since 2026-11-01 --until 2026-12-01 --db news.db
+$ news backfill https://www.dw.com/en --since 2026-12-01 -n 200 -of jsonl > dw.jsonl
+```
+
+Downloads and extracts the stories a site published in a past period. It reads
+the site's archive sitemaps (the monthly or daily ones a normal build skips as
+old) for the window and keeps only stories dated inside it, by their sitemap
+entry, feed item or URL; undated links are dropped. `--until` defaults to now.
+It takes the same options as `build --download`; with `--db` the stories are
+saved, so `news db list --since ...` shows them.
 
 ### `search [WORDS...]`
 

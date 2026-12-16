@@ -324,3 +324,61 @@ func TestBuildListedTitles(t *testing.T) {
 		t.Errorf("listed titles %q", got)
 	}
 }
+
+// A backfill reads the archive sitemaps for its window, and keeps only the
+// stories dated inside it.
+func TestBuildBackfill(t *testing.T) {
+	var base string
+	var fetched sync.Map
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetched.Store(r.URL.Path, true)
+		month := func(m string, days ...int) {
+			_, _ = w.Write([]byte(`<urlset>`))
+			for _, d := range days {
+				fmt.Fprintf(w, `<url><loc>%s/world/2026/%s/%02d/story-%s-%d</loc><lastmod>2026-%s-%02dT10:00:00Z</lastmod></url>`, base, m, d, m, d, m, d)
+			}
+			_, _ = w.Write([]byte(`</urlset>`))
+		}
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`<html><body><a href="/world/today-big-story-here">Today</a>
+				<a href="/world/2026/09/20/linked-story-from-september">Old</a></body></html>`))
+		case "/robots.txt":
+			fmt.Fprintf(w, "Sitemap: %s/sitemap-index.xml\n", base)
+		case "/sitemap-index.xml":
+			fmt.Fprintf(w, `<sitemapindex><sitemap><loc>%[1]s/sitemaps/articles-2026-08.xml</loc></sitemap>
+				<sitemap><loc>%[1]s/sitemaps/articles-2026-09.xml</loc></sitemap>
+				<sitemap><loc>%[1]s/sitemaps/articles-2026-12.xml</loc></sitemap>
+				<sitemap><loc>%[1]s/sitemaps/authors.xml</loc></sitemap></sitemapindex>`, base)
+		case "/sitemaps/articles-2026-08.xml":
+			month("08", 30, 31)
+		case "/sitemaps/articles-2026-09.xml":
+			month("09", 1, 15, 30)
+		case "/sitemaps/articles-2026-12.xml":
+			month("12", 1)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+	s := NewSource(srv.URL)
+	err := s.BuildWith(BuildOptions{OnlyHomepage: true,
+		Since: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), Until: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, a := range s.Articles {
+		got = append(got, strings.TrimPrefix(a.URL, srv.URL))
+	}
+	slices.Sort(got)
+	want := []string{"/world/2026/09/01/story-09-1", "/world/2026/09/15/story-09-15",
+		"/world/2026/09/20/linked-story-from-september", "/world/2026/09/30/story-09-30"}
+	if !slices.Equal(got, want) {
+		t.Errorf("articles %q, want %q", got, want)
+	}
+	for _, p := range []string{"/sitemaps/articles-2026-08.xml", "/sitemaps/articles-2026-12.xml", "/sitemaps/authors.xml"} {
+		if _, ok := fetched.Load(p); ok {
+			t.Errorf("read %s, outside the window", p)
+		}
+	}
+}

@@ -31,6 +31,54 @@ func downloadFlags() []cli.Flag {
 	}
 }
 
+// windowFlags make a build a backfill of a past period.
+func windowFlags() []cli.Flag {
+	return []cli.Flag{
+		&cli.StringFlag{Name: "since", Usage: "backfill: stories published on or after `YYYY-MM-DD`, from the site's archive sitemaps"},
+		&cli.StringFlag{Name: "until", Usage: "backfill: stories published before `YYYY-MM-DD` (default: now)"},
+	}
+}
+
+// buildWindow reads --since and --until.
+func buildWindow(cmd *cli.Command) (since, until time.Time, err error) {
+	if since, err = parseDay(cmd.String("since")); err != nil {
+		return since, until, usagef("--since: %v", err)
+	}
+	if until, err = parseDay(cmd.String("until")); err != nil {
+		return since, until, usagef("--until: %v", err)
+	}
+	if since.IsZero() && !until.IsZero() {
+		return since, until, usagef("--until needs --since")
+	}
+	if !until.IsZero() && !until.After(since) {
+		return since, until, usagef("--until must be after --since")
+	}
+	return since, until, nil
+}
+
+// backfillCommand is build with a window: it downloads, extracts and (with
+// --db) saves a site's stories from a past period.
+func backfillCommand() *cli.Command {
+	b := buildCommand()
+	b.Name, b.Aliases = "backfill", nil
+	b.Usage = "download a news site's stories from a past period, found in its archive sitemaps"
+	b.Description = "Reads the site's sitemaps for the stories published between --since and --until\n" +
+		"(default: now), downloads and extracts them, and prints them or, with --db, saves\n" +
+		"them. Only stories dated inside the window are kept. Example:\n\n" +
+		"   news backfill https://www.theguardian.com --since 2026-11-01 --until 2026-12-01 --db news.db"
+	action := b.Action
+	b.Action = func(ctx context.Context, cmd *cli.Command) error {
+		if cmd.String("since") == "" {
+			return usagef("backfill needs --since YYYY-MM-DD")
+		}
+		if err := cmd.Set("download", "true"); err != nil {
+			return err
+		}
+		return action(ctx, cmd)
+	}
+	return b
+}
+
 func buildCommand() *cli.Command {
 	flags := []cli.Flag{
 		&cli.StringFlag{Name: "language", Aliases: []string{"l"}, Usage: "language `CODE` for parsing articles (default: detect)"},
@@ -42,6 +90,7 @@ func buildCommand() *cli.Command {
 		&cli.BoolFlag{Name: "memoize", Usage: "remember returned URLs and skip them on the next run"},
 		&cli.StringFlag{Name: "cache-dir", Usage: "where --memoize keeps its state (default: user cache dir)"},
 	}
+	flags = append(flags, windowFlags()...)
 	flags = append(flags, downloadFlags()...)
 	return &cli.Command{
 		Name:      "build",
@@ -67,11 +116,17 @@ func buildCommand() *cli.Command {
 			cfg.MemoizeArticles = cmd.Bool("memoize")
 			cfg.CacheDir = cmd.String("cache-dir")
 
+			since, until, err := buildWindow(cmd)
+			if err != nil {
+				return err
+			}
 			s := newspaper.NewSourceWithConfig(site, cfg)
 			err = s.BuildWith(newspaper.BuildOptions{
 				OnlyHomepage: cmd.Bool("only-homepage"),
 				OnlyInPath:   cmd.Bool("only-in-path"),
 				Limit:        cmd.Int("limit"),
+				Since:        since,
+				Until:        until,
 			})
 			if err != nil {
 				return cli.Exit(err.Error(), exitRuntime)
