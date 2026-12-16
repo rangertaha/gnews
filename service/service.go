@@ -185,12 +185,17 @@ func (s *Service) Start() error {
 	return nil
 }
 
-// overdueGap spaces out the overdue jobs started with the service, so a
-// restart does not open every site at once.
-var overdueGap = 2 * time.Second
+// overdueGap spaces out the overdue jobs started with the service, and at
+// most maxOverdue of them run at once, so a restart with thousands of
+// sources neither opens them all together nor takes hours to start them.
+var (
+	overdueGap = 200 * time.Millisecond
+	maxOverdue = 16
+)
 
 // startOverdue starts the jobs that never ran or missed a scheduled run
-// while the service was down, one every overdueGap, in job order.
+// while the service was down, in job order: one every overdueGap, at most
+// maxOverdue running at once.
 func (s *Service) startOverdue() {
 	last, err := s.store.LastRuns()
 	if err != nil {
@@ -218,6 +223,7 @@ func (s *Service) startOverdue() {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
+		slots := make(chan struct{}, maxOverdue)
 		for i, name := range due {
 			if i > 0 {
 				select {
@@ -226,8 +232,17 @@ func (s *Service) startOverdue() {
 					return
 				}
 			}
-			if err := s.start(name, "overdue"); err != nil && !errors.Is(err, ErrJobRunning) {
-				s.log.Warn("cannot start overdue job", "job", name, "err", err)
+			select {
+			case slots <- struct{}{}:
+			case <-s.runCtx.Done():
+				return
+			}
+			release := func() { <-slots }
+			if err := s.startThen(name, "overdue", release); err != nil {
+				release()
+				if !errors.Is(err, ErrJobRunning) {
+					s.log.Warn("cannot start overdue job", "job", name, "err", err)
+				}
 			}
 		}
 	}()
@@ -291,7 +306,11 @@ func (s *Service) RunAll(ctx context.Context) error {
 // ErrJobRunning if the job is already running.
 func (s *Service) RunNow(name string) error { return s.start(name, "api") }
 
-func (s *Service) start(name, trigger string) error {
+func (s *Service) start(name, trigger string) error { return s.startThen(name, trigger, nil) }
+
+// startThen starts a job like start, and calls done (if not nil) when the
+// job's run ends; not when it fails to start.
+func (s *Service) startThen(name, trigger string, done func()) error {
 	js, ok := s.job(name)
 	if !ok {
 		return ErrNoSuchJob
@@ -314,6 +333,9 @@ func (s *Service) start(name, trigger string) error {
 			js.mu.Lock()
 			js.running = false
 			js.mu.Unlock()
+			if done != nil {
+				done()
+			}
 		}()
 		s.run(s.runCtx, js.job, trigger)
 	}()

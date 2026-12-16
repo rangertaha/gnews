@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -474,5 +475,52 @@ func TestRunSavesPaywalledLead(t *testing.T) {
 	page, err := st.ListArticles(store.Query{})
 	if err != nil || len(page) != 1 || !page[0].Paywalled || !strings.HasSuffix(page[0].URL, "harbour-plan-vote-delayed") {
 		t.Fatalf("saved %+v, %v", page, err)
+	}
+}
+
+// At most maxOverdue overdue jobs run at once; the rest wait for a slot.
+func TestRunOverdueCapped(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(150 * time.Millisecond)
+		_, _ = w.Write([]byte(`<html><body><p>Home</p></body></html>`))
+	}))
+	t.Cleanup(slow.Close)
+	var jobs []string
+	for _, n := range []string{"a", "b", "c"} {
+		jobs = append(jobs, fmt.Sprintf("  - {name: %s, site: %q, schedule: '@yearly', only_homepage: true}", n, slow.URL))
+	}
+	cfg := testConfig(t, strings.Join(jobs, "\n"))
+	on := true
+	cfg.RunOverdue = &on
+	overdueGap, maxOverdue = time.Millisecond, 1
+	t.Cleanup(func() { maxOverdue = 16 })
+	s, st := newTestService(t, cfg)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	var runs []store.JobRun
+	for {
+		last, _ := st.LastRuns()
+		runs = runs[:0]
+		for _, n := range []string{"a", "b", "c"} {
+			if r, ok := last[n]; ok && r.FinishedAt != nil {
+				runs = append(runs, r)
+			}
+		}
+		if len(runs) == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of 3 overdue jobs ran", len(runs))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// With one slot, each run starts after the one before it finished.
+	slices.SortFunc(runs, func(x, y store.JobRun) int { return x.StartedAt.Compare(y.StartedAt) })
+	for i := 1; i < len(runs); i++ {
+		if runs[i].StartedAt.Before(*runs[i-1].FinishedAt) {
+			t.Errorf("%s started at %v, before %s finished at %v", runs[i].Job, runs[i].StartedAt, runs[i-1].Job, *runs[i-1].FinishedAt)
+		}
 	}
 }

@@ -64,3 +64,37 @@ func TestGuessedFeedsInTiers(t *testing.T) {
 		}
 	}
 }
+
+// A site whose first sections all fail is not asked for the rest.
+func TestSectionsStopAfterFailures(t *testing.T) {
+	var mu sync.Mutex
+	asked := 0
+	var home strings.Builder
+	home.WriteString("<html><body>")
+	for _, c := range []string{"world", "politics", "business", "sport", "culture", "science", "health", "travel", "opinion", "tech"} {
+		fmt.Fprintf(&home, `<a href="/%s">%s</a>`, c, c)
+	}
+	home.WriteString("</body></html>")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			_, _ = w.Write([]byte(home.String()))
+			return
+		}
+		mu.Lock()
+		if !strings.Contains(r.URL.Path, ".") && r.URL.Path != "/feed" && r.URL.Path != "/feeds" && r.URL.Path != "/rss" {
+			asked++
+		}
+		mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	// The 403s use up 127.0.0.1's one retry under the library's name.
+	t.Cleanup(func() { namedTried.Delete("127.0.0.1"); namedHosts.Delete("127.0.0.1") })
+	cfg := DefaultConfig()
+	cfg.MaxConcurrency = 1
+	s := NewSourceWithConfig(srv.URL, cfg)
+	_ = s.BuildWith(BuildOptions{})
+	if asked > maxSectionFailures {
+		t.Errorf("asked for %d sections of a site refusing them all", asked)
+	}
+}

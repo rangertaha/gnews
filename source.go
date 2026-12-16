@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -260,11 +261,19 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 		if opts.MaxCategories > 0 && len(visit) > opts.MaxCategories {
 			visit = visit[:opts.MaxCategories] // the homepage's most prominent first
 		}
+		// A site whose first sections all fail (blocked, or gone) is not
+		// asked for the rest.
+		var failed, worked atomic.Int32
 		parallel(s.cfg.MaxConcurrency, visit, func(cat string) {
-			r, err := newFetcher(s.cfg).fetch(cat)
-			if err != nil {
+			if worked.Load() == 0 && failed.Load() >= maxSectionFailures {
 				return
 			}
+			r, err := newFetcher(s.cfg).fetch(cat)
+			if err != nil {
+				failed.Add(1)
+				return
+			}
+			worked.Add(1)
 			if doc, err := goquery.NewDocumentFromReader(strings.NewReader(r.HTML)); err == nil {
 				scan(doc, r.FinalURL, false)
 			}
@@ -582,6 +591,10 @@ func feedLinks(doc *goquery.Document, pageURL string) []string {
 	})
 	return out
 }
+
+// maxSectionFailures is how many of a site's sections may fail, with none
+// working, before the rest are skipped.
+const maxSectionFailures = 4
 
 // guessedFeeds are the paths tried for a site that declares no feed, in
 // two tiers: the second (static-site generators' paths) only when the
