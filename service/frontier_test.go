@@ -254,3 +254,31 @@ func TestNextCrawlFollowsScore(t *testing.T) {
 		t.Error("higher score should come round sooner")
 	}
 }
+
+// Sites imported as active into a running service are crawled at once, not
+// at the next scheduled sources run (here a year away).
+func TestImportWakesSources(t *testing.T) {
+	hit := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case hit <- struct{}{}:
+		default:
+		}
+		_, _ = w.Write([]byte(`<html><body><p>Home</p></body></html>`))
+	}))
+	t.Cleanup(srv.Close)
+	cfg := testConfig(t, "  []\nsources: {schedule: '@yearly', only_homepage: true}")
+	s, _ := newTestService(t, cfg)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	added, _, _, err := s.ImportSources([]store.SourceSeed{{URL: srv.URL}}, true)
+	if err != nil || added != 1 {
+		t.Fatalf("import: %d %v", added, err)
+	}
+	select {
+	case <-hit:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the imported site was not crawled")
+	}
+}

@@ -4,6 +4,11 @@
 
 ### Added
 
+- Sites imported or added as active are crawled at once: the sources job
+  starts then instead of waiting for its next scheduled run.
+- The load governor counts a cgroup memory limit (a container, a systemd
+  scope with MemoryMax) as the memory it has, not the machine's.
+
 - The load governor scales every concurrency limit, not only downloads and
   sites: feed checks at once and requests per site at once follow it too
   (per site only downwards, never past `per_host`).
@@ -207,6 +212,14 @@
   the newspaper4k field names.
 
 ### Fixed
+
+- `gnews sources import` reads a plain list whose `#` comment lines contain
+  commas (it took the comment for a CSV header), and skips `#` lines in a
+  CSV.
+
+- `gnews sources import` reads a plain list whose `#` comment lines contain
+  commas (it took the comment for a CSV header), and skips `#` lines in a
+  CSV.
 
 - Bodies no longer carry page furniture: menu and section labels and a
   kicker before the text; date and byline lines ("Publisert: …", "Av …",

@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"testing"
@@ -288,21 +289,28 @@ func TestSourcesRPC(t *testing.T) {
 		t.Errorf("delete twice: %v", err)
 	}
 
-	// Crawling the active sources: the fake site, not the paused one.
-	if err := s.RunNow(SourcesJob); err != nil {
+	// Crawling the active sources: the fake site, not the paused one. The
+	// add above started a run of its own; one more by hand, and once both
+	// end the fake site has been crawled and found its 3 links.
+	if err := s.RunNow(SourcesJob); err != nil && !errors.Is(err, ErrJobRunning) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		runs, _ := st.ListRuns(SourcesJob, 1)
-		if len(runs) == 1 && runs[0].FinishedAt != nil {
-			if runs[0].Error != "" || runs[0].Found != 3 {
-				t.Errorf("sources run = %+v", runs[0])
+		runs, _ := st.ListRuns(SourcesJob, 5)
+		done, found := len(runs) > 0, 0
+		for _, r := range runs {
+			done = done && r.FinishedAt != nil
+			found = max(found, r.Found)
+			if r.FinishedAt != nil && r.Error != "" {
+				t.Errorf("sources run = %+v", r)
 			}
+		}
+		if done && found == 3 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("sources run did not finish")
+			t.Fatalf("sources runs: %+v", runs)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

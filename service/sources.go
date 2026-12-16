@@ -3,6 +3,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -111,7 +112,13 @@ func (s *Service) AddSource(rawURL, name, schedule string) (*store.NewsSource, e
 	if src, err = s.store.SetNewsSourceSchedule(src.Domain, schedule); err != nil {
 		return nil, err
 	}
-	return src, s.syncSourceJobs()
+	if err := s.syncSourceJobs(); err != nil {
+		return src, err
+	}
+	if src.Status == store.SourceActive && schedule == "" {
+		s.wakeSources("added")
+	}
+	return src, nil
 }
 
 // UpdateSource changes a source's status and schedule; nil leaves either
@@ -171,6 +178,24 @@ func (s *Service) ImportSources(seeds []store.SourceSeed, approve bool) (added, 
 	added, existing, invalid, err = s.store.ImportNewsSources(seeds, s.now(), approve)
 	if err == nil {
 		s.log.Info("sources imported", "added", added, "existing", existing, "invalid", invalid, "approved", approve)
+		if approve && added > 0 {
+			s.wakeSources("imported")
+		}
 	}
 	return added, existing, invalid, err
+}
+
+// wakeSources starts a sources run now, when new active sites arrive, rather
+// than leaving them for the next scheduled one. A run in progress, or a
+// service not started, is left alone.
+func (s *Service) wakeSources(trigger string) {
+	s.jobsMu.Lock()
+	started := s.started
+	s.jobsMu.Unlock()
+	if !started {
+		return
+	}
+	if err := s.start(SourcesJob, trigger); err != nil && !errors.Is(err, ErrJobRunning) && !errors.Is(err, ErrNoSuchJob) {
+		s.log.Debug("cannot start the sources job", "err", err)
+	}
 }

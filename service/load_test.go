@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 )
@@ -215,5 +216,38 @@ func TestLoadStepScalesEveryLimit(t *testing.T) {
 	}
 	if r, si, f, ph := limits(); r != 64 || si != 32 || f != 16 || ph != 4 {
 		t.Errorf("room: %d %d %d %d, want 64 32 16 4 (per_host capped)", r, si, f, ph)
+	}
+}
+
+// A memory limit on the service's cgroup (a container, a systemd scope)
+// is its memory, whatever the machine has free.
+func TestCgroupMemoryCaps(t *testing.T) {
+	dir := t.TempDir()
+	self := dir + "/cgroup"
+	root := dir + "/fs"
+	write := func(p, v string) {
+		t.Helper()
+		if err := os.MkdirAll(root+p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(root+p+"/memory.max", []byte(v), 0o600)
+	}
+	write("/user.slice", "max\n")
+	write("/user.slice/run.scope", "4294967296\n")
+	_ = os.WriteFile(root+"/user.slice/run.scope/memory.current", []byte("3221225472\n"), 0o600)
+	_ = os.WriteFile(self, []byte("0::/user.slice/run.scope\n"), 0o600)
+	limit, used := cgroupMemory(self, root)
+	if limit != 4*gib || used != 3*gib {
+		t.Fatalf("limit %d used %d", limit, used)
+	}
+	l := sysLoad{avail: 10 * gib, total: 16 * gib}
+	l.capTo(limit, used)
+	if l.total != 4*gib || l.avail != gib {
+		t.Errorf("capped: total %d avail %d, want 4 GiB and 1 GiB", l.total, l.avail)
+	}
+	l = sysLoad{avail: 10 * gib, total: 16 * gib}
+	l.capTo(cgroupMemory(dir+"/none", root))
+	if l.avail != 10*gib {
+		t.Error("no cgroup changed the reading")
 	}
 }

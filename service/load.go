@@ -72,7 +72,65 @@ func readSysLoad() (l sysLoad, ok bool) {
 			l.load1, _ = strconv.ParseFloat(f[0], 64)
 		}
 	}
+	l.capTo(cgroupMemory("/proc/self/cgroup", "/sys/fs/cgroup"))
 	return l, l.total > 0
+}
+
+// capTo narrows the reading to a cgroup's memory limit: a service in a
+// container or a systemd scope has only that much, however much the
+// machine has free.
+func (l *sysLoad) capTo(limit, used uint64) {
+	if limit == 0 {
+		return
+	}
+	free := uint64(0)
+	if limit > used {
+		free = limit - used
+	}
+	if l.total == 0 || limit < l.total {
+		l.total = limit
+	}
+	if free < l.avail {
+		l.avail = free
+	}
+}
+
+// cgroupMemory is the tightest memory.max of this process's cgroup (v2)
+// and its parents, with that cgroup's memory.current; 0, 0 when there is
+// no limit or no cgroup v2.
+func cgroupMemory(self, root string) (limit, used uint64) {
+	b, err := os.ReadFile(self)
+	if err != nil {
+		return 0, 0
+	}
+	var path string
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "0::"); ok {
+			path = rest
+			break
+		}
+	}
+	if path == "" {
+		return 0, 0
+	}
+	for dir := path; ; {
+		raw, err := os.ReadFile(root + dir + "/memory.max")
+		if err == nil {
+			if v, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64); err == nil && (limit == 0 || v < limit) {
+				cur, _ := os.ReadFile(root + dir + "/memory.current")
+				limit = v
+				used, _ = strconv.ParseUint(strings.TrimSpace(string(cur)), 10, 64)
+			}
+		}
+		if dir == "/" || dir == "" {
+			break
+		}
+		dir = dir[:strings.LastIndex(dir, "/")]
+		if dir == "" {
+			dir = "/"
+		}
+	}
+	return limit, used
 }
 
 // governor turns readings into a share of the configured concurrency.

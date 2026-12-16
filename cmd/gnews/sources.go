@@ -514,7 +514,15 @@ func readSourceSeeds(path string, all bool, country string) ([]client.SourceSeed
 		return nil, err
 	}
 	country = strings.ToUpper(strings.TrimSpace(country))
-	first, _, _ := strings.Cut(string(data), "\n")
+	// A plain list (one site per line, # comments) or a CSV with a header:
+	// the first line that is not blank or a comment tells which.
+	first := ""
+	for line := range strings.Lines(string(data)) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			first = line
+			break
+		}
+	}
 	if !strings.Contains(first, ",") {
 		var out []client.SourceSeed
 		for line := range strings.Lines(string(data)) {
@@ -528,6 +536,7 @@ func readSourceSeeds(path string, all bool, country string) ([]client.SourceSeed
 	}
 	cr := csv.NewReader(strings.NewReader(string(data)))
 	cr.FieldsPerRecord = -1
+	cr.Comment = '#'
 	rows, err := cr.ReadAll()
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
