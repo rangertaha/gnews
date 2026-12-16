@@ -7,7 +7,7 @@
 - `newspaper search [WORDS]` with `--provider`, replacing `newspaper gnews` (kept as a hidden alias); `--publishers` lists the news sites the results come from, most stories first; `newspaper providers` lists the providers
 - News sources: articles a client sends to a server (`AddArticles`, `FetchArticle`) are saved, and their sites become the server's news sources, crawled on the `sources` schedule once `sources.activate_after` articles have come from them; `newspaper sources` (list, add, schedule, approve, pause, reject, remove); a source added from a client can have its own crawl schedule (`--schedule`), run as its own job, the MCP tools `list_sources`, `add_source`, `set_source_status`, `remove_source`, and the matching client methods
 - `newspaper db list -of json` (and jsonl) adds `saved_at`, when each article was saved
-- CI, CodeQL and the newspaper4k comparison run only for tagged releases (and by hand), not on every push
+- CI and CodeQL run only for tagged releases (and by hand), not on every push. The newspaper4k comparison no longer runs in CI; run it locally with `make compare`
 - Crawls read the sitemaps robots.txt lists (and `/news-sitemap.xml`, `/sitemap.xml`) and add the articles they date within `MaxAge` (48 hours if unset). robots.txt rules are no longer obeyed by default (`IgnoreRobotsTxt` defaults to true); `--obey-robots`, `obey_robots: true` in the service, or `IgnoreRobotsTxt = false` turns them on. The docs note the EU text-and-data-mining opt-out (Directive 2019/790, art. 4)
 - Crawls find more of a site's articles: links on the host a site redirects to (abcnews.go.com → abcnews.com) count as its own; article URLs ending in a prefixed id (`/<slug>/a-80229498`) or a page name with an id in the query (`/<slug>/story?id=123`) are recognised; pages named only with site-furniture words (`/data-privacy-settings/privacy-settings-en`) are not
 - A host that resets HTTP/2 requests is fetched over HTTP/1.1, and the robots.txt request sends the same User-Agent as the pages
@@ -34,7 +34,7 @@
 - MCP tool input schemas with enums, formats and limits; bad arguments are rejected before the tool runs
 - `newspaper mcp` reads the servers in `client.yaml` through the client: `search_saved_articles` covers every server as one de-duplicated list (or one, with `server`), `get_saved_article`, `review_article` (read, starred, on every copy), and `list_servers`, `save_article`, `collect_articles`, `list_jobs`, `run_job`; the `catch_up` prompt. Its `--db` flag is gone: extracted articles are no longer saved locally, `save_article` saves them on a server
 - The API's `GetArticle` also finds an article by URL; `client.ArticleByURL` and `Pool.Lookup`
-- A comparison run with newspaper4k on each tagged release, and a benchmark history page in the docs
+- A benchmark history page in the docs, from past newspaper4k comparison runs
 - 14 more labelled comparison fixtures: Arc, Hearst and Next.js layouts, a paywalled teaser, a live blog, a ranked list, and Italian, Portuguese, Dutch, Polish, Russian, Japanese, Turkish and Swedish articles
 
 ### Fixed

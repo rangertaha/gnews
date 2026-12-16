@@ -1,6 +1,6 @@
-"""Render the newspaper4k comparison history (one run per release) as a docs page.
+"""Render the past newspaper4k comparison results as a docs page.
 
-The compare workflow commits one ``history/<date>.json`` summary and one
+Earlier comparison runs committed one ``history/<date>.json`` summary and one
 ``history/<date>.md`` report per run to the ``compare-history`` branch. The
 docs build checks that branch out and points ``COMPARE_HISTORY_DIR`` at its
 ``history`` folder; without it the page says where the history lives.

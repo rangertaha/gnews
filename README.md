@@ -135,7 +135,7 @@ The docs are at [rangertaha.github.io/newspaper](https://rangertaha.github.io/ne
 * Better extraction and NLP with vector-space methods ([#7](https://github.com/rangertaha/newspaper/issues/7))
 * Service with scheduled crawling and an HTTP API ([#9](https://github.com/rangertaha/newspaper/issues/9))
 * TUI for reading the news ([#10](https://github.com/rangertaha/newspaper/issues/10))
-* Bigger fixture set and a comparison run against newspaper4k on each release ([#12](https://github.com/rangertaha/newspaper/issues/12))
+* Bigger fixture set for the newspaper4k comparison (`make compare`, run locally) ([#12](https://github.com/rangertaha/newspaper/issues/12))
 
 ## License
 
