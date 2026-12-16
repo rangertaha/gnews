@@ -66,9 +66,9 @@ func newFetcher(cfg *Config) *fetcher { return &fetcher{cfg: cfg} }
 // newCollector builds a Colly collector configured from cfg. A fresh collector
 // per fetch keeps per-request callbacks from colliding across concurrent
 // downloads.
-func newCollector(cfg *Config, opts ...colly.CollectorOption) *colly.Collector {
+func newCollector(cfg *Config, host string, opts ...colly.CollectorOption) *colly.Collector {
 	opts = append([]colly.CollectorOption{
-		colly.UserAgent(robotsAgent(cfg.UserAgent)),
+		colly.UserAgent(robotsAgent(cfg.UserAgent, host)),
 		colly.MaxBodySize(int(cfg.MaxBytes)),
 	}, opts...)
 	c := colly.NewCollector(opts...)
@@ -122,7 +122,11 @@ func (f *fetcher) fetch(rawURL string) (*fetchResult, error) {
 		return &fetchResult{HTML: string(data), FinalURL: rawURL, StatusCode: 200}, nil
 	}
 
-	c := newCollector(f.cfg)
+	host := ""
+	if u, err := url.Parse(rawURL); err == nil {
+		host = u.Hostname()
+	}
+	c := newCollector(f.cfg, host)
 	c.ParseHTTPErrorResponse = true // we judge the status ourselves
 
 	res := &fetchResult{}

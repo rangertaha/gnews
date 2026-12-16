@@ -17,9 +17,8 @@ type Config struct {
 	// sends a current desktop browser's User-Agent, one per host
 	// (BrowserUserAgents). UserAgentNamed sends the library's own
 	// ("newspaper-go/<version> (+https://github.com/rangertaha/newspaper)");
-	// any other value is sent as given. robots.txt rules are checked under
-	// the library's own name with random or named, and under the given
-	// value otherwise.
+	// any other value is sent as given. robots.txt is fetched with, and its
+	// rules looked up under, the same User-Agent as the pages.
 	UserAgent string
 
 	// RequestTimeout bounds a single HTTP fetch end-to-end.
@@ -36,10 +35,14 @@ type Config struct {
 	// per host for the default fetcher. Clones share it.
 	Throttle *HostThrottle
 
-	// IgnoreRobotsTxt disables robots.txt compliance while crawling: Source
-	// builds and the articles they discover. It defaults to false (robots.txt
-	// is respected). An Article you create for a URL yourself is a single
-	// request, not a crawl, and is fetched regardless, as in newspaper4k.
+	// IgnoreRobotsTxt turns off robots.txt rules while crawling: Source
+	// builds and the articles they discover. It defaults to true: robots.txt
+	// is read only for the sitemaps it lists, which Source builds use to find
+	// articles. Set it to false to obey the rules: in the EU, for one,
+	// robots.txt is a machine-readable opt-out from text and data mining
+	// (Directive 2019/790, article 4), and you are responsible for honouring
+	// it where it applies. An Article you create for a URL yourself is a
+	// single request, not a crawl, and is fetched regardless.
 	IgnoreRobotsTxt bool
 
 	// Proxy routes every request through an HTTP(S) or SOCKS5 proxy, e.g.
@@ -169,6 +172,7 @@ const (
 func DefaultConfig() *Config {
 	return &Config{
 		UserAgent:         UserAgentRandom,
+		IgnoreRobotsTxt:   true,
 		RequestTimeout:    20 * time.Second,
 		MaxBytes:          15 << 20, // 15 MiB
 		Headers:           map[string]string{},

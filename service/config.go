@@ -59,7 +59,8 @@ type Politeness struct {
 	Delay       Duration `yaml:"delay"`         // between requests to one host (default 1s)
 	Concurrency int      `yaml:"concurrency"`   // articles downloaded at once per job (default 4)
 	BlockFor    Duration `yaml:"block_for"`     // skip a host this long after bot protection blocks us (default 6h)
-	IgnoreRobot bool     `yaml:"ignore_robots"` // only for sites you may crawl
+	IgnoreRobot bool     `yaml:"ignore_robots"` // deprecated: robots.txt rules are ignored unless obey_robots
+	ObeyRobots  bool     `yaml:"obey_robots"`   // obey robots.txt rules (default: read it only for sitemaps)
 	UserAgent   string   `yaml:"user_agent"`
 	Timeout     Duration `yaml:"timeout"` // per request (default 20s)
 }

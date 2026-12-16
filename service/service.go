@@ -84,7 +84,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	base.MemoizeArticles = false // the database decides what is new
 	base.MaxConcurrency = cfg.Politeness.Concurrency
 	base.RequestTimeout = cfg.Politeness.Timeout.D()
-	base.IgnoreRobotsTxt = cfg.Politeness.IgnoreRobot
+	base.IgnoreRobotsTxt = !cfg.Politeness.ObeyRobots
 	if cfg.Politeness.UserAgent != "" {
 		base.UserAgent = cfg.Politeness.UserAgent
 	}

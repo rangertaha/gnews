@@ -25,8 +25,8 @@ What it does on each run of a job:
 2. Drop the URLs already in the database, those waiting for a retry, those it
    gave up on, and those on hosts that recently blocked it. Keep at most the
    job's `limit` of the rest.
-3. Download them, a few at a time per job and per host, respecting
-   `robots.txt`. Timeouts, HTTP 429 and 5xx responses are retried with
+3. Download them, a few at a time per job and per host (robots.txt rules
+   only with `politeness: {obey_robots: true}`). Timeouts, HTTP 429 and 5xx responses are retried with
    exponential backoff.
 4. Parse them, run NLP (keywords, summary, entities) unless `nlp: false`, and
    save the ones that are full articles.

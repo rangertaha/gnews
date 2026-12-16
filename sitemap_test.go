@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+
+package newspaper
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBuildReadsSitemaps(t *testing.T) {
+	fresh := time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)
+	old := time.Now().Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	var base string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/robots.txt":
+			fmt.Fprintf(w, "User-agent: *\nDisallow: /\n\nSitemap: %s/index.xml\n", base)
+		case "/index.xml":
+			fmt.Fprintf(w, `<sitemapindex><sitemap><loc>%s/sitemaps/news.xml</loc></sitemap>`+
+				`<sitemap><loc>%s/sitemaps/2019.xml</loc><lastmod>2019-01-01</lastmod></sitemap></sitemapindex>`, base, base)
+		case "/sitemaps/news.xml":
+			fmt.Fprintf(w, `<urlset xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">`+
+				`<url><loc>%s/world/storm-hits-the-coast</loc><news:news><news:publication_date>%s</news:publication_date></news:news></url>`+
+				`<url><loc>%s/world/last-months-story-here</loc><news:news><news:publication_date>%s</news:publication_date></news:news></url>`+
+				`<url><loc>https://elsewhere.example/a-b-c-story</loc><news:news><news:publication_date>%s</news:publication_date></news:news></url>`+
+				`</urlset>`, base, fresh, base, old, fresh)
+		case "/sitemaps/2019.xml":
+			t.Error("read a sitemap last changed in 2019")
+		default:
+			_, _ = w.Write([]byte(`<html><body><a href="/world">World</a></body></html>`))
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+
+	// The default ignores robots.txt rules (Disallow: /) and reads its
+	// sitemaps.
+	s := NewSource(srv.URL)
+	if err := s.BuildWith(BuildOptions{OnlyHomepage: true}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, a := range s.Articles {
+		got = append(got, strings.TrimPrefix(a.URL, srv.URL))
+	}
+	if !slices.Equal(got, []string{"/world/storm-hits-the-coast"}) {
+		t.Errorf("articles = %q, want only the fresh, on-site news-sitemap entry", got)
+	}
+
+	// Obeying the rules, Disallow: / leaves nothing to crawl.
+	cfg := DefaultConfig()
+	cfg.IgnoreRobotsTxt = false
+	s = NewSourceWithConfig(srv.URL, cfg)
+	if err := s.BuildWith(BuildOptions{OnlyHomepage: true}); err == nil && len(s.Articles) > 0 {
+		t.Errorf("obeying robots.txt, got %d articles", len(s.Articles))
+	}
+}
+
+func TestSitemapDate(t *testing.T) {
+	for in, ok := range map[string]bool{"2026-12-15T10:00:00Z": true, "2026-12-15T10:00+01:00": true, "2026-12-15": true, "yesterday": false} {
+		if got := !sitemapDate(in).IsZero(); got != ok {
+			t.Errorf("%q: %v", in, got)
+		}
+	}
+}

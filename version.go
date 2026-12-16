@@ -54,8 +54,7 @@ func Version() string {
 }
 
 // NamedUserAgent is the library's own User-Agent: its name and version
-// and a link to it. It is sent with Config.UserAgent = UserAgentNamed, and
-// robots.txt rules are always checked under it.
+// and a link to it. It is sent with Config.UserAgent = UserAgentNamed.
 func NamedUserAgent() string {
 	return "newspaper-go/" + Version() + " (+https://github.com/rangertaha/newspaper)"
 }

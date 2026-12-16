@@ -48,11 +48,13 @@ thousands of sockets at once.
 
 ## Politeness
 
-Crawling obeys each site's `robots.txt` (Colly checks it before every request)
-unless `Config.IgnoreRobotsTxt` is set, and `Config.MaxConcurrency` caps the
-requests in flight per host. An article URL you request directly is not checked
-against robots.txt, since nothing is being crawled; this matches newspaper4k.
-The User-Agent identifies the client (`newspaper/<version>`).
+A build reads the site's `robots.txt` for the sitemaps it lists and reads
+those (and `/news-sitemap.xml`, `/sitemap.xml`; index children named for
+news or changed recently first, at most 12 files), keeping the article links
+they date within the build's `MaxAge` (48 hours if unset). Its rules are
+not obeyed unless `Config.IgnoreRobotsTxt` is false, when Colly checks them
+before every request. `Config.MaxConcurrency` caps the requests in flight
+per host. The User-Agent is a current browser's, one per host.
 
 ## Memoization and validity
 

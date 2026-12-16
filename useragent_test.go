@@ -35,16 +35,16 @@ func TestUserAgentFor(t *testing.T) {
 	if got := userAgentFor("my-bot/1", "x.com"); got != "my-bot/1" {
 		t.Errorf("custom = %q", got)
 	}
-	if got := robotsAgent(UserAgentRandom); !strings.HasPrefix(got, "newspaper-go/") {
-		t.Errorf("robots agent for random = %q", got)
+	if got := robotsAgent(UserAgentRandom, "example.com"); got != userAgentFor(UserAgentRandom, "example.com") {
+		t.Errorf("robots agent for random = %q, want the host's browser User-Agent", got)
 	}
-	if got := robotsAgent("my-bot/1"); got != "my-bot/1" {
+	if got := robotsAgent("my-bot/1", "x.com"); got != "my-bot/1" {
 		t.Errorf("robots agent for custom = %q", got)
 	}
 }
 
-// The default sends a browser User-Agent, and crawls obey robots.txt rules
-// written for newspaper-go.
+// The default sends a browser User-Agent, robots.txt included, and crawls
+// obey the rules a browser gets: the * group.
 func TestRandomUserAgentObeysRobots(t *testing.T) {
 	var mu sync.Mutex
 	var agents []string
@@ -54,7 +54,7 @@ func TestRandomUserAgentObeysRobots(t *testing.T) {
 			mu.Lock()
 			robotsUA = r.UserAgent()
 			mu.Unlock()
-			_, _ = w.Write([]byte("User-agent: newspaper-go\nDisallow: /blocked\n\nUser-agent: *\nDisallow:\n"))
+			_, _ = w.Write([]byte("User-agent: newspaper-go\nDisallow: /\n\nUser-agent: *\nDisallow: /blocked\n"))
 			return
 		}
 		mu.Lock()
@@ -68,15 +68,19 @@ func TestRandomUserAgentObeysRobots(t *testing.T) {
 	if err := a.Download(); err != nil {
 		t.Fatal(err)
 	}
-	// Crawls check robots.txt, under newspaper-go.
+	// Crawls check robots.txt as the browser they claim to be: the *
+	// group's rules apply, not newspaper-go's.
 	cfg := DefaultConfig()
 	cfg.IgnoreRobotsTxt = false
-	if err := newCollector(cfg).Visit(srv.URL + "/blocked"); !errors.Is(err, colly.ErrRobotsTxtBlocked) {
-		t.Errorf("crawling a page robots.txt disallows for newspaper-go: %v", err)
+	if err := newCollector(cfg, "127.0.0.1").Visit(srv.URL + "/blocked"); !errors.Is(err, colly.ErrRobotsTxtBlocked) {
+		t.Errorf("crawling a page robots.txt disallows for *: %v", err)
+	}
+	if err := newCollector(cfg, "127.0.0.1").Visit(srv.URL + "/open2"); err != nil {
+		t.Errorf("newspaper-go's rules applied: %v", err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(agents) != 1 || !slices.Contains(BrowserUserAgents, agents[0]) {
+	if len(agents) != 2 || agents[0] != agents[1] || !slices.Contains(BrowserUserAgents, agents[0]) {
 		t.Errorf("page requests sent %q", agents)
 	}
 	// Some sites stall robots.txt requests without a browser's User-Agent.

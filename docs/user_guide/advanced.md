@@ -161,16 +161,23 @@ site, use a browser-based `Downloader` (see
 
 ## robots.txt and politeness
 
-Crawling a site (`Build`, the `build` command, `DownloadArticles`) obeys its
-robots.txt. Downloading an article you name yourself does not consult it,
-because no crawl is involved; this matches newspaper4k. `cfg.IgnoreRobotsTxt`
-switches robots.txt off for crawls.
+By default a crawl (`Build`, the `build` command, `DownloadArticles`) reads
+a site's robots.txt only for the sitemaps it lists, and does not obey its
+rules (`cfg.IgnoreRobotsTxt` is true). The sitemaps, with `/news-sitemap.xml`
+and `/sitemap.xml`, add the articles they date in the last 48 hours (or
+`MaxAge`). Set `cfg.IgnoreRobotsTxt = false` (`--obey-robots`,
+`obey_robots: true` in the service) to obey the rules; robots.txt is then
+read under the same User-Agent the pages are sent. Disallowed paths are
+never used as places to crawl. A 403 or 429 is always respected.
+
+In the EU, robots.txt is a machine-readable opt-out from text and data
+mining (Directive 2019/790, article 4): where that applies, you are
+responsible for honouring it, for example with `--obey-robots`.
 
 The default User-Agent is a current desktop browser's, picked at random
-for each site and kept for it (`newspaper.BrowserUserAgents`). robots.txt
-is still checked under the library's own name, `newspaper-go`, so rules a
-site writes for it apply; set `cfg.UserAgent = newspaper.UserAgentNamed`
-to send that name too. Keep `MaxConcurrency` low for sites you don't own.
+for each site and kept for it (`newspaper.BrowserUserAgents`); set
+`cfg.UserAgent = newspaper.UserAgentNamed` to send the library's own name.
+Keep `MaxConcurrency` low for sites you don't own.
 
 ## Body extractors
 

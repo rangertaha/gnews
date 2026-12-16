@@ -215,6 +215,14 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	sort.Strings(good)
 	s.Feeds = good
 
+	// Sitemaps, as robots.txt lists them: news sitemaps date every recent
+	// article.
+	if opts.InputHTML == "" {
+		for _, it := range s.sitemapItems(homeURL, onSite, classifier.IsArticle, opts.MaxAge) {
+			add(urls.StripFragment(it.link), "sitemap", it.date)
+		}
+	}
+
 	list := make([]string, 0, len(found))
 	cut := time.Time{}
 	if opts.MaxAge > 0 {

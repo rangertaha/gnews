@@ -27,16 +27,18 @@ It is almost always bot protection or a JavaScript-only page. See
 
 ## Which User-Agent does it send?
 
-A current desktop browser's, picked at random for each site and kept for it.
-robots.txt is still checked under the library's own name, `newspaper-go`. To
-send that name instead, use `-ua named` (`user_agent: named` in the
+A current desktop browser's, picked at random for each site and kept for it,
+robots.txt requests included. To send the library's own name instead, use `-ua named` (`user_agent: named` in the
 service); any other value is sent as given. Bot-protection services check
 much more than the User-Agent, so neither choice gets past them.
 
 ## Does it respect robots.txt?
 
-Crawls (`build`, sources) do. Downloading a URL you give it explicitly does
-not consult robots.txt, as with newspaper4k and with browsers. See
+Not by default: crawls read robots.txt for the sitemaps it lists, to find
+articles, but don't obey its rules. `--obey-robots` (`obey_robots: true` in
+the service, `cfg.IgnoreRobotsTxt = false` in Go) turns the rules on. In the EU, robots.txt is a machine-readable opt-out from text and data
+mining (Directive 2019/790, article 4): where that applies, you are
+responsible for honouring it, for example with `--obey-robots`. See
 [Advanced](advanced.md#robotstxt-and-politeness).
 
 ## How do I get only new articles from a site each day?

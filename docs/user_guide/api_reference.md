@@ -48,7 +48,7 @@ Python API.
 | `disable_category_cache` | (no category cache) | |
 | | `MaxBytes` | 15 MiB |
 | | `MinBodyWords`, `MinBodySentences` | 300, 7 |
-| | `IgnoreRobotsTxt` | false |
+| | `IgnoreRobotsTxt` | true (robots.txt read only for its sitemaps) |
 | | `CacheDir` | user cache dir |
 | | `Extractor` | `ExtractorDensity` |
 | | `Downloader`, `ContentExtractor`, `MetadataExtractor`, `MediaExtractor`, `Keyworder`, `Summarizer`, `EntityRecognizer`, `TopicModeler`, `URLClassifier` | built-in |

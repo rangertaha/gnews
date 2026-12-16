@@ -90,7 +90,7 @@ The JSON fields are: `url`, `read_more_link`, `language`, `title`, `top_image`,
 | Option | Short | Description |
 |---|---|---|
 | `--header "Name: value"` | `-H` | extra request header; repeatable |
-| `--ignore-robots` | | ignore robots.txt while crawling (`build`); single articles never consult it |
+| `--obey-robots` | | obey robots.txt rules while crawling (`build`); by default robots.txt is read only for its sitemaps |
 | `--threads N` | `-t` | articles downloaded in parallel (default 4) |
 
 ### Content Parsing

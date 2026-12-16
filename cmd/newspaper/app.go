@@ -70,7 +70,8 @@ func networkFlags() []cli.Flag {
 		&cli.StringSliceFlag{Name: "header", Aliases: []string{"H"}, Usage: "extra request header \"Name: value\" (repeatable)"},
 		&cli.BoolFlag{Name: "skip-ssl-verify", Usage: "do not verify TLS certificates"},
 		&cli.BoolFlag{Name: "follow-meta-refresh", Usage: "follow <meta http-equiv=\"refresh\"> redirects"},
-		&cli.BoolFlag{Name: "ignore-robots", Usage: "ignore robots.txt (only for sites you may crawl)"},
+		&cli.BoolFlag{Name: "obey-robots", Usage: "obey robots.txt rules while crawling (default: read it only for sitemaps)"},
+		&cli.BoolFlag{Name: "ignore-robots", Usage: "ignore robots.txt rules (the default)", Hidden: true},
 	}
 }
 
@@ -118,8 +119,11 @@ func configFrom(cmd *cli.Command) (*newspaper.Config, error) {
 	if has("follow-meta-refresh") {
 		cfg.FollowMetaRefresh = cmd.Bool("follow-meta-refresh")
 	}
-	if has("ignore-robots") {
-		cfg.IgnoreRobotsTxt = cmd.Bool("ignore-robots")
+	if has("obey-robots") && cmd.Bool("obey-robots") {
+		cfg.IgnoreRobotsTxt = false
+	}
+	if has("ignore-robots") && cmd.Bool("ignore-robots") {
+		cfg.IgnoreRobotsTxt = true
 	}
 	if has("language") {
 		cfg.Language = cmd.String("language")

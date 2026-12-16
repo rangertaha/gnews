@@ -50,12 +50,10 @@ func userAgentFor(ua, host string) string {
 	return ua
 }
 
-// robotsAgent is the name robots.txt rules are checked under: the library's
-// own name for the random and named settings, so rules a site writes for
-// this crawler apply whatever User-Agent it sends.
-func robotsAgent(ua string) string {
-	if ua == "" || ua == UserAgentRandom || ua == UserAgentNamed {
-		return NamedUserAgent()
-	}
-	return ua
+// robotsAgent is the User-Agent robots.txt rules are looked up under for
+// host: the one its pages are sent. With the random default that is a
+// browser's, so the site's rules for browsers (in practice its * group)
+// apply.
+func robotsAgent(ua, host string) string {
+	return userAgentFor(ua, host)
 }
