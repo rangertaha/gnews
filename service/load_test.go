@@ -61,7 +61,7 @@ func TestGovernor(t *testing.T) {
 		t.Errorf("off: scale(8) = %d", got)
 	}
 	// An explicit floor.
-	if f := (LoadLimits{MinFreeMemoryMB: 500}).floor(16 * gib); f != 500<<20 {
+	if f := (LoadLimits{MinFreeMemoryMB: 500}).floor(sysLoad{total: 16 * gib}); f != 500<<20 {
 		t.Errorf("floor = %d", f)
 	}
 }
@@ -245,8 +245,14 @@ func TestCgroupMemoryCaps(t *testing.T) {
 	if l.total != 4*gib || l.avail != gib {
 		t.Errorf("capped: total %d avail %d, want 4 GiB and 1 GiB", l.total, l.avail)
 	}
+	if f := (LoadLimits{}).floor(l); f != 4*gib/10 {
+		t.Errorf("floor in a 4 GiB scope = %d, want a tenth of it", f)
+	}
 	l = sysLoad{avail: 10 * gib, total: 16 * gib}
 	l.capTo(cgroupMemory(dir+"/none", root))
+	if f := (LoadLimits{}).floor(l); f != 16*gib/10 {
+		t.Errorf("floor on the machine = %d, want a tenth of 16 GiB", f)
+	}
 	if l.avail != 10*gib {
 		t.Error("no cgroup changed the reading")
 	}

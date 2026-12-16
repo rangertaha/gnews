@@ -7,7 +7,9 @@
 - Sites imported or added as active are crawled at once: the sources job
   starts then instead of waiting for its next scheduled run.
 - The load governor counts a cgroup memory limit (a container, a systemd
-  scope with MemoryMax) as the memory it has, not the machine's.
+  scope with MemoryMax) as the memory it has, not the machine's; its
+  default floor there is a tenth of the limit. `load.max_scale` defaults
+  to 16, so the machine's room, not a fixed cap, sets how far it grows.
 
 - The load governor scales every concurrency limit, not only downloads and
   sites: feed checks at once and requests per site at once follow it too

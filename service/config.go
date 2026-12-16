@@ -469,7 +469,7 @@ func (c *Config) setDefaults() {
 		c.Load.MaxLoadPerCore = 1.5
 	}
 	if c.Load.MaxScale <= 0 {
-		c.Load.MaxScale = 4
+		c.Load.MaxScale = 16
 	}
 	if c.OverdueAtOnce == 0 {
 		c.OverdueAtOnce = 32

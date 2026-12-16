@@ -44,6 +44,7 @@ type sysLoad struct {
 	avail, total uint64  // bytes
 	load1        float64 // 1-minute load average
 	cores        int
+	limited      bool // total is a cgroup's memory limit, not the machine's
 }
 
 // readSysLoad reads /proc; ok is false where there is none (not Linux).
@@ -88,7 +89,7 @@ func (l *sysLoad) capTo(limit, used uint64) {
 		free = limit - used
 	}
 	if l.total == 0 || limit < l.total {
-		l.total = limit
+		l.total, l.limited = limit, true
 	}
 	if free < l.avail {
 		l.avail = free
@@ -151,14 +152,17 @@ func newGovernor(read func() (sysLoad, bool)) *governor {
 }
 
 // floor is the available memory below which the governor backs off.
-func (c LoadLimits) floor(total uint64) uint64 {
+func (c LoadLimits) floor(l sysLoad) uint64 {
 	if c.MinFreeMemoryMB < 0 {
 		return 0
 	}
 	if c.MinFreeMemoryMB > 0 {
 		return uint64(c.MinFreeMemoryMB) << 20
 	}
-	return max(1536<<20, total/10)
+	if l.limited { // a container or scope: its limit is all there is
+		return l.total / 10
+	}
+	return max(1536<<20, l.total/10)
 }
 
 // step takes one reading and updates the share; busy says work is waiting
@@ -172,7 +176,7 @@ func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
 		g.share, g.paused = 1, false
 	} else {
 		g.last = l
-		floor := c.floor(l.total)
+		floor := c.floor(l)
 		over := c.MaxLoadPerCore > 0 && l.load1 > c.MaxLoadPerCore*float64(max(l.cores, 1))
 		switch {
 		case floor > 0 && l.avail < floor/2:
@@ -254,7 +258,7 @@ func (s *Service) loadStep() {
 		s.metrics.loadPauses.Inc()
 		_, _, l := s.load.state()
 		s.log.Warn("memory critically low: pausing new crawls and downloads",
-			"available_mb", l.avail>>20, "floor_mb", s.conf().Load.floor(l.total)>>20)
+			"available_mb", l.avail>>20, "floor_mb", s.conf().Load.floor(l)>>20)
 		debug.FreeOSMemory()
 	}
 	share, paused, l := s.load.state()

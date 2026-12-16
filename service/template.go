@@ -76,7 +76,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 # once; under half the floor new work pauses until memory recovers.
 #   min_free_memory_mb: 0     # 0: the larger of 1536 MB and a tenth of RAM; -1 off
 #   max_load_per_core: 1.5    # 1-minute load average per core; -1 off
-#   max_scale: 4              # with room to spare and work waiting, grow up to 4x the configured numbers
+#   max_scale: 16             # with room to spare and work waiting, grow up to 16x the configured numbers
 
 # Notifications of watch matches (watches are added with gnews watches add).
 # Off by default; matches are recorded either way.

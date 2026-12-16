@@ -553,9 +553,10 @@ Work already running always finishes. The settings apply live:
 
 ```yaml
 load:
-  min_free_memory_mb: 0    # 0: the larger of 1536 MB and a tenth of RAM; -1 off
+  min_free_memory_mb: 0    # 0: the larger of 1536 MB and a tenth of RAM (in a container or
+                           # memory-limited scope, a tenth of its limit); -1 off
   max_load_per_core: 1.5   # -1 off
-  max_scale: 4             # how far past the configured numbers it may grow; 1: never
+  max_scale: 16            # how far past the configured numbers it may grow; 1: never
 ```
 
 Each site gets its own pace too (`politeness.adaptive`, on by default): a site
