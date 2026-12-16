@@ -478,7 +478,7 @@ func TestRunSavesPaywalledLead(t *testing.T) {
 	}
 }
 
-// At most maxOverdue overdue jobs run at once; the rest wait for a slot.
+// At most OverdueAtOnce overdue jobs run at once; the rest wait for a slot.
 func TestRunOverdueCapped(t *testing.T) {
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(150 * time.Millisecond)
@@ -491,9 +491,8 @@ func TestRunOverdueCapped(t *testing.T) {
 	}
 	cfg := testConfig(t, strings.Join(jobs, "\n"))
 	on := true
-	cfg.RunOverdue = &on
-	overdueGap, maxOverdue = time.Millisecond, 1
-	t.Cleanup(func() { maxOverdue = 16 })
+	cfg.RunOverdue, cfg.OverdueAtOnce = &on, 1
+	overdueGap = time.Millisecond
 	s, st := newTestService(t, cfg)
 	if err := s.Start(); err != nil {
 		t.Fatal(err)

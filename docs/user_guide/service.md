@@ -335,8 +335,10 @@ tracks it.
 ### Starting up
 
 When the service starts, jobs that never ran, or whose last run is older than
-their schedule (it was down when one was due), start right away, two seconds
-apart, instead of waiting a whole interval. Set `run_overdue: false` to wait
+their schedule (it was down when one was due), start right away, 200 ms
+apart, instead of waiting a whole interval. At most `overdue_at_once` (default
+32) run at once; the rest start as those finish, so a server with thousands
+of sources doesn't open them all together. Set `run_overdue: false` to wait
 for the schedule.
 
 ### Failures and retries

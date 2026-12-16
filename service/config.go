@@ -54,6 +54,10 @@ type Config struct {
 	// older than their schedule or that never ran (default true), instead of
 	// waiting a whole interval.
 	RunOverdue *bool `yaml:"run_overdue"`
+	// OverdueAtOnce is how many of those jobs run at once (default 32): the
+	// rest start as they finish, so thousands of sources don't all open
+	// together.
+	OverdueAtOnce int `yaml:"overdue_at_once"`
 }
 
 // HTTPCache is the on-disk cache of fetched pages. A page is served from
@@ -377,6 +381,9 @@ func (c *Config) setDefaults() {
 		t := true
 		c.RunOverdue = &t
 	}
+	if c.OverdueAtOnce == 0 {
+		c.OverdueAtOnce = 32
+	}
 	if c.Notify.MaxPerHour == 0 {
 		c.Notify.MaxPerHour = 30
 	}
@@ -438,6 +445,9 @@ func (c *Config) jobDefaults(j *Job) {
 }
 
 func (c *Config) validate() error {
+	if c.OverdueAtOnce < 0 {
+		return errors.New("overdue_at_once must not be negative")
+	}
 	if c.Timezone != "" {
 		if _, err := time.LoadLocation(c.Timezone); err != nil {
 			return fmt.Errorf("timezone %q: %w", c.Timezone, err)

@@ -95,8 +95,10 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   story_topics: 5       # topics per story
 
 # Start, when the service starts, the jobs that never ran or missed a run
-# while it was down, instead of waiting a whole interval.
+# while it was down, instead of waiting a whole interval, at most
+# overdue_at_once of them running at once.
 run_overdue: true
+overdue_at_once: 32
 
 # Jobs crawl a news site on a cron schedule and save the articles not saved
 # yet.

@@ -185,17 +185,14 @@ func (s *Service) Start() error {
 	return nil
 }
 
-// overdueGap spaces out the overdue jobs started with the service, and at
-// most maxOverdue of them run at once, so a restart with thousands of
-// sources neither opens them all together nor takes hours to start them.
-var (
-	overdueGap = 200 * time.Millisecond
-	maxOverdue = 16
-)
+// overdueGap spaces out the overdue jobs started with the service; at most
+// the config's OverdueAtOnce of them run at once. A restart with thousands
+// of sources neither opens them all together nor takes hours to start them.
+var overdueGap = 200 * time.Millisecond
 
 // startOverdue starts the jobs that never ran or missed a scheduled run
 // while the service was down, in job order: one every overdueGap, at most
-// maxOverdue running at once.
+// OverdueAtOnce running at once.
 func (s *Service) startOverdue() {
 	last, err := s.store.LastRuns()
 	if err != nil {
@@ -223,7 +220,7 @@ func (s *Service) startOverdue() {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		slots := make(chan struct{}, maxOverdue)
+		slots := make(chan struct{}, s.cfg.OverdueAtOnce)
 		for i, name := range due {
 			if i > 0 {
 				select {

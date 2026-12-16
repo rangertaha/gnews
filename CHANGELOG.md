@@ -31,9 +31,9 @@
   the density heuristic chose something else, such as a long sidebar bio
   beside a short post. Paragraphs marked one by one mark their common
   container; a page marking several posts is left to the heuristic.
-- Overdue jobs start 200 ms apart (was 2 s), at most 16 running at once: a
-  restart with thousands of sources no longer takes hours to get going, nor
-  opens them all together.
+- Overdue jobs start 200 ms apart (was 2 s), at most `overdue_at_once`
+  (default 32) running at once: a restart with thousands of sources no
+  longer takes hours to get going, nor opens them all together.
 - A site whose first four sections all fail, none working, is not asked for
   the rest of its sections.
 - Links matching a watch get the service's bandwidth first, across all the
