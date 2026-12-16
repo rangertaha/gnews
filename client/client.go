@@ -107,8 +107,16 @@ func New(target string) (*Client, error) {
 	h := &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
 	base := u.String()
 	return &Client{http: h, base: base, target: base,
-		rpc: newspaperv1connect.NewNewspaperServiceClient(h, base, connect.WithProtoJSON())}, nil
+		// JSON over the network, gzipped both ways above compressMin: article
+		// text and lists shrink 4-8 times. (The local socket sends protobuf
+		// uncompressed: no network to save, and gzip would cost CPU.)
+		rpc: newspaperv1connect.NewNewspaperServiceClient(h, base, connect.WithProtoJSON(),
+			connect.WithSendGzip(), connect.WithCompressMinBytes(compressMin))}, nil
 }
+
+// compressMin is the smallest message sent gzipped over the network:
+// smaller ones barely shrink.
+const compressMin = 1024
 
 // LocalSocket is the socket of the newspaper service on this machine: the
 // user's own service if its socket exists, else the system service's.

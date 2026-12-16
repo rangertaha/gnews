@@ -559,7 +559,7 @@ proxy that checks who is asking in front of it.
 Each RPC is a `POST` to `/newspaper.v1.NewspaperService/<RPC>`:
 
 ```console
-$ curl -s -H 'Content-Type: application/json' \
+$ curl -s --compressed -H 'Content-Type: application/json' \
     -d '{"search": "climate", "site": "theguardian.com", "pageSize": 5}' \
     localhost:8080/newspaper.v1.NewspaperService/ListArticles
 $ curl -s -H 'Content-Type: application/json' -d '{"name": "guardian"}' \
@@ -568,6 +568,11 @@ $ grpcurl -plaintext -unix -import-path proto -proto newspaper/v1/newspaper.prot
     -d '{"page_size": 3}' $XDG_RUNTIME_DIR/newspaper/newspaper.sock \
     newspaper.v1.NewspaperService/ListArticles
 ```
+
+Answers over 1 KiB are gzipped for clients that accept it (`curl
+--compressed`, and `news` clients, which also gzip what they send): article
+lists shrink by about 70%. The local socket sends protobuf, which is smaller
+still and not compressed.
 
 Errors are JSON, `{"code": "not_found", "message": "…"}`, with the matching
 HTTP status: `invalid_argument` (400), `not_found` (404),

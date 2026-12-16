@@ -3,6 +3,7 @@
 ## [1.0.0] - Unreleased
 
 ### Added
+- The public HTTP/JSON address gzips answers over 1 KiB for clients that accept it, and `news` clients gzip what they send; a 50-article list shrinks by about 70%
 - Settings change on a running server: `news config set PATH=VALUE`, `news config reset PATH`, `news config` to show them, the `GetConfig`/`UpdateConfig` API calls, and the MCP tools `get_config` and `update_config`. The configuration file keeps the defaults, and changes are stored in the server's database and applied on top of it, at once and at every start. A change is checked whole before it applies, and settings read only at start are listed as waiting for a restart
 - Engine metrics: requests by kind of page, status and cache use; wait and request times; article outcomes; discovery lag; new items per feed check; link-score calibration; missing fields; extraction drift per site
 - Tracing: one trace per article through discover, queue, throttle, fetch, extract, enrich, save and match, sampled (`tracing.sample`, failures always), written as JSON lines (`tracing.file`) and sent as OTLP/HTTP JSON (`tracing.endpoint`)

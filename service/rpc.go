@@ -30,6 +30,9 @@ func (s *Service) rpcHandler() (string, http.Handler) {
 	return newspaperv1connect.NewNewspaperServiceHandler(&rpcAPI{s: s},
 		connect.WithInterceptors(rpcLogger{s.log}),
 		connect.WithReadMaxBytes(maxBody),
+		// Responses over 1 KiB are gzipped for clients that accept it (news
+		// clients over HTTP, curl --compressed); requests may be gzipped.
+		connect.WithCompressMinBytes(1024),
 		connect.WithRecover(func(_ context.Context, spec connect.Spec, _ http.Header, p any) error {
 			s.log.Error("rpc panic", "procedure", spec.Procedure, "panic", p)
 			return newError(connect.CodeInternal, "internal error")
