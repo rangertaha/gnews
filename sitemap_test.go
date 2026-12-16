@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -166,5 +167,47 @@ func TestNewsSection(t *testing.T) {
 		if got := newsSection(u); got != want {
 			t.Errorf("%s: %v", u, got)
 		}
+	}
+}
+
+func TestEnoughSkipsSections(t *testing.T) {
+	fresh := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	var base string
+	var sections atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`<html><head><link rel="alternate" type="application/rss+xml" href="/rss"></head><body><a href="/world">World</a></body></html>`))
+		case "/robots.txt":
+			fmt.Fprintf(w, "Sitemap: %s/news.xml\n", base)
+		case "/news.xml":
+			_, _ = w.Write([]byte(`<urlset xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">`))
+			for i := range 3 {
+				fmt.Fprintf(w, `<url><loc>%s/world/2026/story-number-%d</loc><news:news><news:publication_date>%s</news:publication_date></news:news></url>`, base, i, fresh)
+			}
+			_, _ = w.Write([]byte(`</urlset>`))
+		case "/world":
+			sections.Add(1)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+
+	s := NewSource(srv.URL)
+	if err := s.BuildWith(BuildOptions{Enough: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if sections.Load() != 0 || len(s.Articles) != 3 {
+		t.Errorf("sections visited %d, articles %d: want 0 and 3", sections.Load(), len(s.Articles))
+	}
+	if !slices.Equal(s.Feeds, []string{srv.URL + "/rss"}) {
+		t.Errorf("feeds = %q, want the declared one kept", s.Feeds)
+	}
+	s = NewSource(srv.URL)
+	if err := s.BuildWith(BuildOptions{Enough: 4}); err != nil {
+		t.Fatal(err)
+	}
+	if sections.Load() != 1 {
+		t.Errorf("too few fresh articles: sections visited %d, want 1", sections.Load())
 	}
 }

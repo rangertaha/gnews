@@ -75,6 +75,10 @@ type BuildOptions struct {
 	// MaxAge drops the links dated, by their feed item or their URL, more
 	// than MaxAge ago; 0 keeps them all. Links with no date are kept.
 	MaxAge time.Duration
+	// Enough stops a build early: once the sitemaps (read first) list this
+	// many articles dated in the last two days, no section page is visited
+	// and no feed is read. 0 always crawls the sections and feeds.
+	Enough int
 	// MaxCategories caps the category pages visited, taking them in the
 	// order the homepage links them, its most prominent first; 0 visits
 	// them all.
@@ -196,6 +200,20 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	scan(home, homeURL, true)
 	s.Categories = sortedKeys(cats)
 
+	// Sitemaps, as robots.txt lists them: news sitemaps date every recent
+	// article, so they come first, and a site whose sitemaps already list
+	// opts.Enough fresh articles is not crawled further.
+	if opts.InputHTML == "" {
+		for _, it := range s.sitemapItems(homeURL, onSite, classifier.IsArticle, opts.MaxAge) {
+			add(urls.StripFragment(it.link), "sitemap", it.date)
+		}
+	}
+	if opts.Enough > 0 && freshCount(found) >= opts.Enough {
+		// The feeds the pages declare are kept, unread, for later checks.
+		s.Feeds = sortedKeys(feeds)
+		return s.finish(found, opts)
+	}
+
 	if !opts.OnlyHomepage {
 		visit := order
 		if opts.MaxCategories > 0 {
@@ -245,15 +263,23 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	})
 	sort.Strings(good)
 	s.Feeds = good
+	return s.finish(found, opts)
+}
 
-	// Sitemaps, as robots.txt lists them: news sitemaps date every recent
-	// article.
-	if opts.InputHTML == "" {
-		for _, it := range s.sitemapItems(homeURL, onSite, classifier.IsArticle, opts.MaxAge) {
-			add(urls.StripFragment(it.link), "sitemap", it.date)
+// freshCount is the number of links dated in the last two days.
+func freshCount(found map[string]*listing) int {
+	recent := time.Now().UTC().Add(-48 * time.Hour)
+	n := 0
+	for _, l := range found {
+		if !l.date.IsZero() && l.date.After(recent) {
+			n++
 		}
 	}
+	return n
+}
 
+// finish turns the links found into the Source's Articles, freshest first.
+func (s *Source) finish(found map[string]*listing, opts BuildOptions) error {
 	list := make([]string, 0, len(found))
 	cut := time.Time{}
 	if opts.MaxAge > 0 {
