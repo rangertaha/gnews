@@ -3,7 +3,6 @@
 package newspaper
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"mime"
@@ -74,11 +73,7 @@ func newCollector(cfg *Config, opts ...colly.CollectorOption) *colly.Collector {
 	}, opts...)
 	c := colly.NewCollector(opts...)
 
-	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
-	if cfg.InsecureSkipVerify {
-		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // opt-in
-	}
-	c.WithTransport(transport)
+	c.WithTransport(newFallbackTransport(cfg.InsecureSkipVerify, cfg.UserAgent))
 	if cfg.Proxy != "" {
 		if err := c.SetProxy(cfg.Proxy); err != nil {
 			// Fail every request rather than silently connecting directly.
@@ -93,7 +88,7 @@ func newCollector(cfg *Config, opts ...colly.CollectorOption) *colly.Collector {
 	c.OnRequest(func(r *colly.Request) {
 		r.Headers.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 		r.Headers.Set("Accept-Language", "en-US,en;q=0.9")
-		r.Headers.Set("User-Agent", userAgentFor(cfg.UserAgent, r.URL.Host))
+		r.Headers.Set("User-Agent", userAgentFor(cfg.UserAgent, r.URL.Hostname()))
 		if cookie != "" {
 			r.Headers.Set("Cookie", cookie)
 		}

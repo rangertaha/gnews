@@ -48,8 +48,12 @@ func TestUserAgentFor(t *testing.T) {
 func TestRandomUserAgentObeysRobots(t *testing.T) {
 	var mu sync.Mutex
 	var agents []string
+	var robotsUA string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/robots.txt" {
+			mu.Lock()
+			robotsUA = r.UserAgent()
+			mu.Unlock()
 			_, _ = w.Write([]byte("User-agent: newspaper-go\nDisallow: /blocked\n\nUser-agent: *\nDisallow:\n"))
 			return
 		}
@@ -74,5 +78,46 @@ func TestRandomUserAgentObeysRobots(t *testing.T) {
 	defer mu.Unlock()
 	if len(agents) != 1 || !slices.Contains(BrowserUserAgents, agents[0]) {
 		t.Errorf("page requests sent %q", agents)
+	}
+	// Some sites stall robots.txt requests without a browser's User-Agent.
+	if robotsUA != agents[0] {
+		t.Errorf("robots.txt request sent %q, pages %q", robotsUA, agents[0])
+	}
+}
+
+func TestIsHTTP2Reset(t *testing.T) {
+	for msg, want := range map[string]bool{
+		`Get "https://x/robots.txt": stream error: stream ID 1; INTERNAL_ERROR; received from peer`: true,
+		"http2: server sent GOAWAY and closed the connection":                                       true,
+		"dial tcp: connection refused":                                                              false,
+	} {
+		if got := isHTTP2Reset(errors.New(msg)); got != want {
+			t.Errorf("%q: %v", msg, got)
+		}
+	}
+}
+
+// A site whose homepage redirects to another host keeps the links on it.
+func TestBuildFollowsRedirectedHost(t *testing.T) {
+	var target *httptest.Server
+	target = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			return
+		}
+		base := strings.Replace(target.URL, "127.0.0.1", "localhost", 1)
+		_, _ = w.Write([]byte(`<html><body><a href="` + base + `/2026/01/02/council-passes-transit-plan">story</a></body></html>`))
+	}))
+	defer target.Close()
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, strings.Replace(target.URL, "127.0.0.1", "localhost", 1)+r.URL.Path, http.StatusMovedPermanently)
+	}))
+	defer old.Close()
+
+	s := NewSource(old.URL)
+	if err := s.BuildWith(BuildOptions{OnlyHomepage: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Articles) != 1 || !strings.Contains(s.Articles[0].URL, "council-passes-transit-plan") {
+		t.Errorf("articles = %d", len(s.Articles))
 	}
 }

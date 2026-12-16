@@ -88,6 +88,13 @@ func IsArticle(rawURL string) bool {
 			return false
 		}
 	}
+	// A segment made only of site-furniture words is a utility page:
+	// /data-privacy-settings/privacy-settings-en, /terms-of-use.
+	for _, seg := range segments {
+		if utilitySegment(seg) {
+			return false
+		}
+	}
 	// A bare file like sitemap.xml / feed.xml is not an article.
 	if strings.HasSuffix(last, ".xml") || strings.HasSuffix(last, ".json") {
 		return false
@@ -99,13 +106,75 @@ func IsArticle(rawURL string) bool {
 	}
 
 	// Heuristic cue: a long, hyphenated slug (a human-readable headline).
-	slug := strings.TrimSuffix(last, ".html")
-	if strings.Count(slug, "-") >= 2 && len(slug) >= 12 {
+	if isSlug(last) {
 		return true
 	}
 	// Or a trailing numeric story id of reasonable length.
 	if isNumericID(last) {
 		return true
+	}
+	if len(segments) >= 2 {
+		prev := segments[len(segments)-2]
+		// A headline slug followed by a prefixed story id:
+		// /en/germany-votes/a-80229498 (DW).
+		if prefixedIDRe.MatchString(last) && isSlug(prev) {
+			return true
+		}
+		// A headline slug followed by a generic page name and an id in the
+		// query: /US/storm-hits-coast/story?id=138941551 (ABC News).
+		if _, generic := genericPages[strings.ToLower(last)]; generic && isSlug(prev) && queryID(u.Query()) {
+			return true
+		}
+	}
+	return false
+}
+
+// prefixedIDRe matches a story id with a short prefix: a-80229498, ar-123456.
+var prefixedIDRe = regexp.MustCompile(`(?i)^[a-z]{1,10}[-_]\d{5,}$`)
+
+// genericPages are last segments that name the page type, not the story.
+var genericPages = map[string]struct{}{
+	"story": {}, "article": {}, "index.html": {}, "index": {}, "content": {}, "news": {},
+}
+
+// utilityWords make up the names of pages every site has.
+var utilityWords = map[string]struct{}{
+	"privacy": {}, "cookie": {}, "cookies": {}, "settings": {}, "policy": {}, "data": {}, "terms": {},
+	"of": {}, "use": {}, "service": {}, "conditions": {}, "and": {}, "legal": {}, "notice": {},
+	"imprint": {}, "impressum": {}, "accessibility": {}, "help": {}, "faq": {}, "contact": {},
+	"us": {}, "about": {}, "newsletter": {}, "newsletters": {}, "subscribe": {}, "subscription": {},
+	"account": {}, "login": {}, "sign": {}, "in": {}, "up": {}, "manage": {}, "preferences": {},
+	"consent": {}, "en": {}, "de": {}, "fr": {}, "es": {}, "html": {}, "htm": {},
+}
+
+// utilitySegment reports whether a path segment is made only of
+// utilityWords, with at least one that is not a stop word or language.
+func utilitySegment(seg string) bool {
+	words := strings.FieldsFunc(strings.ToLower(seg), func(r rune) bool { return r == '-' || r == '_' || r == '.' })
+	if len(words) < 2 {
+		return false
+	}
+	for _, w := range words {
+		if _, ok := utilityWords[w]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// isSlug reports whether a path segment looks like a headline: long and
+// hyphenated.
+func isSlug(seg string) bool {
+	slug := strings.TrimSuffix(strings.TrimSuffix(seg, ".html"), ".htm")
+	return strings.Count(slug, "-") >= 2 && len(slug) >= 12
+}
+
+// queryID reports whether the query carries a numeric story id.
+func queryID(q url.Values) bool {
+	for _, k := range []string{"id", "storyId", "articleId", "story_id", "article_id"} {
+		if isNumericID(q.Get(k)) {
+			return true
+		}
 	}
 	return false
 }

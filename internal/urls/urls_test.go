@@ -15,6 +15,15 @@ func TestIsArticle(t *testing.T) {
 		"https://example.com/author/jane":                          false,
 		"https://example.com/feed.xml":                             false,
 		"ftp://example.com/2026/03/14/x":                           false,
+		// A slug and then a prefixed id (DW), or a generic page with an id in
+		// the query (ABC News).
+		"https://www.dw.com/en/germany-afd-rise-democracy-test/a-80229498":                       true,
+		"https://abcnews.com/GMA/Culture/avengers-doomsday-post-credit-scene/story?id=138941551": true,
+		"https://www.dw.com/en/top-stories/s-9097":                                               false, // section: short slug
+		"https://abcnews.com/GMA/Culture/avengers-doomsday-post-credit-scene/story":              false, // no id
+		"https://example.com/2026/01/02/eu-privacy-law-passes":                                   true,
+		"https://example.com/news/terms-of-use":                                                  false,
+		"https://www.dw.com/en/data-privacy-settings/privacy-settings-en":                        false,
 	}
 	for in, want := range cases {
 		if got := IsArticle(in); got != want {

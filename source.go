@@ -151,6 +151,11 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 		}
 	}
 	classifier := s.cfg.urlClassifier()
+	// A site that redirects to another host (abcnews.go.com → abcnews.com)
+	// lives on both: links to either are its own.
+	onSite := func(href string) bool {
+		return urls.SameHost(href, s.URL) || urls.SameHost(href, homeURL)
+	}
 	scan := func(doc *goquery.Document, pageURL string, collectCats bool) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -159,7 +164,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 		}
 		doc.Find("a[href]").Each(func(_ int, e *goquery.Selection) {
 			href := urls.Resolve(pageURL, e.AttrOr("href", ""))
-			if href == "" || !urls.SameHost(href, s.URL) {
+			if href == "" || !onSite(href) {
 				return
 			}
 			href = urls.StripFragment(href)
