@@ -4,6 +4,16 @@
 
 ### Added
 
+- `gnews sources import --approve FILE` (`approve` in the `ImportSources` API
+  call) adds the sites active, crawled on the sites schedule, and approves
+  known candidates.
+- A crawl spends little on a site that is not news: once three of its section
+  pages list no new article, the rest are skipped, and feed paths are guessed
+  only on a site that showed articles or whose homepage is too bare to
+  (a page built by script).
+- Named entities: summits, games, cups, wars, elections, festivals and
+  holidays are `EVENT`s; places and institutions (`Middle East`, `Red Sea`,
+  `Supreme Court`, `White House`, `Los Angeles`) are no longer people.
 - Articles record their publisher (JSON-LD `publisher.name`, else
   `og:site_name`, else the domain), and their authors and publisher become
   entities with a role (`author`, `publisher`); a byline naming an
@@ -187,6 +197,16 @@
   the newspaper4k field names.
 
 ### Fixed
+
+- Entity names: page furniture (`Getty Images`, `Independent Membership`,
+  `Get ST`), words glued in front (`However Trump`, `Logoff Donald Trump`), a
+  title inside the name (`G20 Mr Trump`, `Secretary of State Marco Rubio`)
+  and possessives running into the next name (`Trump’s G20`) are cleaned. A
+  byline naming a masthead or the publisher (`The Straits Times`, `DER
+  SPIEGEL`, `Fox News Digital`) is an organisation, whatever the text made of
+  it. A lone surname (`Trump`) resolves to the one person it fits instead of
+  becoming an entity of its own, and such entities are merged into the full
+  name.
 - A site retried after its start page failed lost the retry when the failed run was still finishing as the retry came due; it now tries again after the same wait
 - Feed checks wait for the site's turn like every other request; they had skipped the per-site delay
 - A site's start page is fetched fresh, never from the page cache: a 404 remembered from a passing outage hid the whole site until it expired

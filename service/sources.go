@@ -151,13 +151,13 @@ const maxImport = 50000
 
 // ImportSources adds a list of news sites as candidates: listed, not
 // crawled until approved. Known sites are left as they are.
-func (s *Service) ImportSources(seeds []store.SourceSeed) (added, existing, invalid int, err error) {
+func (s *Service) ImportSources(seeds []store.SourceSeed, approve bool) (added, existing, invalid int, err error) {
 	if len(seeds) > maxImport {
 		return 0, 0, 0, fmt.Errorf("%w: at most %d sites per import", ErrInvalidRequest, maxImport)
 	}
-	added, existing, invalid, err = s.store.ImportNewsSources(seeds, s.now())
+	added, existing, invalid, err = s.store.ImportNewsSources(seeds, s.now(), approve)
 	if err == nil {
-		s.log.Info("sources imported", "added", added, "existing", existing, "invalid", invalid)
+		s.log.Info("sources imported", "added", added, "existing", existing, "invalid", invalid, "approved", approve)
 	}
 	return added, existing, invalid, err
 }

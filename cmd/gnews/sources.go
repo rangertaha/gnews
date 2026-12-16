@@ -124,17 +124,21 @@ func sourcesCommand() *cli.Command {
 			},
 			{
 				Name:      "import",
-				Usage:     "add a list of news sites to a server as candidates (listed, not crawled until approved)",
+				Usage:     "add a list of news sites to a server (candidates, or crawled with --approve)",
 				ArgsUsage: "FILE|-",
 				Description: "FILE is a CSV with a header naming a domain or url column, and optionally\n" +
 					"title (or name), country and enabled columns, or a plain list of domains or URLs,\n" +
 					"one per line (# starts a comment). Rows with enabled=false are skipped unless --all.\n" +
-					"Sites the server already knows keep their status. The repository ships 17,467\n" +
-					"gnews sites, from the gns spider catalogue:\n\n" +
-					"   news sources import deploy/news-sources.csv\n" +
-					"   news sources list --status candidate -of text | head\n" +
-					"   news sources approve lemonde.fr dw.com",
+					"Sites come in as candidates, listed but not crawled until approved; with\n" +
+					"--approve they are active at once and candidates already known are approved.\n" +
+					"Paused and rejected sites keep their status. The repository ships 17,467\n" +
+					"sites, from the gns spider catalogue:\n\n" +
+					"   gnews sources import --approve deploy/news-sources.csv\n" +
+					"   gnews sources import deploy/news-sources.csv\n" +
+					"   gnews sources list --status candidate -of text | head\n" +
+					"   gnews sources approve lemonde.fr dw.com",
 				Flags: append([]cli.Flag{
+					&cli.BoolFlag{Name: "approve", Usage: "add the sites as active: crawled on the sites schedule"},
 					&cli.BoolFlag{Name: "all", Usage: "also import rows marked enabled=false"},
 					&cli.StringFlag{Name: "country", Usage: "only rows for `CC` (ISO 3166-1 alpha-2, e.g. FR)"},
 				}, serverFlags()...),
@@ -154,11 +158,15 @@ func sourcesCommand() *cli.Command {
 						return err
 					}
 					defer func() { _ = c.Close() }()
-					res, err := c.ImportSources(ctx, seeds)
+					res, err := c.ImportSources(ctx, seeds, cmd.Bool("approve"))
 					if err != nil {
 						return cli.Exit(fmt.Sprintf("import on %s: %v", server, err), exitRuntime)
 					}
-					_, err = fmt.Fprintf(cmd.Root().Writer, "%d added as candidates, %d already known, %d invalid\n", res.Added, res.Existing, res.Invalid)
+					as := "as candidates"
+					if cmd.Bool("approve") {
+						as = "as active"
+					}
+					_, err = fmt.Fprintf(cmd.Root().Writer, "%d added %s, %d already known, %d invalid\n", res.Added, as, res.Existing, res.Invalid)
 					return err
 				},
 			},
@@ -326,7 +334,7 @@ func watchesCommand() *cli.Command {
 			&cli.StringSliceFlag{Name: "keyword", Aliases: []string{"k"}, Usage: "a word or phrase to follow (repeat for more)"},
 			&cli.StringFlag{Name: "regex", Usage: "a Go (RE2) regular expression, e.g. '(?i)heat[- ]pumps?'"},
 			&cli.StringSliceFlag{Name: "topic", Aliases: []string{"t"}, Usage: "an IPTC Media Topic, by label (\"election\") or code; narrower topics included"},
-			&cli.StringSliceFlag{Name: "entity", Aliases: []string{"e"}, Usage: "a named entity: \"Name\" or \"TYPE:Name\" (PERSON, ORG, LOCATION, MISC)"},
+			&cli.StringSliceFlag{Name: "entity", Aliases: []string{"e"}, Usage: "a named entity: \"Name\" or \"TYPE:Name\" (PERSON, ORG, LOCATION, EVENT, MISC)"},
 			&cli.StringSliceFlag{Name: "in", Usage: "the parts searched: title, summary, keywords, text (default all)"},
 			&cli.StringSliceFlag{Name: "site", Usage: "only articles from this site (repeat for more)"},
 			&cli.BoolFlag{Name: "notify", Value: true, Usage: "notify its matches"},

@@ -98,3 +98,61 @@ func TestSectionsStopAfterFailures(t *testing.T) {
 		t.Errorf("asked for %d sections of a site refusing them all", asked)
 	}
 }
+
+// A site with plenty of links and no article among them is not news: a few
+// of its sections are read, the rest skipped, and no feed path is guessed.
+// A bare homepage (built by script) still has its feeds guessed.
+func TestYieldBudget(t *testing.T) {
+	serve := func(home string) (*httptest.Server, func() (sections, guesses int)) {
+		var mu sync.Mutex
+		sections, guesses := 0, 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Path
+			mu.Lock()
+			switch {
+			case p == "/":
+				mu.Unlock()
+				_, _ = w.Write([]byte(home))
+				return
+			case p == "/robots.txt" || strings.Contains(p, "sitemap"):
+			case slices.Contains(guessedFeeds[0], p) || slices.Contains(guessedFeeds[1], p):
+				guesses++
+			default:
+				sections++
+			}
+			mu.Unlock()
+			if strings.HasPrefix(p, "/robots") || strings.Contains(p, "sitemap") || slices.Contains(guessedFeeds[0], p) || slices.Contains(guessedFeeds[1], p) {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(`<html><body><a href="/">Home</a><a href="/docs">Docs</a></body></html>`))
+		}))
+		return srv, func() (int, int) { mu.Lock(); defer mu.Unlock(); return sections, guesses }
+	}
+
+	var docs strings.Builder
+	docs.WriteString("<html><body>")
+	for _, c := range []string{"world", "politics", "business", "sport", "culture", "science", "health", "travel", "opinion", "tech", "docs", "guide", "reference", "download", "community", "blog", "about", "pricing", "learn", "tools"} {
+		fmt.Fprintf(&docs, `<a href="/%s">%s</a>`, c, c)
+	}
+	docs.WriteString("</body></html>")
+	srv, counts := serve(docs.String())
+	defer srv.Close()
+	cfg := DefaultConfig()
+	cfg.MaxConcurrency = 1
+	if err := NewSourceWithConfig(srv.URL, cfg).BuildWith(BuildOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if sections, guesses := counts(); sections > sectionProbe || guesses != 0 {
+		t.Errorf("a site with no articles: %d sections read, %d feed paths guessed", sections, guesses)
+	}
+
+	bare, bareCounts := serve(`<html><body><div id="app"></div><a href="/world">World</a></body></html>`)
+	defer bare.Close()
+	if err := NewSourceWithConfig(bare.URL, cfg).BuildWith(BuildOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, guesses := bareCounts(); guesses == 0 {
+		t.Error("a bare homepage had no feed guessed")
+	}
+}

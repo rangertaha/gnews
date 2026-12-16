@@ -99,7 +99,7 @@ func TestImportNewsSources(t *testing.T) {
 	added, existing, invalid, err := s.ImportNewsSources([]SourceSeed{
 		{URL: "lemonde.fr", Name: "Other"}, {URL: "https://www.dw.com/en/", Name: "DW", Country: "de"},
 		{URL: "dw.com"}, {URL: "not a domain"}, {URL: "20minutes.fr", Country: "FR"},
-	}, time.Now())
+	}, time.Now(), false)
 	if err != nil || added != 2 || existing != 2 || invalid != 1 {
 		t.Fatalf("added %d existing %d invalid %d, %v", added, existing, invalid, err)
 	}
@@ -107,6 +107,21 @@ func TestImportNewsSources(t *testing.T) {
 	dw, _ := s.GetNewsSource("dw.com")
 	if lm.Status != SourceActive || lm.Name != "Le Monde" || dw.Status != SourceCandidate || dw.Country != "DE" || dw.Origin != OriginImport {
 		t.Errorf("lemonde %+v\ndw %+v", lm, dw)
+	}
+	// Approving: new sites come in active, known candidates become active,
+	// a paused site stays paused.
+	paused := SourcePaused
+	if _, err := s.SetNewsSourceStatus("lemonde.fr", paused); err != nil {
+		t.Fatal(err)
+	}
+	added, existing, _, err = s.ImportNewsSources([]SourceSeed{{URL: "dw.com"}, {URL: "lemonde.fr"}, {URL: "apnews.com"}}, time.Now(), true)
+	if err != nil || added != 1 || existing != 2 {
+		t.Fatalf("approve: added %d existing %d, %v", added, existing, err)
+	}
+	for d, want := range map[string]string{"dw.com": SourceActive, "apnews.com": SourceActive, "lemonde.fr": SourcePaused} {
+		if got, _ := s.GetNewsSource(d); got.Status != want {
+			t.Errorf("%s: %s, want %s", d, got.Status, want)
+		}
 	}
 }
 

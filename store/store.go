@@ -312,7 +312,7 @@ type Query struct {
 	Watch   string // only articles this watch matched
 	// Entity: only articles mentioning this named entity (a person,
 	// organisation or place), by name, case ignored; EntityType narrows it
-	// to PERSON, ORG, LOCATION or MISC.
+	// to PERSON, ORG, LOCATION, EVENT or MISC.
 	Entity     string
 	EntityType string
 }

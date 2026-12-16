@@ -163,9 +163,9 @@ func (g *rpcAPI) ListEntities(_ context.Context, req *pb.ListEntitiesRequest) (*
 	}
 	typ := strings.ToUpper(strings.TrimSpace(req.GetType()))
 	switch typ {
-	case "", "PERSON", "ORG", "LOCATION", "MISC":
+	case "", "PERSON", "ORG", "LOCATION", "EVENT", "MISC":
 	default:
-		return nil, newError(connect.CodeInvalidArgument, "type must be PERSON, ORG, LOCATION or MISC")
+		return nil, newError(connect.CodeInvalidArgument, "type must be PERSON, ORG, LOCATION, EVENT or MISC")
 	}
 	var ents []store.Entity
 	if search := req.GetSearch(); search != "" {

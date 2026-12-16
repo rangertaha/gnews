@@ -147,7 +147,8 @@ Lists and manages a server's news sources: the sites it crawls on its
 ```console
 $ gnews sources                           # list, on the default server
 $ gnews sources list --status candidate -s home
-$ gnews sources import deploy/news-sources.csv           # 14,344 news sites, as candidates
+$ gnews sources import deploy/news-sources.csv           # 17,467 news sites, as candidates
+$ gnews sources import --approve deploy/news-sources.csv # all of them, crawled from now on
 $ gnews sources import deploy/news-sources.csv --country FR
 $ gnews sources approve heatpumpmonthly.example
 $ gnews sources pause example.com
@@ -169,7 +170,10 @@ but not crawled until you approve them (`gnews sources approve DOMAIN...`),
 so importing thousands of sites does not start thousands of crawls. FILE is
 a CSV whose header names a `domain` or `url` column (and optionally `title`
 or `name`, `country`, `enabled`), or a plain list of domains or URLs, one
-per line. Sites the server already knows keep their status. Rows marked
+per line. Sites the server already knows keep their status. `--approve`
+adds them active instead, crawled on the shared sites schedule, and approves
+the candidates among those it already knows (paused and rejected sites stay
+as they are); the server's load governor paces the crawls. Rows marked
 `enabled=false` are skipped unless `--all`; `--country CC` keeps one
 country's.
 

@@ -66,9 +66,22 @@ func TestBylineType(t *testing.T) {
 	for in, want := range map[string]string{
 		"Jane Reporter": "PERSON", "Associated Press": "ORG", "Reuters Staff": "ORG",
 		"Newsroom": "ORG", "Editorial Board": "ORG", "AP": "ORG", "Pressley Jones": "PERSON",
+		"The Straits Times": "ORG", "DER SPIEGEL": "ORG", "Fox News Digital": "ORG", "Gavin Blackburn": "PERSON",
 	} {
 		if got := BylineType(in); got != want {
 			t.Errorf("BylineType(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// A byline that names the publisher, or that the text took for a person,
+// is an organisation.
+func TestBylineOverridesTextType(t *testing.T) {
+	ents := WithBylines([]Entity{{Text: "Fox News Digital", Type: "PERSON", Count: 2}},
+		[]string{"Fox News Digital", "Le Monde"}, nil, "le monde")
+	for _, e := range ents {
+		if e.Type != "ORG" || e.Role == "" {
+			t.Errorf("%+v: want an ORG with a role", e)
 		}
 	}
 }

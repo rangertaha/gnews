@@ -67,3 +67,46 @@ func TestEntities(t *testing.T) {
 		t.Errorf("expected LOCATION for London, got %v", ents)
 	}
 }
+
+// Names are trimmed of the words glued to them, page furniture is dropped,
+// and events are typed.
+func TestEntityCleaning(t *testing.T) {
+	text := "However Trump said on Monday that talks would go on. Donald Trump met leaders in New York. " +
+		"Reporters followed as the G20 Mr Trump arrived with Kristalina Georgieva. Photo: Getty Images. " +
+		"Get ST app for the latest. Independent Membership offers new ideas. The Olympic Games begin soon in Paris."
+	got := map[string]string{}
+	for _, e := range Entities(text, "en") {
+		got[e.Text] = e.Type
+	}
+	for _, want := range []string{"Trump", "Donald Trump", "New York", "Kristalina Georgieva", "Paris"} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("missing %q in %v", want, got)
+		}
+	}
+	for _, bad := range []string{"However Trump", "G20 Mr Trump", "Getty Images", "Photo Getty Images", "ST", "Get ST", "Independent Membership", "York"} {
+		if _, ok := got[bad]; ok {
+			t.Errorf("kept %q: %v", bad, got)
+		}
+	}
+	more := map[string]string{}
+	for _, e := range Entities("Secretary of State Marco Rubio spoke. Donald Trump’s G20 plan was new. "+
+		"Ships crossed the Red Sea near the Middle East. The Supreme Court ruled and the White House answered. "+
+		"Kanye West sang in Los Angeles before the New Year. Le Monde reported it. The Department said nothing.", "en") {
+		more[e.Text] = e.Type
+	}
+	for name, typ := range map[string]string{"Marco Rubio": TypePerson, "Donald Trump": TypePerson, "Red Sea": TypeLocation,
+		"Middle East": TypeLocation, "Supreme Court": TypeOrg, "White House": TypeOrg, "Kanye West": TypePerson, "Le Monde": "", "Los Angeles": TypeLocation, "New Year": TypeEvent} {
+		got, ok := more[name]
+		if !ok || typ != "" && got != typ {
+			t.Errorf("%q: %q (found %v), want %s in %v", name, got, ok, typ, more)
+		}
+	}
+	for _, bad := range []string{"of State Marco Rubio", "Donald Trump’s", "Donald Trump’s G20", "Department", "Monde"} {
+		if _, ok := more[bad]; ok {
+			t.Errorf("kept %q: %v", bad, more)
+		}
+	}
+	if got["Olympic Games"] != TypeEvent {
+		t.Errorf("Olympic Games: %q, want EVENT (%v)", got["Olympic Games"], got)
+	}
+}

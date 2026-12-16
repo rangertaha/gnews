@@ -193,7 +193,7 @@ func dbCommand() *cli.Command {
 					"PERSON:thune); without, the most mentioned. Then list an entity's articles with\n" +
 					"gnews db list --entity NAME.",
 				Flags: withDB(
-					&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Usage: "PERSON, ORG, LOCATION or MISC"},
+					&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Usage: "PERSON, ORG, LOCATION, EVENT or MISC"},
 					&cli.StringFlag{Name: "since", Usage: "without TEXT: mentions saved on or after `YYYY-MM-DD` (default: a week ago)"},
 					&cli.IntFlag{Name: "limit", Aliases: []string{"n"}, Value: 30, Usage: "maximum entities"},
 					&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "pretty", Usage: "pretty or json"}),
@@ -371,9 +371,9 @@ func dbEntities(_ context.Context, cmd *cli.Command) error {
 	defer func() { _ = st.Close() }()
 	typ := strings.ToUpper(cmd.String("type"))
 	switch typ {
-	case "", "PERSON", "ORG", "LOCATION", "MISC":
+	case "", "PERSON", "ORG", "LOCATION", "EVENT", "MISC":
 	default:
-		return cli.Exit("--type: PERSON, ORG, LOCATION or MISC", exitUsage)
+		return cli.Exit("--type: PERSON, ORG, LOCATION, EVENT or MISC", exitUsage)
 	}
 	var list []store.Entity
 	if text := strings.Join(cmd.Args().Slice(), " "); text != "" {

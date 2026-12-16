@@ -117,10 +117,11 @@ func (s *Store) EntityTopics(entityID uint) ([]EntityTopic, error) {
 // mergeMinCosine and closer than any other by mergeMinLead. It looks at up
 // to limit entities and returns the merges, dropped id to kept id.
 func (s *Store) ReconcileEntities(model string, limit int) (map[uint]uint, error) {
+	// Short names: one word, a person's surname or an acronym. Those
+	// without a vector are merged only when a single full name fits.
 	var shorts []Entity
-	err := s.db.Joins("JOIN vectors v ON v.kind = 'entity' AND v.owner = entities.id AND v.model = ? AND v.count >= ?", model, mergeMinCount).
-		Where(`(entities.type = 'PERSON' AND entities.key NOT LIKE '% %')
-			OR (entities.type IN ('ORG', 'MISC') AND entities.key NOT LIKE '% %' AND length(entities.key) BETWEEN 2 AND 6)`).
+	err := s.db.Where(`(entities.type IN ('PERSON', 'MISC') AND entities.key NOT LIKE '% %')
+			OR (entities.type = 'ORG' AND entities.key NOT LIKE '% %' AND length(entities.key) BETWEEN 2 AND 6)`).
 		Order("entities.articles DESC").Limit(limit).Find(&shorts).Error
 	if err != nil {
 		return nil, err
@@ -129,7 +130,11 @@ func (s *Store) ReconcileEntities(model string, limit int) (map[uint]uint, error
 	for _, sh := range shorts {
 		key := MatchKey(sh.Name, sh.Type)
 		var cands []EntityName
-		if err := s.db.Where("name = ? AND entity <> ? AND type = ?", key, sh.ID, sh.Type).Find(&cands).Error; err != nil {
+		types := []string{sh.Type}
+		if sh.Type == "MISC" { // a lone surname the recogniser could not type
+			types = []string{"MISC", "PERSON"}
+		}
+		if err := s.db.Where("name = ? AND entity <> ? AND type IN ?", key, sh.ID, types).Find(&cands).Error; err != nil {
 			return merged, err
 		}
 		var ids []uint
@@ -154,11 +159,29 @@ func (s *Store) ReconcileEntities(model string, limit int) (map[uint]uint, error
 		if len(ids) == 0 {
 			continue
 		}
+		if len(ids) == 1 {
+			// One full name fits: merge into it when it is the better known.
+			for _, f := range full {
+				if f.ID == ids[0] && f.Articles >= sh.Articles && f.Type != "MISC" {
+					if err := s.MergeEntities(f.ID, sh.ID); err == nil {
+						merged[sh.ID] = f.ID
+					} else if !errors.Is(err, ErrDifferentEntities) {
+						return merged, err
+					}
+				}
+			}
+			if _, done := merged[sh.ID]; done {
+				continue
+			}
+		}
 		vecs, err := s.EntityVectors(model, append(ids, sh.ID))
 		if err != nil {
 			return merged, err
 		}
 		self := vecs[sh.ID]
+		if len(self) == 0 {
+			continue
+		}
 		best, second, bestID := -1.0, -1.0, uint(0)
 		for _, id := range ids {
 			v, ok := vecs[id]

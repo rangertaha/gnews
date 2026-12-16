@@ -46,7 +46,7 @@ $ gnews db delete https://example.com/old-story
 | `-l CODE` | language |
 | `--since`, `--until` | publish date, `YYYY-MM-DD` |
 | `-q WORDS` | title or text contains every word (case-insensitive) |
-| `-e`, `--entity NAME` | mentions this named entity: a name, an alias, or `TYPE:name` (`PERSON`, `ORG`, `LOCATION`, `MISC`), case and punctuation ignored |
+| `-e`, `--entity NAME` | mentions this named entity: a name, an alias, or `TYPE:name` (`PERSON`, `ORG`, `LOCATION`, `EVENT`, `MISC`), case and punctuation ignored |
 | `-n`, `--offset` | page through results |
 | `--order` | `published` (default), `saved` or `title` |
 
@@ -74,15 +74,22 @@ link), `images`, `movies`, `tags`, `keys` (meta keywords), `keywords`,
 `og:site_name`, else the domain.
 
 `entities`, one row per distinct named entity: `id`, `type` (`PERSON`, `ORG`,
-`LOCATION`, `MISC`), `key`, `name`, `title` (role or position),
+`LOCATION`, `EVENT`, `MISC`), `key`, `name`, `title` (role or position),
 `description`, `aliases` (JSON array), `meta` (JSON object, e.g.
 `{"wikidata": "Q1340034"}`), `articles`, `mentions`, `first`, `last`; unique
 on `(type, key)`. `key` is the name lower-cased with dots dropped and every
 run of other punctuation or spacing made one space, so `U.S.` and `US` are one
 entity and `Jean-Luc Picard` is `jean luc picard`. Times are RFC 3339 UTC
 text. Names are cleaned before saving: leading sentence words (`But`, `And`,
-`The`…) and possessive `'s` are stripped; placeholders, lower-case names and
-lone `MISC` words are dropped.
+`The`…), words of links and buttons (`Get`, `Logoff`), a sentence's first
+word when the text writes the rest of the name on its own (`However Trump`
+is `Trump`), a title inside the name (`G20 Mr Trump`) and possessive `'s`
+are stripped; placeholders, lower-case names, lone `MISC` words, unknown
+two-letter capitals and page furniture (`Getty Images`, `Independent
+Membership`, newsletter and subscription promotions) are dropped. A byline
+naming a masthead (`The Straits Times`, `DER SPIEGEL`, `Fox News Digital`) or
+the article's publisher is an organisation, whatever the text made of it.
+Summits, games, cups, wars, elections, festivals and awards are `EVENT`s.
 
 `mentions`: `article`, `entity`, `count`, `role`; one row per entity an
 article names. `role` is `author` for its byline (a person, or an
@@ -121,13 +128,17 @@ Rust:
    0.7 for a short form. Context is the mean of what is known: how close the
    article's embedding is to the entity's, how alike their topics are, and
    how many of the article's other entities have appeared with it.
-4. The article's name links to the best candidate when it scores at least
+4. A lone surname ("Trump"), a person or untyped, links to the one person
+   among the candidates whose full name ends in it ("Donald Trump"); with
+   two such people ("Johnson") it goes on to scoring.
+5. The article's name links to the best candidate when it scores at least
    0.6 and leads the next by 0.1, or when it is the same full name with the
    same type. Otherwise a new entity is made, with its surname, initials or
    acronym recorded as short forms.
 
-Later, once embeddings exist, a short-name entity ("Starmer") whose vector
-is clearly that of one full name it fits ("Keir Starmer") is merged into it.
+Later, a short-name entity ("Starmer") is merged into the one full name it
+fits ("Keir Starmer") when that is the better known; with several, once
+embeddings exist, into the one whose vector is clearly its own.
 Entities with different Wikidata ids never merge.
 
 List fields are stored as JSON text, so SQLite's JSON functions work on them:

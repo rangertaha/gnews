@@ -77,6 +77,7 @@ type resolveCase struct {
 func person(n string) newspaper.Entity { return newspaper.Entity{Text: n, Type: "PERSON", Count: 1} }
 func org(n string) newspaper.Entity    { return newspaper.Entity{Text: n, Type: "ORG", Count: 1} }
 func place(n string) newspaper.Entity  { return newspaper.Entity{Text: n, Type: "LOCATION", Count: 1} }
+func misc(n string) newspaper.Entity   { return newspaper.Entity{Text: n, Type: "MISC", Count: 1} }
 
 // The resolution gold set: articles saved in order, each name checked
 // against the entity it must resolve to. It covers short forms in and
@@ -108,6 +109,17 @@ var resolveGold = []resolveCase{
 	{url: "https://a.example/12", authors: []string{"Jane Doe", "Associated Press"}, pub: "Example News",
 		ents: []newspaper.Entity{person("Jane Doe")},
 		want: map[string]string{"Jane Doe": "Jane Doe", "Associated Press": "Associated Press", "Example News": "Example News"}},
+	// A lone surname, typed or not, is the one person it fits; a masthead
+	// byline is the publisher, an organisation.
+	{url: "https://a.example/13", ents: []newspaper.Entity{person("Donald Trump"), place("Washington")},
+		want: map[string]string{"Donald Trump": "Donald Trump"}},
+	{url: "https://a.example/14", ents: []newspaper.Entity{misc("Trump"), place("Moscow")},
+		want: map[string]string{"Trump": "Donald Trump"}},
+	{url: "https://a.example/15", ents: []newspaper.Entity{person("Trump")},
+		want: map[string]string{"Trump": "Donald Trump"}},
+	{url: "https://a.example/16", authors: []string{"The Straits Times"}, pub: "The Straits Times",
+		ents: []newspaper.Entity{person("Straits Times"), place("Singapore")},
+		want: map[string]string{"The Straits Times": "Straits Times"}},
 }
 
 func TestResolveGold(t *testing.T) {
@@ -144,7 +156,7 @@ func TestResolveGold(t *testing.T) {
 	t.Logf("resolution: %d of %d names resolved right", right, total)
 
 	// One entity per real thing: no stray short-form entities.
-	for _, stray := range []string{"Biden", "Smith", "WHO", "Emmanuel Macron"} {
+	for _, stray := range []string{"Biden", "Smith", "WHO", "Emmanuel Macron", "Trump"} {
 		var n int64
 		s.db.Model(&Entity{}).Where("name = ?", stray).Count(&n)
 		if n != 0 {
@@ -164,6 +176,10 @@ func TestResolveGold(t *testing.T) {
 	var ap Entity
 	if err := s.db.Where("name = ?", "Associated Press").First(&ap).Error; err != nil || ap.Type != "ORG" {
 		t.Errorf("an agency byline is an ORG: %+v, %v", ap, err)
+	}
+	var st Entity
+	if err := s.db.Where("name = ?", "Straits Times").First(&st).Error; err != nil || st.Type != "ORG" {
+		t.Errorf("a masthead byline is an ORG: %+v, %v", st, err)
 	}
 }
 

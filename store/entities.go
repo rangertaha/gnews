@@ -13,7 +13,7 @@ import (
 // with newspaper-rs: the same columns, keys (EntityKey) and time format.
 type Entity struct {
 	ID          uint           `gorm:"primaryKey" json:"id"`
-	Type        string         `gorm:"uniqueIndex:idx_entity_key;not null" json:"type"` // PERSON, ORG, LOCATION or MISC
+	Type        string         `gorm:"uniqueIndex:idx_entity_key;not null" json:"type"` // PERSON, ORG, LOCATION, EVENT or MISC
 	Key         string         `gorm:"uniqueIndex:idx_entity_key;not null" json:"key"`  // EntityKey(name)
 	Name        string         `gorm:"not null" json:"name"`                            // display name, as most recently written
 	Title       string         `json:"title"`                                           // role or position, e.g. "Senate majority leader"
@@ -49,11 +49,11 @@ func EntityKey(name string) string {
 }
 
 // ParseEntityQuery splits an entity query, "name" or "TYPE:name" (TYPE one
-// of PERSON, ORG, LOCATION, MISC, case ignored), into its key and type.
+// of PERSON, ORG, LOCATION, EVENT, MISC, case ignored), into its key and type.
 func ParseEntityQuery(q string) (key, typ string) {
 	if t, name, ok := strings.Cut(q, ":"); ok {
 		switch u := strings.ToUpper(strings.TrimSpace(t)); u {
-		case "PERSON", "ORG", "LOCATION", "MISC":
+		case "PERSON", "ORG", "LOCATION", "EVENT", "MISC":
 			return EntityKey(name), u
 		}
 	}

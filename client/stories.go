@@ -57,7 +57,7 @@ type StoryTopic struct {
 type NamedEntity struct {
 	ID          uint64
 	Name        string
-	Type        string // PERSON, ORG, LOCATION or MISC
+	Type        string // PERSON, ORG, LOCATION, EVENT or MISC
 	Title       string // role or position
 	Description string
 	Aliases     []string

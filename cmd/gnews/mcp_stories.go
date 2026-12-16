@@ -40,7 +40,7 @@ type storyTopicOut struct {
 
 type namedEntityOut struct {
 	Name        string         `json:"name"`
-	Type        string         `json:"type" jsonschema:"PERSON, ORG, LOCATION or MISC"`
+	Type        string         `json:"type" jsonschema:"PERSON, ORG, LOCATION, EVENT or MISC"`
 	Title       string         `json:"title,omitempty" jsonschema:"role or position"`
 	Description string         `json:"description,omitempty"`
 	Aliases     []string       `json:"aliases,omitempty"`
@@ -90,7 +90,7 @@ type getStoryIn struct {
 
 type findEntitiesIn struct {
 	Search string `json:"search,omitempty" jsonschema:"part of the name or an alias, case ignored (TYPE:part narrows the type); empty for the most mentioned"`
-	Type   string `json:"type,omitempty" jsonschema:"PERSON, ORG, LOCATION or MISC"`
+	Type   string `json:"type,omitempty" jsonschema:"PERSON, ORG, LOCATION, EVENT or MISC"`
 	Since  string `json:"since,omitempty" jsonschema:"without search: count mentions in articles saved on or after YYYY-MM-DD (default: a week ago)"`
 	Server string `json:"server,omitempty" jsonschema:"one server's name from list_servers; default: every server"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"maximum results (default 20)"`
@@ -151,10 +151,10 @@ func clientEntityOut(e *client.NamedEntity, server string) namedEntityOut {
 
 func entityTypeOK(t string) (string, error) {
 	switch u := strings.ToUpper(t); u {
-	case "", "PERSON", "ORG", "LOCATION", "MISC":
+	case "", "PERSON", "ORG", "LOCATION", "EVENT", "MISC":
 		return u, nil
 	}
-	return "", fmt.Errorf("type %q: want PERSON, ORG, LOCATION or MISC", t)
+	return "", fmt.Errorf("type %q: want PERSON, ORG, LOCATION, EVENT or MISC", t)
 }
 
 // eachServer calls f with each server named (all when name is "" or "*"),
@@ -435,7 +435,7 @@ func (t *mcpTools) addStoryTools(srv *mcp.Server) {
 		InputSchema: schemaFor[findEntitiesIn](func(p map[string]*jsonschema.Schema) {
 			p["since"].Format = "date"
 			p["limit"].Minimum, p["limit"].Maximum = minimum(0), ptr(500.0)
-			p["type"].Enum = []any{"PERSON", "ORG", "LOCATION", "MISC"}
+			p["type"].Enum = []any{"PERSON", "ORG", "LOCATION", "EVENT", "MISC"}
 			if !servers {
 				delete(p, "server")
 			}

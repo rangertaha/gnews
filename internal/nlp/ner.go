@@ -14,7 +14,7 @@ import (
 // Entity is a named entity with a coarse type and occurrence count.
 type Entity struct {
 	Text  string
-	Type  string // PERSON, ORG, LOCATION, MISC
+	Type  string // PERSON, ORG, LOCATION, EVENT, MISC
 	Count int
 }
 
@@ -23,6 +23,7 @@ const (
 	TypePerson   = "PERSON"
 	TypeOrg      = "ORG"
 	TypeLocation = "LOCATION"
+	TypeEvent    = "EVENT"
 	TypeMisc     = "MISC"
 )
 
@@ -48,6 +49,7 @@ func Entities(text, lang string) []Entity {
 		count int
 	}
 	acc := map[string]*accum{}
+	lower := lowercaseWords(text) // words the text also writes in lower case
 
 	for _, sentence := range SplitSentences(text) {
 		toks := wordToken.FindAllString(sentence, -1)
@@ -61,7 +63,7 @@ func Entities(text, lang string) []Entity {
 			start := i
 			phrase := []string{toks[i]}
 			j := i + 1
-			for j < len(toks) {
+			for j < len(toks) && !possessive(phrase[len(phrase)-1]) { // "Trump’s G20" is two things
 				if isCapitalized(toks[j]) {
 					phrase = append(phrase, toks[j])
 					j++
@@ -75,14 +77,43 @@ func Entities(text, lang string) []Entity {
 				break
 			}
 
-			before := len(phrase)
-			phrase = trimLeadingDeterminers(phrase)
-			start += before - len(phrase) // keep start at phrase[0]
-			// "Mr Jones" is the entity "Jones"; classify sees the title
-			// just before it and calls it a person.
-			for len(phrase) > 1 && isPersonTitle(phrase[0]) {
+			// Leading words that are not part of the name: a determiner or
+			// byline "By"; a call to action ("Get", "Logoff"); or, at the
+			// start of a sentence, a stopword or a word the text also writes
+			// in lower case ("However Trump", "Seul Donald Trump").
+			for len(phrase) > 1 {
+				w := strings.ToLower(phrase[0])
+				_, det := determiners[w]
+				_, cta := callsToAction[w]
+				// The text writing the rest on its own more often than with
+				// this word ("Trump" against "However Trump") keeps "New
+				// York" and "Le Monde" whole; other stopwords ("In") go.
+				alone := strings.Count(text, strings.Join(phrase[1:], " ")) > strings.Count(text, strings.Join(phrase, " "))
+				opener := start == 0 && (set.Has(w) && !isConnector(w) || (lower[w] || set.Has(w)) && alone)
+				if !det && !cta && !opener {
+					break
+				}
 				phrase = phrase[1:]
 				start++
+			}
+			// "Mr Jones" is the entity "Jones", and so is "G20 Mr Jones":
+			// the name starts after its last title; classify sees the title
+			// just before it and calls it a person.
+			for k := len(phrase) - 2; k >= 0; k-- {
+				if isPersonTitle(phrase[k]) {
+					start += k + 1
+					phrase = phrase[k+1:]
+					// "Secretary of State Marco Rubio": the title goes on
+					// with "of State"; the name is its last two words.
+					if len(phrase) > 2 && isConnector(phrase[0]) {
+						start += len(phrase) - 2
+						phrase = phrase[len(phrase)-2:]
+					}
+					break
+				}
+			}
+			if n := len(phrase) - 1; possessive(phrase[n]) {
+				phrase[n] = trimPossessive(phrase[n])
 			}
 
 			if acceptEntity(phrase, start, set) {
@@ -134,13 +165,32 @@ func acceptEntity(phrase []string, start int, set *stopwords.Set) bool {
 	if allStop {
 		return false
 	}
+	// Credits, promotions and page furniture: "Getty Images", "Independent
+	// Membership", "Sign Up".
+	for _, w := range phrase {
+		if _, ok := boilerplateWords[strings.ToLower(w)]; ok {
+			return false
+		}
+	}
 
 	if len(phrase) == 1 {
 		w := phrase[0]
+		lw := strings.ToLower(w)
+		_, oc := orgCues[lw]
+		_, ec := eventCues[lw]
+		_, nc := notPersonWords[lw]
+		if (oc || ec || nc) && !knownSingle[lw] { // "Department", "Group", "War", "Court" alone
+			return false
+		}
 		if start == 0 {
 			return false // sentence-initial single capital is unreliable
 		}
 		if len([]rune(w)) < 2 || set.Has(strings.ToLower(w)) {
+			return false
+		}
+		// A two-letter capital ("ST" of "Get ST") is a name only when
+		// known: UK, US, EU, UN.
+		if len([]rune(w)) == 2 && !knownShort[strings.ToLower(w)] {
 			return false
 		}
 		if _, cal := calendarWords[strings.ToLower(w)]; cal {
@@ -158,6 +208,12 @@ func classify(phrase, toks []string, start int) string {
 			return TypeOrg
 		}
 	}
+	// An event: a summit, a games, a war, an election.
+	for _, w := range phrase {
+		if _, ok := eventCues[strings.ToLower(w)]; ok {
+			return TypeEvent
+		}
+	}
 	// A personal title immediately before the phrase ⇒ person.
 	if start > 0 {
 		if _, ok := personTitles[strings.ToLower(strings.Trim(toks[start-1], "."))]; ok {
@@ -172,6 +228,27 @@ func classify(phrase, toks []string, start int) string {
 		if _, ok := locationCues[strings.ToLower(w)]; ok {
 			return TypeLocation
 		}
+	}
+	// Place-name openers: "Los Angeles", "San Francisco", "Port Sudan".
+	if _, ok := placePrefixes[strings.ToLower(phrase[0])]; ok && len(phrase) > 1 {
+		return TypeLocation
+	}
+	// Place and institution words: "Middle East", "Red Sea", "Supreme
+	// Court", "White House".
+	for k, w := range phrase {
+		lw := strings.ToLower(w)
+		t, ok := notPersonWords[lw]
+		if !ok {
+			continue
+		}
+		// A direction makes a place in front ("North Korea", "West Bank")
+		// or after Middle, Far, Near; "Kanye West" is a person.
+		if _, dir := directions[lw]; dir && k == len(phrase)-1 && k > 0 {
+			if _, mid := middles[strings.ToLower(phrase[k-1])]; !mid {
+				continue
+			}
+		}
+		return t
 	}
 	// Two or three plain capitalized tokens with no connector look like a name.
 	if n := len(phrase); n >= 2 && n <= 3 && noConnector(phrase) {
@@ -193,19 +270,6 @@ func noConnector(phrase []string) bool {
 // are not part of the entity name (e.g. "The", "By" in a byline).
 var determiners = map[string]struct{}{
 	"the": {}, "a": {}, "an": {}, "by": {},
-}
-
-// trimLeadingDeterminers removes leading determiner/byline words so "The
-// Riverside Coalition" → "Riverside Coalition" and "By Jane Reporter" →
-// "Jane Reporter". It never trims the phrase to empty.
-func trimLeadingDeterminers(phrase []string) []string {
-	for len(phrase) > 1 {
-		if _, ok := determiners[strings.ToLower(phrase[0])]; !ok {
-			break
-		}
-		phrase = phrase[1:]
-	}
-	return phrase
 }
 
 func isCapitalized(tok string) bool {
@@ -241,6 +305,88 @@ var orgCues = map[string]struct{}{
 	"coalition": {}, "alliance": {}, "federation": {}, "union": {},
 	"society": {}, "party": {}, "league": {}, "authority": {}, "network": {},
 	"times": {}, "post": {}, "journal": {}, "gazette": {}, "press": {},
+	"news": {}, "digital": {}, "media": {}, "radio": {}, "tv": {}, "television": {},
+	"broadcasting": {}, "magazine": {}, "herald": {}, "tribune": {}, "daily": {},
+	"weekly": {}, "observer": {}, "telegraph": {}, "chronicle": {}, "reuters": {},
+	"spiegel": {}, "zeitung": {}, "monde": {}, "pais": {}, "euronews": {},
+}
+
+// eventCues are words that make a phrase an event.
+var eventCues = map[string]struct{}{
+	"summit": {}, "olympics": {}, "olympic": {}, "games": {}, "cup": {}, "championship": {},
+	"championships": {}, "war": {}, "election": {}, "elections": {}, "conference": {},
+	"festival": {}, "awards": {}, "prix": {}, "expo": {}, "marathon": {}, "tournament": {},
+	"biennale": {}, "fair": {}, "referendum": {}, "primary": {}, "primaries": {}, "gala": {},
+	"cop28": {}, "cop29": {}, "cop30": {}, "cop31": {}, "g7": {}, "g20": {},
+	"year": {}, "christmas": {}, "easter": {}, "ramadan": {}, "eid": {}, "thanksgiving": {}, "hanukkah": {},
+	"diwali": {}, "carnival": {},
+}
+
+// callsToAction are words of links and buttons that end up in front of a
+// name ("Get ST", "Logoff Donald Trump").
+var callsToAction = map[string]struct{}{
+	"get": {}, "read": {}, "watch": {}, "listen": {}, "subscribe": {}, "sign": {}, "follow": {},
+	"download": {}, "click": {}, "share": {}, "join": {}, "register": {}, "login": {}, "logoff": {},
+	"logout": {}, "log": {}, "more": {}, "see": {}, "view": {}, "explore": {}, "advertisement": {},
+}
+
+// boilerplateWords mark a phrase as page furniture, not a name.
+var boilerplateWords = map[string]struct{}{
+	"membership": {}, "subscription": {}, "subscriptions": {}, "subscriber": {}, "subscribers": {},
+	"newsletter": {}, "newsletters": {}, "images": {}, "photo": {}, "photos": {}, "photograph": {},
+	"getty": {}, "shutterstock": {}, "cookies": {}, "cookie": {}, "advertisement": {}, "sponsored": {},
+	"copyright": {}, "login": {}, "logoff": {}, "logout": {}, "podcast": {}, "podcasts": {},
+	"konto": {}, "account": {}, "abo": {}, "abonnement": {}, "anmelden": {}, "abonnieren": {},
+}
+
+// notPersonWords make a phrase a place or an institution, not a person.
+var notPersonWords = map[string]string{
+	"east": TypeLocation, "west": TypeLocation, "north": TypeLocation, "south": TypeLocation,
+	"sea": TypeLocation, "ocean": TypeLocation, "river": TypeLocation, "island": TypeLocation,
+	"islands": TypeLocation, "valley": TypeLocation, "mountains": TypeLocation, "lake": TypeLocation,
+	"bay": TypeLocation, "coast": TypeLocation, "gulf": TypeLocation, "strait": TypeLocation,
+	"peninsula": TypeLocation, "city": TypeLocation, "county": TypeLocation, "province": TypeLocation,
+	"region": TypeLocation, "republic": TypeLocation, "kingdom": TypeLocation, "street": TypeLocation,
+	"avenue": TypeLocation, "square": TypeLocation, "airport": TypeLocation, "states": TypeLocation,
+	"court": TypeOrg, "house": TypeOrg, "senate": TypeOrg, "congress": TypeOrg, "parliament": TypeOrg,
+	"police": TypeOrg, "army": TypeOrg, "navy": TypeOrg, "forces": TypeOrg, "office": TypeOrg,
+	"hospital": TypeOrg, "school": TypeOrg, "church": TypeOrg, "palace": TypeOrg, "assembly": TypeOrg,
+	"cabinet": TypeOrg, "government": TypeOrg, "administration": TypeOrg, "club": TypeOrg,
+}
+
+var (
+	placePrefixes = map[string]struct{}{"los": {}, "las": {}, "san": {}, "santa": {}, "são": {}, "sao": {},
+		"port": {}, "fort": {}, "cape": {}, "rio": {}, "puerto": {}, "costa": {}, "sri": {}, "hong": {},
+		"tel": {}, "abu": {}, "kuala": {}, "buenos": {}, "saudi": {}}
+	directions = map[string]struct{}{"east": {}, "west": {}, "north": {}, "south": {}}
+	middles    = map[string]struct{}{"middle": {}, "far": {}, "near": {}}
+)
+
+// knownSingle are cue words that are names on their own.
+var knownSingle = map[string]bool{"congress": true, "parliament": true, "senate": true, "reuters": true, "euronews": true}
+
+// possessive reports whether a word ends in 's or ’s.
+func possessive(w string) bool { return strings.HasSuffix(w, "'s") || strings.HasSuffix(w, "’s") }
+
+func trimPossessive(w string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(w, "'s"), "’s")
+}
+
+// knownShort are the two-letter names kept as entities.
+var knownShort = map[string]bool{
+	"uk": true, "us": true, "eu": true, "un": true, "nz": true,
+}
+
+// lowercaseWords is the set of words text writes in lower case at least
+// once: a capitalised one of these at a sentence's start is not a name.
+func lowercaseWords(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range wordToken.FindAllString(text, -1) {
+		if r := []rune(w); len(r) > 0 && unicode.IsLower(r[0]) {
+			out[w] = true
+		}
+	}
+	return out
 }
 
 // calendarWords are weekday/month names that capitalize like proper nouns but

@@ -411,6 +411,24 @@ func resolveGroup(tx *gorm.DB, g group, sig articleSignals, others []uint) (reso
 	if len(cs) > 1 {
 		second = cs[1].score
 	}
+	// A lone surname ("Trump", typed a person or not typed) is the one
+	// person of the candidates whose full name ends in it. "Johnson",
+	// with Boris and Mike, stays undecided and goes on to scoring.
+	if !strings.Contains(g.key, " ") && (g.typ == "PERSON" || g.typ == "MISC") {
+		var person *Entity
+		n := 0
+		for i := range cs {
+			e := &cs[i].e
+			if k := MatchKey(e.Name, e.Type); e.Type == "PERSON" && strings.Contains(k, " ") && shortFor(g.key, k, e.Type) {
+				person = e
+				n++
+			}
+		}
+		if n == 1 {
+			e := *person
+			return resolution{&e, "surname", best.score}, nil
+		}
+	}
 	for _, c := range cs { // the full name, written the same way, with the same type
 		if c.e.Type == g.typ && MatchKey(c.e.Name, c.e.Type) == g.key {
 			e := c.e
@@ -488,14 +506,21 @@ func indexEntities(tx *gorm.DB, recs []*Article, now time.Time) error {
 		}
 		var raw []group
 		for _, e := range a.Entities {
-			name, ok := CleanEntity(e.Text, e.Type)
+			typ := e.Type
+			name, ok := CleanEntity(e.Text, typ)
 			if !ok && e.Role != "" { // a byline or publisher may be lower-case or one word
 				name, ok = strings.TrimSpace(e.Text), strings.TrimSpace(e.Text) != ""
+			}
+			if !ok && typ == "MISC" {
+				// A lone word the recogniser could not type ("Trump") is
+				// kept when it is the surname of exactly one known person.
+				if n, cok := CleanEntity(e.Text, "PERSON"); cok && !strings.Contains(n, " ") && soleSurname(tx, MatchKey(n, "PERSON")) {
+					name, typ, ok = n, "PERSON", true
+				}
 			}
 			if !ok {
 				continue
 			}
-			typ := e.Type
 			if name, typ, ok = canonicalEntity(name, typ); !ok {
 				continue
 			}
@@ -721,4 +746,17 @@ func mapCosine(a, b map[string]float32) float64 {
 		return 0
 	}
 	return dot / math.Sqrt(na*nb)
+}
+
+// soleSurname reports whether key is the surname form of exactly one
+// person entity with a full name.
+func soleSurname(tx *gorm.DB, key string) bool {
+	if len([]rune(key)) < 3 {
+		return false
+	}
+	var n int64
+	tx.Model(&EntityName{}).Joins("JOIN entities e ON e.id = names.entity").
+		Where("names.name = ? AND names.type = 'PERSON' AND e.key LIKE '% %'", key).
+		Distinct("names.entity").Count(&n)
+	return n == 1
 }

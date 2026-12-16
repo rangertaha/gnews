@@ -96,7 +96,7 @@ type saveWatchIn struct {
 	Keywords []string `json:"keywords,omitempty" jsonschema:"words or phrases to follow, matched as whole words in any case"`
 	Regex    string   `json:"regex,omitempty" jsonschema:"a Go (RE2) regular expression, e.g. (?i)heat[- ]pumps?"`
 	Topics   []string `json:"topics,omitempty" jsonschema:"IPTC Media Topics by English label (election, renewable energy) or code; narrower topics are included"`
-	Entities []string `json:"entities,omitempty" jsonschema:"named entities to follow: Name, or TYPE:Name with TYPE one of PERSON, ORG, LOCATION, MISC"`
+	Entities []string `json:"entities,omitempty" jsonschema:"named entities to follow: Name, or TYPE:Name with TYPE one of PERSON, ORG, LOCATION, EVENT, MISC"`
 	In       []string `json:"in,omitempty" jsonschema:"the parts searched: title, summary, keywords, text (default all)"`
 	Sites    []string `json:"sites,omitempty" jsonschema:"only articles from these sites"`
 	Notify   *bool    `json:"notify,omitempty" jsonschema:"notify its matches (default true)"`

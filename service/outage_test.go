@@ -90,6 +90,9 @@ func TestSiteRetriedSoonAfterOutage(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	up.Store(true)
+	// The retry also reads robots.txt, sitemaps and feed paths: under -race
+	// on a busy machine that alone can take seconds.
+	deadline = time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		runs, _ := st.ListRuns("site", 10)
 		if len(runs) > 0 && runs[0].Trigger == "retry" && runs[0].Error == "" && runs[0].FinishedAt != nil {

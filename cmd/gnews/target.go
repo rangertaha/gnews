@@ -157,7 +157,7 @@ type entityCount struct {
 
 func entitiesCommand() *cli.Command {
 	flags := append(targetFlags(),
-		&cli.StringFlag{Name: "type", Usage: "only entities of `TYPE`: PERSON, ORG, LOCATION or MISC"},
+		&cli.StringFlag{Name: "type", Usage: "only `TYPE`: PERSON, ORG, LOCATION, EVENT or MISC"},
 		&cli.IntFlag{Name: "top", Aliases: []string{"k"}, Value: 25, Usage: "show the `N` entities found in the most articles (0: all)"},
 		&cli.IntFlag{Name: "threads", Aliases: []string{"t"}, Value: 8, Usage: "parallel downloads"},
 		&cli.StringFlag{Name: "language", Aliases: []string{"l"}, Usage: "language `CODE` (default: detect)"},
@@ -181,9 +181,9 @@ func entitiesCommand() *cli.Command {
 			}
 			typ := strings.ToUpper(cmd.String("type"))
 			switch typ {
-			case "", "PERSON", "ORG", "LOCATION", "MISC":
+			case "", "PERSON", "ORG", "LOCATION", "EVENT", "MISC":
 			default:
-				return usagef("--type %q: want PERSON, ORG, LOCATION or MISC", cmd.String("type"))
+				return usagef("--type %q: want PERSON, ORG, LOCATION, EVENT or MISC", cmd.String("type"))
 			}
 			arts, _, err := targetArticles(cmd, target)
 			if err != nil {

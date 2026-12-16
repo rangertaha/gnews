@@ -600,7 +600,7 @@ func (g *rpcAPI) ImportSources(_ context.Context, req *pb.ImportSourcesRequest) 
 	for _, sd := range req.GetSources() {
 		seeds = append(seeds, store.SourceSeed{URL: sd.GetUrl(), Name: sd.GetName(), Country: sd.GetCountry()})
 	}
-	added, existing, invalid, err := g.s.ImportSources(seeds)
+	added, existing, invalid, err := g.s.ImportSources(seeds, req.GetApprove())
 	if err != nil {
 		return nil, g.rpcError(err)
 	}

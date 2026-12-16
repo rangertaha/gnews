@@ -20,7 +20,7 @@ type WatchDef struct {
 	// Topics are IPTC Media Topic codes, e.g. "20000763".
 	Topics []string `gorm:"serializer:json" json:"topics,omitempty"`
 	// Entities are named entities, "Name" or "TYPE:Name" (PERSON, ORG,
-	// LOCATION, MISC).
+	// LOCATION, EVENT, MISC).
 	Entities  []string  `gorm:"serializer:json" json:"entities,omitempty"`
 	In        []string  `gorm:"serializer:json" json:"in,omitempty"`
 	Sites     []string  `gorm:"serializer:json" json:"sites,omitempty"`

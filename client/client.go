@@ -228,7 +228,7 @@ type Article struct {
 // Entity is a named entity found in an article.
 type Entity struct {
 	Text  string
-	Type  string // PERSON, ORG, LOCATION or MISC
+	Type  string // PERSON, ORG, LOCATION, EVENT or MISC
 	Count int
 }
 
@@ -288,9 +288,9 @@ type ListOptions struct {
 	StarredOnly bool
 	Watch       string // only articles this watch matched
 	// Entity: only articles mentioning this named entity: a name, an alias
-	// or "TYPE:name" (PERSON, ORG, LOCATION, MISC), case ignored.
+	// or "TYPE:name" (PERSON, ORG, LOCATION, EVENT, MISC), case ignored.
 	Entity     string
-	EntityType string // narrows Entity to PERSON, ORG, LOCATION or MISC
+	EntityType string // narrows Entity to PERSON, ORG, LOCATION, EVENT or MISC
 	Order      Order
 	Full       bool   // include the text
 	PageSize   int    // 1 to 500; 0 means 50
@@ -771,11 +771,11 @@ type ImportResult struct {
 // ImportSources adds a list of news sites as candidates (listed, not
 // crawled until approved), in batches of 2,000; known sites are left as
 // they are.
-func (c *Client) ImportSources(ctx context.Context, seeds []SourceSeed) (ImportResult, error) {
+func (c *Client) ImportSources(ctx context.Context, seeds []SourceSeed, approve bool) (ImportResult, error) {
 	var res ImportResult
 	for i := 0; i < len(seeds); i += 2000 {
 		batch := seeds[i:min(i+2000, len(seeds))]
-		req := &pb.ImportSourcesRequest{Sources: make([]*pb.SourceSeed, 0, len(batch))}
+		req := &pb.ImportSourcesRequest{Sources: make([]*pb.SourceSeed, 0, len(batch)), Approve: approve}
 		for _, s := range batch {
 			req.Sources = append(req.Sources, &pb.SourceSeed{Url: s.URL, Name: s.Name, Country: s.Country})
 		}
@@ -834,7 +834,7 @@ type Watch struct {
 	// matches its narrower topics too.
 	Topics []string
 	// Entities are named entities: "Name" or "TYPE:Name" (PERSON, ORG,
-	// LOCATION, MISC).
+	// LOCATION, EVENT, MISC).
 	Entities  []string
 	In        []string // title, summary, keywords, text
 	Sites     []string

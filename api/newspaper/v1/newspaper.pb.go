@@ -505,7 +505,7 @@ func (x *Article) GetWatches() []string {
 type Entity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Text  string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	// PERSON, ORG, LOCATION or MISC.
+	// PERSON, ORG, LOCATION, EVENT or MISC.
 	Type          string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
 	Count         int32  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -587,7 +587,7 @@ type ListArticlesRequest struct {
 	// Only articles mentioning this named entity: a name, an alias or
 	// "TYPE:name", case ignored.
 	Entity string `protobuf:"bytes,13,opt,name=entity,proto3" json:"entity,omitempty"`
-	// Narrows entity to PERSON, ORG, LOCATION or MISC.
+	// Narrows entity to PERSON, ORG, LOCATION, EVENT or MISC.
 	EntityType    string `protobuf:"bytes,14,opt,name=entity_type,json=entityType,proto3" json:"entity_type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2997,8 +2997,12 @@ func (x *AddSourceResponse) GetSource() *Source {
 }
 
 type ImportSourcesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Sources       []*SourceSeed          `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Sources []*SourceSeed          `protobuf:"bytes,1,rep,name=sources,proto3" json:"sources,omitempty"`
+	// Approve adds the sites as active, crawled on the sites schedule, and
+	// makes the candidates among those already known active too; sites
+	// paused or rejected keep their status.
+	Approve       bool `protobuf:"varint,2,opt,name=approve,proto3" json:"approve,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3038,6 +3042,13 @@ func (x *ImportSourcesRequest) GetSources() []*SourceSeed {
 		return x.Sources
 	}
 	return nil
+}
+
+func (x *ImportSourcesRequest) GetApprove() bool {
+	if x != nil {
+		return x.Approve
+	}
+	return false
 }
 
 // SourceSeed is one site of an imported list.
@@ -3105,7 +3116,7 @@ func (x *SourceSeed) GetCountry() string {
 
 type ImportSourcesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Sites added as candidates.
+	// Sites added (as candidates, or active with approve).
 	Added int32 `protobuf:"varint,1,opt,name=added,proto3" json:"added,omitempty"`
 	// Sites already known (or repeated in the list), left as they were.
 	Existing int32 `protobuf:"varint,2,opt,name=existing,proto3" json:"existing,omitempty"`
@@ -4023,7 +4034,7 @@ type Watch struct {
 	// IPTC Media Topic codes, e.g. "20000763"; a label ("election") is
 	// accepted when adding. Each matches its narrower topics too.
 	Topics []string `protobuf:"bytes,9,rep,name=topics,proto3" json:"topics,omitempty"`
-	// Named entities: "Name", "TYPE:Name" (PERSON, ORG, LOCATION, MISC).
+	// Named entities: "Name", "TYPE:Name" (PERSON, ORG, LOCATION, EVENT, MISC).
 	Entities []string `protobuf:"bytes,10,rep,name=entities,proto3" json:"entities,omitempty"`
 	// "config" for a watch in the server's configuration file (read-only
 	// here), "client" for one a client added.
@@ -5927,7 +5938,7 @@ type NamedEntity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	Name  string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// PERSON, ORG, LOCATION or MISC.
+	// PERSON, ORG, LOCATION, EVENT or MISC.
 	Type string `protobuf:"bytes,3,opt,name=type,proto3" json:"type,omitempty"`
 	// Articles that mention it (in a story: of the story's articles).
 	Articles  int32                  `protobuf:"varint,4,opt,name=articles,proto3" json:"articles,omitempty"`
@@ -6323,7 +6334,7 @@ type ListEntitiesRequest struct {
 	// Part of the name or an alias, or "TYPE:part" (case ignored); empty
 	// for the most mentioned.
 	Search string `protobuf:"bytes,1,opt,name=search,proto3" json:"search,omitempty"`
-	// PERSON, ORG, LOCATION or MISC; empty for any.
+	// PERSON, ORG, LOCATION, EVENT or MISC; empty for any.
 	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
 	// Only mentions in articles saved at or after this time (without
 	// search).
@@ -6651,9 +6662,10 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1a\n" +
 	"\bschedule\x18\x03 \x01(\tR\bschedule\"A\n" +
 	"\x11AddSourceResponse\x12,\n" +
-	"\x06source\x18\x01 \x01(\v2\x14.newspaper.v1.SourceR\x06source\"J\n" +
+	"\x06source\x18\x01 \x01(\v2\x14.newspaper.v1.SourceR\x06source\"d\n" +
 	"\x14ImportSourcesRequest\x122\n" +
-	"\asources\x18\x01 \x03(\v2\x18.newspaper.v1.SourceSeedR\asources\"L\n" +
+	"\asources\x18\x01 \x03(\v2\x18.newspaper.v1.SourceSeedR\asources\x12\x18\n" +
+	"\aapprove\x18\x02 \x01(\bR\aapprove\"L\n" +
 	"\n" +
 	"SourceSeed\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +

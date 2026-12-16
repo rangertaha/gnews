@@ -162,7 +162,7 @@ message Article {
 // Entity is a named entity found in an article.
 message Entity {
   string text = 1;
-  // PERSON, ORG, LOCATION or MISC.
+  // PERSON, ORG, LOCATION, EVENT or MISC.
   string type = 2;
   int32 count = 3;
 }
@@ -209,7 +209,7 @@ message ListArticlesRequest {
   // Only articles mentioning this named entity: a name, an alias or
   // "TYPE:name", case ignored.
   string entity = 13;
-  // Narrows entity to PERSON, ORG, LOCATION or MISC.
+  // Narrows entity to PERSON, ORG, LOCATION, EVENT or MISC.
   string entity_type = 14;
 }
 
@@ -504,6 +504,10 @@ message AddSourceResponse {
 
 message ImportSourcesRequest {
   repeated SourceSeed sources = 1;
+  // Approve adds the sites as active, crawled on the sites schedule, and
+  // makes the candidates among those already known active too; sites
+  // paused or rejected keep their status.
+  bool approve = 2;
 }
 
 // SourceSeed is one site of an imported list.
@@ -516,7 +520,7 @@ message SourceSeed {
 }
 
 message ImportSourcesResponse {
-  // Sites added as candidates.
+  // Sites added (as candidates, or active with approve).
   int32 added = 1;
   // Sites already known (or repeated in the list), left as they were.
   int32 existing = 2;
@@ -647,7 +651,7 @@ message Watch {
   // IPTC Media Topic codes, e.g. "20000763"; a label ("election") is
   // accepted when adding. Each matches its narrower topics too.
   repeated string topics = 9;
-  // Named entities: "Name", "TYPE:Name" (PERSON, ORG, LOCATION, MISC).
+  // Named entities: "Name", "TYPE:Name" (PERSON, ORG, LOCATION, EVENT, MISC).
   repeated string entities = 10;
   // "config" for a watch in the server's configuration file (read-only
   // here), "client" for one a client added.
@@ -870,7 +874,7 @@ message StoryTopic {
 message NamedEntity {
   uint64 id = 1;
   string name = 2;
-  // PERSON, ORG, LOCATION or MISC.
+  // PERSON, ORG, LOCATION, EVENT or MISC.
   string type = 3;
   // Articles that mention it (in a story: of the story's articles).
   int32 articles = 4;
@@ -938,7 +942,7 @@ message ListEntitiesRequest {
   // Part of the name or an alias, or "TYPE:part" (case ignored); empty
   // for the most mentioned.
   string search = 1;
-  // PERSON, ORG, LOCATION or MISC; empty for any.
+  // PERSON, ORG, LOCATION, EVENT or MISC; empty for any.
   string type = 2;
   // Only mentions in articles saved at or after this time (without
   // search).

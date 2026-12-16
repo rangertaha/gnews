@@ -41,7 +41,7 @@ type Watch struct {
 	// topic's ("presidential election", "local election", …).
 	Topics []string `yaml:"topics"`
 	// Entities are named entities, "Name" or "TYPE:Name" with TYPE one of
-	// PERSON, ORG, LOCATION, MISC: an article matches when its entities
+	// PERSON, ORG, LOCATION, EVENT, MISC: an article matches when its entities
 	// include one, or its title names it.
 	Entities []string `yaml:"entities"`
 	// In lists the parts searched: title, summary, keywords, text (default
@@ -172,7 +172,7 @@ func (w *Watch) compile() error {
 }
 
 // entityTypes are the types a watch's entity may name.
-var entityTypes = []string{"PERSON", "ORG", "LOCATION", "MISC"}
+var entityTypes = []string{"PERSON", "ORG", "LOCATION", "EVENT", "MISC"}
 
 // match reports whether w matches the article, with the matching text in
 // context.

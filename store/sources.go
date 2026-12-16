@@ -365,7 +365,11 @@ type SourceSeed struct {
 // crawled until approved or until clients send their articles. A site
 // already known keeps its status and settings; seeds naming no valid
 // domain are counted invalid. It returns how many sites were added.
-func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time) (added, existing, invalid int, err error) {
+func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time, approve bool) (added, existing, invalid int, err error) {
+	status := SourceCandidate
+	if approve {
+		status = SourceActive
+	}
 	rows := make([]NewsSource, 0, len(seeds))
 	seen := map[string]bool{}
 	for _, sd := range seeds {
@@ -384,7 +388,7 @@ func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time) (added, exi
 			home = u.Scheme + "://" + u.Host + "/"
 		}
 		rows = append(rows, NewsSource{Domain: d, URL: home, Name: strings.TrimSpace(sd.Name),
-			Country: strings.ToUpper(strings.TrimSpace(sd.Country)), Status: SourceCandidate, Score: unrankedScore,
+			Country: strings.ToUpper(strings.TrimSpace(sd.Country)), Status: status, Score: unrankedScore,
 			Origin: OriginImport, FirstSeen: now, LastSeen: now})
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {
@@ -396,6 +400,17 @@ func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time) (added, exi
 			}
 			added += int(res.RowsAffected)
 			existing += len(batch) - int(res.RowsAffected)
+			if approve {
+				// Candidates already known are approved too.
+				domains := make([]string, len(batch))
+				for j, r := range batch {
+					domains[j] = r.Domain
+				}
+				if err := tx.Model(&NewsSource{}).Where("domain IN ? AND status = ?", domains, SourceCandidate).
+					Update("status", SourceActive).Error; err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})

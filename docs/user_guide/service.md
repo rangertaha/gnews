@@ -302,7 +302,7 @@ The same is `AddWatch`, `UpdateWatch` and `DeleteWatch` in the API and
 given by English label or code (`20000763`, `medtop:20000763`) and matches
 the labels of its narrower topics too (election: presidential election,
 local election, …). An entity is `Name` or `TYPE:Name` (PERSON, ORG,
-LOCATION, MISC); an article matches when its named entities include it, of
+LOCATION, EVENT, MISC); an article matches when its named entities include it, of
 that type, or its text names it.
 
 Watches can also be set in `service.yaml` (below); those are listed with

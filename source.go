@@ -204,6 +204,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	onSite := func(href string) bool {
 		return urls.SameHost(href, s.URL) || urls.SameHost(href, homeURL)
 	}
+	siteLinks := 0 // links to the site itself on the homepage
 	scan := func(doc *goquery.Document, pageURL string, collectCats bool) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -214,6 +215,9 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			href := urls.Resolve(pageURL, e.AttrOr("href", ""))
 			if href == "" || !onSite(href) {
 				return
+			}
+			if collectCats {
+				siteLinks++
 			}
 			href = urls.StripFragment(href)
 			switch {
@@ -264,10 +268,15 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			visit = visit[:opts.MaxCategories] // the homepage's most prominent first
 		}
 		// A site whose first sections all fail (blocked, or gone) is not
-		// asked for the rest.
-		var failed, worked atomic.Int32
+		// asked for the rest, nor is one whose first sections list no
+		// article it had not shown already: the yield budget of a site that
+		// is not news, or whose sections repeat its homepage.
+		var failed, worked, gained atomic.Int32
 		parallel(s.cfg.MaxConcurrency, visit, func(cat string) {
 			if worked.Load() == 0 && failed.Load() >= maxSectionFailures {
+				return
+			}
+			if worked.Load() >= sectionProbe && gained.Load() == 0 {
 				return
 			}
 			r, err := newFetcherFor(s.cfg, "section").fetch(cat)
@@ -277,7 +286,13 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			}
 			worked.Add(1)
 			if doc, err := goquery.NewDocumentFromReader(strings.NewReader(r.HTML)); err == nil {
+				mu.Lock()
+				before := len(found)
+				mu.Unlock()
 				scan(doc, r.FinalURL, false)
+				mu.Lock()
+				gained.Add(int32(len(found) - before))
+				mu.Unlock()
 			}
 		})
 	}
@@ -289,7 +304,13 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	for _, f := range opts.KnownFeeds {
 		feeds[f] = struct{}{}
 	}
-	guess := len(opts.KnownFeeds) == 0 && declared == 0
+	// Guessing is spent only on a site that showed articles, or on a
+	// homepage too bare to show any (a page built by script): a site with
+	// plenty of links and no article among them is not news.
+	mu.Lock()
+	looksNews := len(found) > 0 || siteLinks < bareHomepage
+	mu.Unlock()
+	guess := len(opts.KnownFeeds) == 0 && declared == 0 && looksNews
 	if guess {
 		for _, p := range guessedFeeds[0] {
 			feeds[urls.Resolve(homeURL, p)] = struct{}{}
@@ -597,6 +618,15 @@ func feedLinks(doc *goquery.Document, pageURL string) []string {
 // maxSectionFailures is how many of a site's sections may fail, with none
 // working, before the rest are skipped.
 const maxSectionFailures = 4
+
+// sectionProbe is how many of a site's section pages are read before the
+// rest are skipped when none of them listed a new article.
+const sectionProbe = 3
+
+// bareHomepage is the number of links to the site itself below which a
+// homepage is taken as built by script: it may show no article and still
+// have feeds worth guessing.
+const bareHomepage = 15
 
 // guessedFeeds are the paths tried for a site that declares no feed, in
 // two tiers: the second (static-site generators' paths) only when the
