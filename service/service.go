@@ -28,6 +28,8 @@ var ErrNoSuchJob = errors.New("no such job")
 
 // Service schedules and runs the configured jobs.
 type Service struct {
+	// gate gives links matching a watch the bandwidth first, across crawls.
+	gate  *priorityGate
 	cfg   *Config
 	store *store.Store
 	links *learn.LinkModel // which links give wanted articles, learned from crawls
@@ -113,7 +115,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		loc, _ = time.LoadLocation(cfg.Timezone) // validated by Parse
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{
+	s := &Service{gate: newPriorityGate(),
 		cfg: cfg, store: st, base: base, log: log, metrics: newMetrics(),
 		cron: cron.New(cron.WithParser(cronParser), cron.WithLocation(loc)),
 		now:  time.Now, jobs: map[string]*jobState{},

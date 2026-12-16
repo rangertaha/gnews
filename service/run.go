@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rangertaha/newspaper"
@@ -108,6 +109,26 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 		return err
 	}
 
+	// Watched links count toward the gate until fetched or left; others
+	// wait their turn behind them, on every site.
+	watched := make([]bool, len(todo))
+	hot := 0
+	for i, a := range todo {
+		if s.watchURL(a.URL) || s.watchListed(a.ListedTitle) {
+			watched[i], hot = true, hot+1
+		}
+	}
+	s.gate.add(hot)
+	var left atomic.Int64
+	left.Store(int64(hot))
+	defer func() { s.gate.add(-int(left.Load())) }()
+	isWatched := make(map[*newspaper.Article]bool, hot)
+	for i, a := range todo {
+		if watched[i] {
+			isWatched[a] = true
+		}
+	}
+
 	var mu sync.Mutex
 	var learned runLearning
 	defer func() {
@@ -126,6 +147,12 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	for range s.cfg.Politeness.Concurrency {
 		wg.Go(func() {
 			for a := range work {
+				if isWatched[a] {
+					s.gate.add(-1)
+					left.Add(-1)
+				} else {
+					s.gate.wait(ctx)
+				}
 				h := host(a.URL)
 				mu.Lock()
 				skip := blocked[h]
