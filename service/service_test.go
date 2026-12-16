@@ -414,3 +414,34 @@ func TestMaxAge(t *testing.T) {
 		t.Errorf("default max_age = %v", d.Defaults.MaxAge.D())
 	}
 }
+
+// A run stops sending a site's links once dry_streak of them in a row
+// saved nothing, and leaves the rest for the next run.
+func TestRunStopsOnDryStreak(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			var b strings.Builder
+			for i := range 20 {
+				fmt.Fprintf(&b, `<a href="/2026/03/16/missing-story-number-%d">Story %d</a> `, i, i)
+			}
+			_, _ = w.Write([]byte("<html><body>" + b.String() + "</body></html>"))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/2026/") {
+			hits.Add(1)
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	s, _ := newTestService(t, testConfig(t, fmt.Sprintf("  - {name: dry, site: %q, schedule: '@hourly', only_homepage: true, limit: 20}", srv.URL)))
+	s.cfg.Politeness.DryStreak, s.cfg.Politeness.Concurrency = 3, 1
+
+	rec := s.run(context.Background(), s.cfg.Jobs[0], "test")
+	if rec.Saved != 0 || rec.Skipped == 0 || rec.Failed+rec.Skipped != 20 {
+		t.Fatalf("run = %+v", rec)
+	}
+	if n := hits.Load(); n > 4 {
+		t.Errorf("fetched %d story pages after a dry streak of 3", n)
+	}
+}

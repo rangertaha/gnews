@@ -122,6 +122,7 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	work := make(chan *newspaper.Article)
 	var wg sync.WaitGroup
 	blocked := map[string]bool{} // hosts that blocked us during this run
+	dry, stop := 0, false        // links in a row that saved nothing; the streak ran out
 	for range s.cfg.Politeness.Concurrency {
 		wg.Go(func() {
 			for a := range work {
@@ -142,6 +143,11 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 					s.learnLink(j, a, saved, matched, &learned)
 				}
 				mu.Lock()
+				if saved {
+					dry = 0
+				} else if dry++; s.cfg.Politeness.DryStreak > 0 && dry >= s.cfg.Politeness.DryStreak {
+					stop = true
+				}
 				switch {
 				case saved:
 					rec.Saved++
@@ -156,9 +162,16 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 		})
 	}
 	for i, a := range todo {
-		if ctx.Err() != nil {
-			// Shutting down: leave the rest for the next run.
+		mu.Lock()
+		dried, streak := stop, dry
+		mu.Unlock()
+		if ctx.Err() != nil || dried {
+			// Shutting down, or the site yields nothing: leave the rest
+			// for the next run.
 			rec.Skipped += len(todo) - i
+			if dried {
+				s.log.Info("crawl stopped: nothing saved", "job", j.Name, "in_a_row", streak, "left", len(todo)-i)
+			}
 			break
 		}
 		work <- a

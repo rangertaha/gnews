@@ -41,6 +41,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   concurrency: 4    # articles downloaded at once per job
 #   block_for: 6h     # skip a site this long after bot protection blocks us
 #   timeout: 20s      # per request
+#   dry_streak: 12    # end a site's run after this many links in a row save nothing (-1: never)
 
 # retry:
 #   attempts: 3       # tries within a run (timeouts, 429, 5xx)

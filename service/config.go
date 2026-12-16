@@ -89,6 +89,11 @@ type Politeness struct {
 	ObeyRobots  bool     `yaml:"obey_robots"`   // obey robots.txt rules (default: read it only for sitemaps)
 	UserAgent   string   `yaml:"user_agent"`
 	Timeout     Duration `yaml:"timeout"` // per request (default 20s)
+	// DryStreak ends a crawl run after this many links in a row saved
+	// nothing (failed, blocked, or not an article): a site that yields
+	// nothing gets no more requests until its next run (default 12; -1
+	// never stops).
+	DryStreak int `yaml:"dry_streak"`
 }
 
 // Retry controls retries of failed downloads, within a run and across runs.
@@ -313,6 +318,9 @@ func (c *Config) setDefaults() {
 	}
 	if p.Concurrency <= 0 {
 		p.Concurrency = 4
+	}
+	if p.DryStreak == 0 {
+		p.DryStreak = 12
 	}
 	if p.BlockFor == 0 {
 		p.BlockFor = Duration(6 * time.Hour)

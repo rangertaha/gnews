@@ -74,6 +74,7 @@ politeness:
   delay: 1s         # between requests to one site
   concurrency: 4    # articles downloaded at once per job
   block_for: 6h     # skip a site this long after bot protection blocks us
+  dry_streak: 12    # end a site's run after this many links in a row save nothing (-1: never)
   timeout: 20s      # per request
 
 retry:
