@@ -192,10 +192,11 @@ In the EU, robots.txt is a machine-readable opt-out from text and data
 mining (Directive 2019/790, article 4): where that applies, you are
 responsible for honouring it, for example with `--obey-robots`.
 
-The default User-Agent is a browser's (current desktop browsers and the
-browser strings of [uagent](https://github.com/rangertaha/uagent)), picked at random
-for each site and kept for it (`newspaper.BrowserUserAgents`); set
-`cfg.UserAgent = newspaper.UserAgentNamed` to send the library's own name.
+The default User-Agent is a current desktop browser's, picked at random for
+each site and kept for it (`newspaper.BrowserUserAgents`). Set
+`cfg.UserAgent = newspaper.UserAgentLegacy` to pick from the 9,371 older
+browser strings of [uagent](https://github.com/rangertaha/uagent) instead, or
+`newspaper.UserAgentNamed` to send the library's own name.
 Keep `MaxConcurrency` low for sites you don't own.
 
 ## Body extractors

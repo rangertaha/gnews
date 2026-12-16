@@ -21,13 +21,17 @@ const (
 	// UserAgentNamed sends the library's own name, version and link:
 	// NamedUserAgent().
 	UserAgentNamed = "named"
+	// UserAgentLegacy picks, like UserAgentRandom, one User-Agent per host,
+	// from the 9,371 browser strings of github.com/rangertaha/uagent.
+	// Those are browsers from about 2005 to 2014, which bot protection is
+	// more likely to challenge than current ones.
+	UserAgentLegacy = "legacy"
 )
 
 // BrowserUserAgents are the User-Agents UserAgentRandom picks from:
-// current desktop browsers on Windows, macOS and Linux, then the 9,371
-// browser strings of github.com/rangertaha/uagent. Replace it before the
-// first request to pick from a list of your own.
-var BrowserUserAgents = append(slices.Clip(currentBrowsers), uagent.Browsers()...)
+// current desktop browsers on Windows, macOS and Linux. Replace it before
+// the first request to pick from a list of your own.
+var BrowserUserAgents = slices.Clip(currentBrowsers)
 
 // currentBrowsers are recent desktop browsers' User-Agents.
 var currentBrowsers = []string{
@@ -56,14 +60,18 @@ var uaSeed = rand.Uint32()
 // userAgentFor returns the User-Agent to send to host under setting ua.
 func userAgentFor(ua, host string) string {
 	switch ua {
-	case "", UserAgentRandom:
+	case "", UserAgentRandom, UserAgentLegacy:
 		key := strings.TrimPrefix(strings.ToLower(host), "www.")
 		if _, ok := namedHosts.Load(key); ok {
 			return NamedUserAgent()
 		}
+		pool := BrowserUserAgents
+		if ua == UserAgentLegacy {
+			pool = uagent.Browsers()
+		}
 		h := fnv.New32a()
 		_, _ = h.Write([]byte(key))
-		return BrowserUserAgents[(h.Sum32()^uaSeed)%uint32(len(BrowserUserAgents))]
+		return pool[(h.Sum32()^uaSeed)%uint32(len(pool))]
 	case UserAgentNamed:
 		return NamedUserAgent()
 	}

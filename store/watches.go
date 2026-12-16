@@ -30,12 +30,11 @@ type Match struct {
 }
 
 // RecordMatches records the watches that matched a saved article in story
-// storyID and returns those that are new for the story: the first match of
-// each watch in a story is notified, and an article saved again, or another
-// article of the same story, does not match again.
-func (s *Store) RecordMatches(a *Article, storyID uint, matches []Match, now time.Time) ([]WatchMatch, error) {
-	var added []WatchMatch
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+// storyID. It returns the matches recorded now (an article saved again
+// does not match again) and, of those, the ones new for the story: the
+// first match of each watch in a story is the one notified.
+func (s *Store) RecordMatches(a *Article, storyID uint, matches []Match, now time.Time) (added, firstInStory []WatchMatch, err error) {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
 		for _, m := range matches {
 			var seen int64
 			if storyID != 0 {
@@ -50,13 +49,16 @@ func (s *Store) RecordMatches(a *Article, storyID uint, matches []Match, now tim
 			if res.Error != nil {
 				return res.Error
 			}
-			if res.RowsAffected > 0 && seen == 0 {
+			if res.RowsAffected > 0 {
 				added = append(added, wm)
+				if seen == 0 {
+					firstInStory = append(firstInStory, wm)
+				}
 			}
 		}
 		return nil
 	})
-	return added, err
+	return added, firstInStory, err
 }
 
 // WatchStats is how many articles a watch has matched, and when it last did.

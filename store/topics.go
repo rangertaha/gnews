@@ -127,11 +127,14 @@ func (s *Store) StoryTopics(storyID uint) ([]StoryTopic, error) {
 	return out, err
 }
 
-// UntaggedStories returns the ids of up to limit stories without topics.
-func (s *Store) UntaggedStories(limit int) ([]uint, error) {
+// UntaggedStories returns the ids of up to limit stories without topics
+// that had an article since since, newest first: older ones have no
+// embeddings to tag them by and would otherwise block the queue.
+func (s *Store) UntaggedStories(since time.Time, limit int) ([]uint, error) {
 	var ids []uint
 	err := s.db.Model(&Story{}).
 		Where("NOT EXISTS (SELECT 1 FROM story_topics t WHERE t.story_id = stories.id)").
-		Order("id").Limit(limit).Pluck("id", &ids).Error
+		Where("stories.updated_at >= ?", since).
+		Order("updated_at DESC").Limit(limit).Pluck("id", &ids).Error
 	return ids, err
 }

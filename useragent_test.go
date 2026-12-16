@@ -171,11 +171,14 @@ func TestRefusedBrowserAgentRetriesNamed(t *testing.T) {
 	}
 }
 
-func TestRandomPoolIncludesUagent(t *testing.T) {
-	if len(BrowserUserAgents) != len(currentBrowsers)+len(uagent.Browsers()) {
-		t.Fatalf("pool has %d strings", len(BrowserUserAgents))
+func TestUserAgentPools(t *testing.T) {
+	if !slices.Equal(BrowserUserAgents, currentBrowsers) {
+		t.Fatalf("random pool has %d strings, want the %d current browsers", len(BrowserUserAgents), len(currentBrowsers))
 	}
-	if !slices.Contains(BrowserUserAgents, uagent.Browsers()[0]) || !slices.Contains(BrowserUserAgents, currentBrowsers[0]) {
-		t.Error("pool is missing uagent's or the current browsers' strings")
+	if ua := userAgentFor(UserAgentLegacy, "example.com"); !slices.Contains(uagent.Browsers(), ua) {
+		t.Errorf("legacy picked %q", ua)
+	}
+	if userAgentFor(UserAgentLegacy, "example.com") != userAgentFor(UserAgentLegacy, "www.example.com") {
+		t.Error("legacy changes per call for one host")
 	}
 }

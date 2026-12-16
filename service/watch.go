@@ -232,7 +232,7 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 	if len(found) == 0 {
 		return false
 	}
-	added, err := s.store.RecordMatches(saved, storyID, found, s.now())
+	added, notify, err := s.store.RecordMatches(saved, storyID, found, s.now())
 	if err != nil {
 		s.log.Error("cannot record watch matches", "url", a.URL, "err", err)
 		return true
@@ -260,7 +260,7 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 		}
 	}
 	s.noteMu.Lock()
-	for _, m := range added {
+	for _, m := range notify {
 		if w := s.watch(m.Watch); w != nil && *w.Notify {
 			s.notes = append(s.notes, m)
 		}

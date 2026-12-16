@@ -64,7 +64,7 @@ func setUsageHandler(c *cli.Command) {
 // follow newspaper4k's CLI.
 func networkFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "browser-user-agent", Aliases: []string{"ua"}, Usage: "User-Agent: random (a browser's, per site; default), named (newspaper-go/<version>), or a string"},
+		&cli.StringFlag{Name: "browser-user-agent", Aliases: []string{"ua"}, Usage: "User-Agent: random (a current browser's, per site; default), legacy (an older browser's, from uagent), named (newspaper-go/<version>), or a string"},
 		&cli.StringFlag{Name: "proxy", Usage: "proxy URL, e.g. http://10.10.1.1:8080 or socks5://host:1080"},
 		&cli.IntFlag{Name: "request-timeout", Value: 20, Usage: "per-request timeout in `SECONDS`"},
 		&cli.StringFlag{Name: "cookies", Usage: "cookies to send: \"name=value; name2=value2\""},

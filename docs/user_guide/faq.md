@@ -27,7 +27,7 @@ It is almost always bot protection or a JavaScript-only page. See
 
 ## Which User-Agent does it send?
 
-A browser's, picked at random for each site and kept for it (from current desktop browsers and the browser strings of [uagent](https://github.com/rangertaha/uagent)),
+A browser's, picked at random for each site and kept for it (from current desktop browsers; `legacy` picks from the older browser strings of [uagent](https://github.com/rangertaha/uagent) instead),
 robots.txt requests included. A site that answers 403 to it is asked once more
 under the library's own name, which some bot protection lets through, and
 gets that name from then on if it works. To send the library's own name instead, use `-ua named` (`user_agent: named` in the

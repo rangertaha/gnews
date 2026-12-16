@@ -173,10 +173,10 @@ func TestNewsSection(t *testing.T) {
 func TestEnoughSkipsSections(t *testing.T) {
 	fresh := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	var base string
-	var sections atomic.Int32
+	var sections, probes atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/":
+		case "/", "/sport":
 			_, _ = w.Write([]byte(`<html><head><link rel="alternate" type="application/rss+xml" href="/rss"></head><body><a href="/world">World</a></body></html>`))
 		case "/robots.txt":
 			fmt.Fprintf(w, "Sitemap: %s/news.xml\n", base)
@@ -188,25 +188,41 @@ func TestEnoughSkipsSections(t *testing.T) {
 			_, _ = w.Write([]byte(`</urlset>`))
 		case "/world":
 			sections.Add(1)
+		case "/feed":
+			probes.Add(1)
 		}
 	}))
 	defer srv.Close()
 	base = srv.URL
+	known := []string{srv.URL + "/rss"}
+	build := func(u string, opts BuildOptions) *Source {
+		t.Helper()
+		s := NewSource(u)
+		if err := s.BuildWith(opts); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
 
-	s := NewSource(srv.URL)
-	if err := s.BuildWith(BuildOptions{Enough: 3}); err != nil {
-		t.Fatal(err)
+	// Enough fresh links and known feeds: no section, no feed read.
+	s := build(srv.URL, BuildOptions{Enough: 3, KnownFeeds: known})
+	if sections.Load() != 0 || probes.Load() != 0 || len(s.Articles) != 3 || !slices.Equal(s.Feeds, known) {
+		t.Fatalf("known feeds: sections %d, probes %d, articles %d, feeds %q", sections.Load(), probes.Load(), len(s.Articles), s.Feeds)
 	}
-	if sections.Load() != 0 || len(s.Articles) != 3 {
-		t.Errorf("sections visited %d, articles %d: want 0 and 3", sections.Load(), len(s.Articles))
+	// No feeds known yet: sections still skipped, but feeds are looked for.
+	build(srv.URL, BuildOptions{Enough: 3})
+	if sections.Load() != 0 || probes.Load() != 1 {
+		t.Errorf("no known feeds: sections %d, probes %d; want 0 and 1", sections.Load(), probes.Load())
 	}
-	if !slices.Equal(s.Feeds, []string{srv.URL + "/rss"}) {
-		t.Errorf("feeds = %q, want the declared one kept", s.Feeds)
+	// Links outside the source's path don't count: the build would drop
+	// them, so it goes on to read the feeds.
+	s = build(srv.URL+"/sport", BuildOptions{Enough: 3, OnlyInPath: true, KnownFeeds: known})
+	if len(s.Feeds) != 0 {
+		t.Errorf("out-of-path links counted as enough: feeds %q kept unread", s.Feeds)
 	}
-	s = NewSource(srv.URL)
-	if err := s.BuildWith(BuildOptions{Enough: 4}); err != nil {
-		t.Fatal(err)
-	}
+	// Too few fresh links: the sections are crawled.
+	sections.Store(0)
+	build(srv.URL, BuildOptions{Enough: 4})
 	if sections.Load() != 1 {
 		t.Errorf("too few fresh articles: sections visited %d, want 1", sections.Load())
 	}

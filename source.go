@@ -76,8 +76,9 @@ type BuildOptions struct {
 	// than MaxAge ago; 0 keeps them all. Links with no date are kept.
 	MaxAge time.Duration
 	// Enough stops a build early: once the sitemaps (read first) list this
-	// many articles dated in the last two days, no section page is visited
-	// and no feed is read. 0 always crawls the sections and feeds.
+	// many articles dated in the last two days that the build would return,
+	// no section page is visited, and the feeds are read only if KnownFeeds
+	// is empty. 0 always crawls the sections and feeds.
 	Enough int
 	// MaxCategories caps the category pages visited, taking them in the
 	// order the homepage links them, its most prominent first; 0 visits
@@ -208,13 +209,20 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			add(urls.StripFragment(it.link), "sitemap", it.date)
 		}
 	}
-	if opts.Enough > 0 && freshCount(found) >= opts.Enough {
-		// The feeds the pages declare are kept, unread, for later checks.
+	// Enough fresh links (of those this build would return) make the
+	// section pages unnecessary. The feeds are still found on a site with
+	// none known yet; a site with known feeds has them checked on their own
+	// schedule, so they are not read again here.
+	early := opts.Enough > 0 && s.freshCount(found, opts) >= opts.Enough
+	if early && len(opts.KnownFeeds) > 0 {
+		for _, f := range opts.KnownFeeds {
+			feeds[f] = struct{}{}
+		}
 		s.Feeds = sortedKeys(feeds)
 		return s.finish(found, opts)
 	}
 
-	if !opts.OnlyHomepage {
+	if !opts.OnlyHomepage && !early {
 		visit := order
 		if opts.MaxCategories > 0 {
 			// A capped crawl spends its visits on sections that can carry news.
@@ -266,16 +274,30 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	return s.finish(found, opts)
 }
 
-// freshCount is the number of links dated in the last two days.
-func freshCount(found map[string]*listing) int {
+// freshCount is the number of links dated in the last two days that
+// finish would keep (in the source's path when OnlyInPath, within MaxAge).
+func (s *Source) freshCount(found map[string]*listing, opts BuildOptions) int {
 	recent := time.Now().UTC().Add(-48 * time.Hour)
+	if opts.MaxAge > 0 {
+		recent = later(recent, time.Now().Add(-opts.MaxAge))
+	}
 	n := 0
-	for _, l := range found {
+	for u, l := range found {
+		if opts.OnlyInPath && !inPath(u, s.URL) {
+			continue
+		}
 		if !l.date.IsZero() && l.date.After(recent) {
 			n++
 		}
 	}
 	return n
+}
+
+func later(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 // finish turns the links found into the Source's Articles, freshest first.

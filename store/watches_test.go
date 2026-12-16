@@ -23,14 +23,14 @@ func TestWatchMatches(t *testing.T) {
 		}
 	}
 
-	added, err := st.RecordMatches(a, 0, []Match{{Watch: "heat", Snippet: "Heat pumps"}, {Watch: "energy", Snippet: "pumps"}}, now)
+	added, _, err := st.RecordMatches(a, 0, []Match{{Watch: "heat", Snippet: "Heat pumps"}, {Watch: "energy", Snippet: "pumps"}}, now)
 	if err != nil || len(added) != 2 || added[0].Title != a.Title {
 		t.Fatalf("record = %+v %v", added, err)
 	}
-	if again, _ := st.RecordMatches(a, 0, []Match{{Watch: "heat"}}, now.Add(time.Hour)); len(again) != 0 {
+	if again, _, _ := st.RecordMatches(a, 0, []Match{{Watch: "heat"}}, now.Add(time.Hour)); len(again) != 0 {
 		t.Errorf("matched twice: %+v", again)
 	}
-	if _, err := st.RecordMatches(b, 0, []Match{{Watch: "energy"}}, now.Add(2*time.Hour)); err != nil {
+	if _, _, err := st.RecordMatches(b, 0, []Match{{Watch: "energy"}}, now.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	stats, err := st.WatchStats()

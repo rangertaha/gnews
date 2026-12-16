@@ -169,7 +169,7 @@ func (s *Service) Start() error {
 			s.feedLoop(s.runCtx)
 		}()
 	}
-	if s.cfg.Ollama.URL != "" {
+	if s.cfg.Ollama.URL != "" && s.cfg.Ollama.Every > 0 {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()

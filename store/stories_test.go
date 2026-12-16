@@ -101,12 +101,76 @@ func TestAssignStoryAndMatches(t *testing.T) {
 	}
 	// The first article of a story to match a watch is notified; the second
 	// is recorded but not notified.
-	n1, _ := s.RecordMatches(a, sa.ID, []Match{{Watch: "storm"}}, now)
-	n2, _ := s.RecordMatches(b, sa.ID, []Match{{Watch: "storm"}, {Watch: "brittany"}}, now)
-	if len(n1) != 1 || len(n2) != 1 || n2[0].Watch != "brittany" {
-		t.Fatalf("notified %v then %v", n1, n2)
+	r1, n1, _ := s.RecordMatches(a, sa.ID, []Match{{Watch: "storm"}}, now)
+	r2, n2, _ := s.RecordMatches(b, sa.ID, []Match{{Watch: "storm"}, {Watch: "brittany"}}, now)
+	if len(r1) != 1 || len(n1) != 1 || len(r2) != 2 || len(n2) != 1 || n2[0].Watch != "brittany" {
+		t.Fatalf("recorded %v, notified %v; then recorded %v, notified %v", r1, n1, r2, n2)
 	}
 	if w, _ := s.ArticleWatches([]uint{b.ID}); len(w[b.ID]) != 2 {
 		t.Errorf("b's recorded watches %v", w[b.ID])
+	}
+}
+
+func TestStoryTimesOutsideUTC(t *testing.T) {
+	old := time.Local
+	time.Local = time.FixedZone("UTC-5", -5*3600)
+	t.Cleanup(func() { time.Local = old })
+	s, err := Open(filepath.Join(t.TempDir(), "n.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	pub := now.Add(-3 * time.Hour)
+	a, _ := s.SaveArticle(&newspaper.Article{URL: "https://a.com/1", Title: "Storm floods coastal towns in Brittany", Text: "x", PublishDate: pub})
+	b, _ := s.SaveArticle(&newspaper.Article{URL: "https://b.com/2", Title: "Storm floods coastal towns across Brittany", Text: "x"})
+	if _, err := s.AssignStory(a, now); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.AssignStory(b, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := st.FirstSeen.Sub(pub); d < -time.Second || d > time.Second {
+		t.Errorf("first seen %v, want %v", st.FirstSeen, pub)
+	}
+	if d := st.LastSeen.Sub(now); d < -time.Minute || d > time.Minute {
+		t.Errorf("last seen %v, want about %v", st.LastSeen, now)
+	}
+}
+
+func TestSaveStoryMerges(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "n.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	var arts []Article
+	for i, title := range []string{"Storm floods coastal towns in Brittany", "Storm floods coastal towns across Brittany", "Brittany clean-up begins after the storm"} {
+		a, _ := s.SaveArticle(&newspaper.Article{URL: "https://s" + string(rune('a'+i)) + ".com/x", Title: title, Text: title})
+		arts = append(arts, *a)
+	}
+	first, _ := s.AssignStory(&arts[0], now)
+	s.AssignStory(&arts[1], now)
+	third, _ := s.AssignStory(&arts[2], now)
+	if first.ID == third.ID {
+		t.Fatal("setup: the third article joined the first story by title")
+	}
+	if _, _, err := s.RecordMatches(&arts[2], third.ID, []Match{{Watch: "storm"}}, now); err != nil {
+		t.Fatal(err)
+	}
+	// A writer groups all three: the story holding two of them is kept,
+	// the third's story is left empty and deleted, its match follows.
+	st := &Story{Title: "Storm in Brittany", Body: "…"}
+	if err := s.SaveStory(st, arts); err != nil {
+		t.Fatal(err)
+	}
+	if st.ID != first.ID || st.Sources != 3 || st.Matches != 1 {
+		t.Errorf("merged story %+v, want id %d with 3 sources and 1 match", st, first.ID)
+	}
+	if _, err := s.GetStory(third.ID); !errors.Is(err, ErrStoryNotFound) {
+		t.Errorf("emptied story still there: %v", err)
+	}
+	if got, _ := s.AssignStory(&arts[2], now); got.ID != first.ID {
+		t.Errorf("third article is in story %d", got.ID)
 	}
 }

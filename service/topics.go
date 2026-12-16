@@ -82,7 +82,7 @@ func (s *Service) TagTopics(ctx context.Context, c *ollama.Client) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	if err := s.tagStories(topics, vecs); err != nil {
+	if err := s.tagStories(topics, vecs, since); err != nil {
 		return 0, err
 	}
 	ids, err := s.store.Untagged(model, since, 10000)
@@ -176,8 +176,8 @@ const DefaultStoryTopics = 5
 // tagStories tags every story without topics with the ollama.story_topics
 // topics closest to the mean of its sources' embeddings. A story whose
 // sources have no embedding yet waits for the next pass.
-func (s *Service) tagStories(topics map[string][]float32, vecs map[uint][]float32) error {
-	ids, err := s.store.UntaggedStories(1000)
+func (s *Service) tagStories(topics map[string][]float32, vecs map[uint][]float32, since time.Time) error {
+	ids, err := s.store.UntaggedStories(since, 1000)
 	if err != nil {
 		return err
 	}

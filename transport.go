@@ -52,7 +52,7 @@ func (t *fallbackTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	}
 	resp, err := t.send(req)
 	if err != nil || resp.StatusCode != http.StatusForbidden || !retryable(req) ||
-		(t.ua != "" && t.ua != UserAgentRandom) {
+		(t.ua != "" && t.ua != UserAgentRandom && t.ua != UserAgentLegacy) {
 		return resp, err
 	}
 	// Refused with a browser's User-Agent: try once under the library's

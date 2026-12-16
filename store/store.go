@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -91,7 +92,8 @@ type Source struct {
 
 // Store is an open database.
 type Store struct {
-	db *gorm.DB
+	db      *gorm.DB
+	storyMu sync.Mutex // serialises AssignStory
 }
 
 // Open opens (creating if needed) the SQLite database at path and brings its
@@ -134,7 +136,7 @@ func Open(path string) (*Store, error) {
 func migrate(db *gorm.DB) error {
 	var err error
 	for attempt := 1; attempt <= 20; attempt++ {
-		if err = db.AutoMigrate(&Article{}, &Source{}, &JobRun{}, &FetchFailure{}, &HostBlock{}, &NewsSource{}, &SourceHit{}, &WatchMatch{}, &Model{}, &TrainingPage{}, &Feed{}, &Story{}, &StorySource{}, &ArticleVector{}, &ArticleTopic{}, &TopicVector{}, &StoryTopic{}); err == nil || !transient(err) {
+		if err = db.AutoMigrate(&Article{}, &Source{}, &JobRun{}, &FetchFailure{}, &HostBlock{}, &NewsSource{}, &SourceHit{}, &WatchMatch{}, &Model{}, &TrainingPage{}, &Feed{}, &Story{}, &StorySource{}, &ArticleVector{}, &ArticleTopic{}, &TopicVector{}, &StoryTopic{}, &Entity{}, &ArticleEntity{}); err == nil || !transient(err) {
 			return err
 		}
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
@@ -220,10 +222,15 @@ func (s *Store) SaveArticles(arts []*newspaper.Article) error {
 }
 
 func (s *Store) upsertArticles(recs []*Article) error {
-	return s.db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "url"}},
-		DoUpdates: clause.AssignmentColumns(articleColumns),
-	}).Create(recs).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "url"}},
+			DoUpdates: clause.AssignmentColumns(articleColumns),
+		}).Create(recs).Error; err != nil {
+			return err
+		}
+		return indexEntities(tx, recs, time.Now())
+	})
 }
 
 // articleColumns are updated when an article is saved again.
@@ -278,6 +285,11 @@ type Query struct {
 	Unread  bool   // only articles not marked read
 	Starred bool   // only starred articles
 	Watch   string // only articles this watch matched
+	// Entity: only articles mentioning this named entity (a person,
+	// organisation or place), by name, case ignored; EntityType narrows it
+	// to PERSON, ORG, LOCATION or MISC.
+	Entity     string
+	EntityType string
 }
 
 // ListArticles returns the articles matching q.
@@ -336,6 +348,14 @@ func (s *Store) filter(q Query) *gorm.DB {
 	if q.Watch != "" {
 		tx = tx.Where("id IN (SELECT article_id FROM watch_matches WHERE watch = ?)", q.Watch)
 	}
+	if q.Entity != "" {
+		key := strings.ToLower(strings.TrimSpace(q.Entity))
+		if q.EntityType != "" {
+			tx = tx.Where("id IN (SELECT ae.article_id FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE e.key = ? AND e.type = ?)", key, strings.ToUpper(q.EntityType))
+		} else {
+			tx = tx.Where("id IN (SELECT ae.article_id FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE e.key = ?)", key)
+		}
+	}
 	for _, w := range strings.Fields(q.Search) {
 		like := "%" + escapeLike(w) + "%"
 		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR text LIKE ? ESCAPE '\')`, like, like)
@@ -387,13 +407,42 @@ func (s *Store) SetFlags(id uint, read, starred *bool) error {
 // was deleted.
 func (s *Store) DeleteArticleByID(id uint) (bool, error) {
 	var n int64
+	s.storyMu.Lock()
+	defer s.storyMu.Unlock()
+	now := time.Now()
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("article_id = ?", id).Delete(&WatchMatch{}).Error; err != nil {
+		// Its entities lose a mention, its story an article.
+		if err := indexEntities(tx, []*Article{{ID: id}}, now); err != nil {
 			return err
+		}
+		var stories []uint
+		if err := tx.Model(&StorySource{}).Where("article_id = ?", id).Pluck("story_id", &stories).Error; err != nil {
+			return err
+		}
+		for _, m := range []any{&WatchMatch{}, &StorySource{}, &ArticleVector{}, &ArticleTopic{}} {
+			if err := tx.Where("article_id = ?", id).Delete(m).Error; err != nil {
+				return err
+			}
 		}
 		res := tx.Delete(&Article{}, id)
 		n = res.RowsAffected
-		return res.Error
+		if res.Error != nil {
+			return res.Error
+		}
+		for _, st := range stories {
+			var left int64
+			if err := tx.Model(&StorySource{}).Where("story_id = ?", st).Count(&left).Error; err != nil {
+				return err
+			}
+			if left == 0 {
+				if err := deleteStory(tx, st); err != nil {
+					return err
+				}
+			} else if err := refreshStory(tx, st, now); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return n > 0, err
 }

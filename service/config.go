@@ -72,7 +72,7 @@ type HTTPCache struct {
 type Ollama struct {
 	URL        string   `yaml:"url"`         // e.g. http://localhost:11434
 	EmbedModel string   `yaml:"embed_model"` // default nomic-embed-text
-	Every      Duration `yaml:"every"`       // how often new articles are embedded and tagged (default 10m)
+	Every      Duration `yaml:"every"`       // how often new articles are embedded and tagged (default 10m; "off" stops it)
 	Batch      int      `yaml:"batch"`       // articles per embedding request (default 32)
 	MinScore   float64  `yaml:"min_score"`   // a topic below its top-level one needs this similarity (default 0.6)
 	// StoryTopics is how many topics each story is tagged with (default 5).
