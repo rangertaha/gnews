@@ -631,3 +631,84 @@ func (g *rpcAPI) ListWatches(context.Context, *pb.ListWatchesRequest) (*pb.ListW
 	}
 	return out, nil
 }
+
+func trainingPageProto(p *store.TrainingPage) *pb.TrainingPage {
+	return &pb.TrainingPage{Id: uint64(p.ID), Url: p.URL, Language: p.Language, Reason: p.Reason,
+		Labeled: p.Labeled(), NotArticle: p.NotArticle, LabeledBy: p.LabeledBy, CreateTime: ts(p.CreatedAt)}
+}
+
+func (g *rpcAPI) GetTrainingStatus(context.Context, *pb.GetTrainingStatusRequest) (*pb.GetTrainingStatusResponse, error) {
+	l, u, err := g.s.store.TrainingCounts()
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	out := &pb.GetTrainingStatusResponse{Labeled: l, Unlabeled: u, BodyModel: "shipped", LinkModelExamples: g.s.links.Examples()}
+	g.s.bodyMu.Lock()
+	if g.s.body != nil {
+		out.BodyModel = "trained"
+		out.BodyModelPages, out.BodyModelF1, out.ShippedModelF1 = g.s.bodyInfo.pages, g.s.bodyInfo.f1, g.s.bodyInfo.shippedF1
+		out.BodyModelTime = ts(g.s.bodyInfo.at)
+	}
+	g.s.bodyMu.Unlock()
+	return out, nil
+}
+
+func (g *rpcAPI) ListTrainingPages(_ context.Context, req *pb.ListTrainingPagesRequest) (*pb.ListTrainingPagesResponse, error) {
+	n, err := pageSize(req.GetPageSize(), 20, 500)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := g.s.store.TrainingPages(req.GetLabeled(), n)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	out := &pb.ListTrainingPagesResponse{Pages: make([]*pb.TrainingPage, len(pages))}
+	for i := range pages {
+		out.Pages[i] = trainingPageProto(&pages[i])
+	}
+	return out, nil
+}
+
+func trainingID(id uint64) (uint, error) {
+	if id == 0 || id > 1<<32-1 {
+		return 0, newError(connect.CodeInvalidArgument, "id must be a positive training page ID")
+	}
+	return uint(id), nil
+}
+
+func (g *rpcAPI) GetTrainingPage(_ context.Context, req *pb.GetTrainingPageRequest) (*pb.GetTrainingPageResponse, error) {
+	id, err := trainingID(req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	p, err := g.s.store.GetTrainingPage(id)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	blocks, err := g.s.TrainingBlocks(p)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	out := &pb.GetTrainingPageResponse{Page: trainingPageProto(p), Blocks: make([]*pb.TextBlock, len(blocks))}
+	for i, b := range blocks {
+		out.Blocks[i] = &pb.TextBlock{Index: int32(b.Index), Tag: b.Tag, Text: b.Text, Score: b.Score,
+			Extracted: b.Extracted, Labeled: b.Labeled}
+	}
+	return out, nil
+}
+
+func (g *rpcAPI) LabelTrainingPage(_ context.Context, req *pb.LabelTrainingPageRequest) (*pb.LabelTrainingPageResponse, error) {
+	id, err := trainingID(req.GetId())
+	if err != nil {
+		return nil, err
+	}
+	blocks := make([]int, len(req.GetBlocks()))
+	for i, b := range req.GetBlocks() {
+		blocks[i] = int(b)
+	}
+	p, err := g.s.LabelPage(id, blocks, req.GetNotArticle(), req.GetLabeledBy())
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.LabelTrainingPageResponse{Page: trainingPageProto(p)}, nil
+}

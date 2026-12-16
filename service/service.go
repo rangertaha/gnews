@@ -28,9 +28,17 @@ var ErrNoSuchJob = errors.New("no such job")
 
 // Service schedules and runs the configured jobs.
 type Service struct {
-	cfg     *Config
-	store   *store.Store
-	links   *learn.LinkModel  // which links give wanted articles, learned from crawls
+	cfg   *Config
+	store *store.Store
+	links *learn.LinkModel // which links give wanted articles, learned from crawls
+
+	bodyMu   sync.Mutex
+	body     *learn.Model // the body model the service trained; nil for the shipped one
+	bodyInfo struct {
+		at            time.Time
+		pages         int64   // labelled pages it was trained on
+		f1, shippedF1 float64 // text F1 on held-out labelled pages
+	}
 	base    *newspaper.Config // network settings shared by every job
 	log     *slog.Logger
 	metrics *metrics

@@ -27,7 +27,7 @@ func serve(t *testing.T) (local, public *client.Client, siteURL string) {
 	t.Helper()
 	site := testsite.New(t, "../testdata")
 	cfg, err := service.Parse("run_overdue: false\ndefaults: {max_age: \"off\"}\njobs: [{name: news, site: '" + site.URL + "', schedule: '@yearly', only_homepage: true}]\n" +
-		"politeness: {delay: 1ms}\nwatches: [{name: transit, keywords: [transit plan]}]\nnotify: {desktop: false}\n")
+		"politeness: {delay: 1ms}\nwatches: [{name: transit, keywords: [transit plan]}]\nnotify: {desktop: false}\ntraining: {sample: 1}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +280,40 @@ func TestSources(t *testing.T) {
 	run, err := c.Wait(ctx, added.Run.ID)
 	if err != nil || run.Saved != 1 || run.Job != "client" {
 		t.Errorf("run = %+v %v", run, err)
+	}
+	// Training: every fetched page was kept (sample: 1); label one.
+	st, err := c.TrainingStatus(ctx)
+	if err != nil || st.Unlabeled == 0 || st.BodyModel != "shipped" {
+		t.Fatalf("training status = %+v %v", st, err)
+	}
+	pages, err := c.TrainingPages(ctx, false, 10)
+	if err != nil || len(pages) == 0 {
+		t.Fatalf("training pages = %v %v", pages, err)
+	}
+	tp, blocks, err := c.TrainingPage(ctx, pages[0].ID)
+	if err != nil || len(blocks) == 0 || tp.Labeled {
+		t.Fatalf("training page = %+v %d blocks %v", tp, len(blocks), err)
+	}
+	var body []int
+	for _, b := range blocks {
+		if b.Extracted {
+			body = append(body, b.Index)
+		}
+	}
+	if len(body) == 0 {
+		t.Fatalf("no block extracted: %+v", blocks)
+	}
+	if lp, err := c.LabelPage(ctx, tp.ID, body, false, "test"); err != nil || !lp.Labeled || lp.LabeledBy != "test" {
+		t.Errorf("label = %+v %v", lp, err)
+	}
+	if _, err := c.LabelPage(ctx, tp.ID, []int{len(blocks) + 5}, false, "test"); !errors.Is(err, client.ErrInvalidArgument) {
+		t.Errorf("bad block index: %v", err)
+	}
+	if _, err := c.LabelPage(ctx, tp.ID, nil, false, "test"); !errors.Is(err, client.ErrInvalidArgument) {
+		t.Errorf("no blocks: %v", err)
+	}
+	if _, blocks, _ := c.TrainingPage(ctx, tp.ID); !blocks[body[0]].Labeled {
+		t.Errorf("labelled block not marked: %+v", blocks[body[0]])
 	}
 	ws, err := c.Watches(ctx)
 	if err != nil || len(ws) != 1 || ws[0].Name != "transit" || ws[0].Matches != 1 || ws[0].LastMatch.IsZero() {

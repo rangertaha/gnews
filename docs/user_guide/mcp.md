@@ -76,6 +76,10 @@ tool runs.
 | `add_source`† | `url`, `name?`, `schedule?` (cron; default the server's sources schedule), `server?` | the server crawls the site from now on |
 | `set_source_status`† | `domain`, `status?` (`active`, `paused`, `rejected`, `candidate`), `schedule?` (`""` for the shared one), `server?` | approves, pauses, rejects or reschedules a source |
 | `remove_source`† | `domain`, `server?` | forgets a source; its saved articles stay |
+| `training_status`† | `server?` | labelled and waiting pages, the body and link models' state |
+| `list_training_pages`† | `labeled?`, `limit?`, `server?` | pages kept from crawls for labelling |
+| `get_training_page`† | `id`, `server?` | a kept page's text blocks with the body model's scores |
+| `label_training_page`† | `id`, `blocks?` or `not_article?`, `labeled_by?`, `server?` | labels a page; labels train the body model |
 | `list_watches`† | `server?` | the server's watches: keywords or regex, and how many articles each matched |
 | `list_jobs`† | `server?` | the server's scheduled jobs, next and last run |
 | `run_job`† | `name`, `server?` | starts a job now |

@@ -67,6 +67,18 @@ service NewspaperService {
   // DeleteSource forgets a source and the articles sent from it; the saved
   // articles stay.
   rpc DeleteSource(DeleteSourceRequest) returns (DeleteSourceResponse);
+
+  // GetTrainingStatus returns how many pages are kept for labelling and
+  // labelled, and the body model's state.
+  rpc GetTrainingStatus(GetTrainingStatusRequest) returns (GetTrainingStatusResponse);
+  // ListTrainingPages lists the pages kept for labelling.
+  rpc ListTrainingPages(ListTrainingPagesRequest) returns (ListTrainingPagesResponse);
+  // GetTrainingPage returns a kept page split into the text blocks the body
+  // model labels, with the model's score for each.
+  rpc GetTrainingPage(GetTrainingPageRequest) returns (GetTrainingPageResponse);
+  // LabelTrainingPage records which blocks of a page are its article text,
+  // or that it has none.
+  rpc LabelTrainingPage(LabelTrainingPageRequest) returns (LabelTrainingPageResponse);
 }
 
 // Article is a saved article.
@@ -464,4 +476,78 @@ message ListWatchesRequest {}
 
 message ListWatchesResponse {
   repeated Watch watches = 1;
+}
+
+message TrainingPage {
+  uint64 id = 1;
+  string url = 2;
+  string language = 3;
+  // Why it was kept: sample (a fetched page) or not_article (one the
+  // extractor rejected).
+  string reason = 4;
+  bool labeled = 5;
+  bool not_article = 6;
+  string labeled_by = 7;
+  google.protobuf.Timestamp create_time = 8;
+}
+
+// TextBlock is one block of a page, as the body model sees it.
+message TextBlock {
+  int32 index = 1;
+  string tag = 2;
+  string text = 3;
+  // The body model's smoothed chance that it is article text.
+  double score = 4;
+  // In the text the extractor gives now.
+  bool extracted = 5;
+  // In the label, for a labelled page.
+  bool labeled = 6;
+}
+
+message GetTrainingStatusRequest {}
+
+message GetTrainingStatusResponse {
+  int64 labeled = 1;
+  int64 unlabeled = 2;
+  // The body model in use: "shipped", or "trained" by the server.
+  string body_model = 3;
+  google.protobuf.Timestamp body_model_time = 4;
+  // Labelled pages it was trained on, and its text F1 on the held-out ones
+  // against the shipped model's.
+  int64 body_model_pages = 5;
+  double body_model_f1 = 6;
+  double shipped_model_f1 = 7;
+  int64 link_model_examples = 8;
+}
+
+message ListTrainingPagesRequest {
+  bool labeled = 1;
+  int32 page_size = 2;
+}
+
+message ListTrainingPagesResponse {
+  repeated TrainingPage pages = 1;
+}
+
+message GetTrainingPageRequest {
+  uint64 id = 1;
+}
+
+message GetTrainingPageResponse {
+  TrainingPage page = 1;
+  repeated TextBlock blocks = 2;
+}
+
+message LabelTrainingPageRequest {
+  uint64 id = 1;
+  // The indexes of the blocks that are the article's text.
+  repeated int32 blocks = 2;
+  // The page has no article (a list, a video page, an error page).
+  bool not_article = 3;
+  // Who labelled it, e.g. "claude" or a user name.
+  string labeled_by = 4;
+}
+
+message LabelTrainingPageResponse {
+  TrainingPage page = 1;
 }

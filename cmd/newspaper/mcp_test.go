@@ -428,7 +428,8 @@ func TestMCPServers(t *testing.T) {
 	}
 	for _, name := range []string{"list_servers", "search_saved_articles", "get_saved_article", "review_article",
 		"save_article", "collect_articles", "list_jobs", "run_job", "extract_article",
-		"search_news", "list_sources", "add_source", "set_source_status", "remove_source", "list_watches"} {
+		"search_news", "list_sources", "add_source", "set_source_status", "remove_source", "list_watches",
+		"training_status", "list_training_pages", "get_training_page", "label_training_page"} {
 		if have[name] == nil || have[name].OutputSchema == nil {
 			t.Errorf("tool %s missing or without output schema", name)
 		}

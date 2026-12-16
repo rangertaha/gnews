@@ -522,4 +522,5 @@ func (t *mcpTools) addServerTools(srv *mcp.Server) {
 		return nil, runJobOut{Server: name, Job: in.Name, Started: true}, nil
 	})
 	t.addSearchTools(srv, serverSchema)
+	t.addTrainingTools(srv, serverSchema)
 }

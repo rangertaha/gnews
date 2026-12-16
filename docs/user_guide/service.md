@@ -219,6 +219,26 @@ Links dated more than `max_age` ago (default `7d`) are skipped; set
 `max_age: off` in `defaults` or on a job to keep them. Articles sent by
 clients are always saved.
 
+### Training data
+
+The service improves its models from what it crawls:
+
+- The link model learns from every fetch (see above).
+- The body model, which finds an article's text, learns from labelled pages.
+  The service keeps a sample of the pages it fetches for labelling:
+
+```yaml
+training:
+  sample: 0.02   # share of fetched pages kept (0 keeps none)
+  keep: 200      # most unlabelled pages kept at once
+```
+
+A labeller (Claude through MCP, or a script through the API) reads a kept
+page as blocks of text with the model's score for each
+(`GetTrainingPage`), and answers with the blocks that are the article's own
+text, or that the page has no article (`LabelTrainingPage`).
+`GetTrainingStatus` reports the labels and the models.
+
 ### Starting up
 
 When the service starts, jobs that never ran, or whose last run is older than
@@ -284,6 +304,7 @@ proxy that checks who is asking in front of it.
 | `GetArticle`, `UpdateArticle`, `DeleteArticle` | one article; set `read` and `starred` |
 | `FetchArticle` | download and save one URL, and record its site as a news source |
 | `ListSites` | articles and unread articles per site |
+| `GetTrainingStatus`, `ListTrainingPages`, `GetTrainingPage`, `LabelTrainingPage` | the [training data](#training-data): pages kept for labelling, their blocks with the body model's scores, and labels |
 | `ListWatches` | the watches and how many articles each matched; `ListArticles` takes `watch`, and each article lists the watches that matched it |
 | `AddArticles` | save articles a client found, in the background, and record their sites as news sources |
 | `ListSources`, `AddSource`, `UpdateSource`, `DeleteSource` | the news sources: list (by `status`), add one to crawl (with its own `schedule` or the shared one), approve, pause, reject or reschedule one, forget one; each with what its last crawl learned (feeds, categories) |

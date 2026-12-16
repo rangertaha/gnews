@@ -90,6 +90,18 @@ const (
 	// NewspaperServiceDeleteSourceProcedure is the fully-qualified name of the NewspaperService's
 	// DeleteSource RPC.
 	NewspaperServiceDeleteSourceProcedure = "/newspaper.v1.NewspaperService/DeleteSource"
+	// NewspaperServiceGetTrainingStatusProcedure is the fully-qualified name of the NewspaperService's
+	// GetTrainingStatus RPC.
+	NewspaperServiceGetTrainingStatusProcedure = "/newspaper.v1.NewspaperService/GetTrainingStatus"
+	// NewspaperServiceListTrainingPagesProcedure is the fully-qualified name of the NewspaperService's
+	// ListTrainingPages RPC.
+	NewspaperServiceListTrainingPagesProcedure = "/newspaper.v1.NewspaperService/ListTrainingPages"
+	// NewspaperServiceGetTrainingPageProcedure is the fully-qualified name of the NewspaperService's
+	// GetTrainingPage RPC.
+	NewspaperServiceGetTrainingPageProcedure = "/newspaper.v1.NewspaperService/GetTrainingPage"
+	// NewspaperServiceLabelTrainingPageProcedure is the fully-qualified name of the NewspaperService's
+	// LabelTrainingPage RPC.
+	NewspaperServiceLabelTrainingPageProcedure = "/newspaper.v1.NewspaperService/LabelTrainingPage"
 )
 
 // NewspaperServiceClient is a client for the newspaper.v1.NewspaperService service.
@@ -144,6 +156,17 @@ type NewspaperServiceClient interface {
 	// DeleteSource forgets a source and the articles sent from it; the saved
 	// articles stay.
 	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
+	// GetTrainingStatus returns how many pages are kept for labelling and
+	// labelled, and the body model's state.
+	GetTrainingStatus(context.Context, *v1.GetTrainingStatusRequest) (*v1.GetTrainingStatusResponse, error)
+	// ListTrainingPages lists the pages kept for labelling.
+	ListTrainingPages(context.Context, *v1.ListTrainingPagesRequest) (*v1.ListTrainingPagesResponse, error)
+	// GetTrainingPage returns a kept page split into the text blocks the body
+	// model labels, with the model's score for each.
+	GetTrainingPage(context.Context, *v1.GetTrainingPageRequest) (*v1.GetTrainingPageResponse, error)
+	// LabelTrainingPage records which blocks of a page are its article text,
+	// or that it has none.
+	LabelTrainingPage(context.Context, *v1.LabelTrainingPageRequest) (*v1.LabelTrainingPageResponse, error)
 }
 
 // NewNewspaperServiceClient constructs a client for the newspaper.v1.NewspaperService service. By
@@ -271,30 +294,58 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("DeleteSource")),
 			connect.WithClientOptions(opts...),
 		),
+		getTrainingStatus: connect.NewClient[v1.GetTrainingStatusRequest, v1.GetTrainingStatusResponse](
+			httpClient,
+			baseURL+NewspaperServiceGetTrainingStatusProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("GetTrainingStatus")),
+			connect.WithClientOptions(opts...),
+		),
+		listTrainingPages: connect.NewClient[v1.ListTrainingPagesRequest, v1.ListTrainingPagesResponse](
+			httpClient,
+			baseURL+NewspaperServiceListTrainingPagesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("ListTrainingPages")),
+			connect.WithClientOptions(opts...),
+		),
+		getTrainingPage: connect.NewClient[v1.GetTrainingPageRequest, v1.GetTrainingPageResponse](
+			httpClient,
+			baseURL+NewspaperServiceGetTrainingPageProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("GetTrainingPage")),
+			connect.WithClientOptions(opts...),
+		),
+		labelTrainingPage: connect.NewClient[v1.LabelTrainingPageRequest, v1.LabelTrainingPageResponse](
+			httpClient,
+			baseURL+NewspaperServiceLabelTrainingPageProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("LabelTrainingPage")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // newspaperServiceClient implements NewspaperServiceClient.
 type newspaperServiceClient struct {
-	listArticles  *connect.Client[v1.ListArticlesRequest, v1.ListArticlesResponse]
-	getArticle    *connect.Client[v1.GetArticleRequest, v1.GetArticleResponse]
-	updateArticle *connect.Client[v1.UpdateArticleRequest, v1.UpdateArticleResponse]
-	deleteArticle *connect.Client[v1.DeleteArticleRequest, v1.DeleteArticleResponse]
-	fetchArticle  *connect.Client[v1.FetchArticleRequest, v1.FetchArticleResponse]
-	listSites     *connect.Client[v1.ListSitesRequest, v1.ListSitesResponse]
-	listWatches   *connect.Client[v1.ListWatchesRequest, v1.ListWatchesResponse]
-	listJobs      *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
-	runJob        *connect.Client[v1.RunJobRequest, v1.RunJobResponse]
-	listRuns      *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
-	collect       *connect.Client[v1.CollectRequest, v1.CollectResponse]
-	getRun        *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
-	watchRun      *connect.Client[v1.WatchRunRequest, v1.WatchRunResponse]
-	listFailures  *connect.Client[v1.ListFailuresRequest, v1.ListFailuresResponse]
-	addArticles   *connect.Client[v1.AddArticlesRequest, v1.AddArticlesResponse]
-	listSources   *connect.Client[v1.ListSourcesRequest, v1.ListSourcesResponse]
-	addSource     *connect.Client[v1.AddSourceRequest, v1.AddSourceResponse]
-	updateSource  *connect.Client[v1.UpdateSourceRequest, v1.UpdateSourceResponse]
-	deleteSource  *connect.Client[v1.DeleteSourceRequest, v1.DeleteSourceResponse]
+	listArticles      *connect.Client[v1.ListArticlesRequest, v1.ListArticlesResponse]
+	getArticle        *connect.Client[v1.GetArticleRequest, v1.GetArticleResponse]
+	updateArticle     *connect.Client[v1.UpdateArticleRequest, v1.UpdateArticleResponse]
+	deleteArticle     *connect.Client[v1.DeleteArticleRequest, v1.DeleteArticleResponse]
+	fetchArticle      *connect.Client[v1.FetchArticleRequest, v1.FetchArticleResponse]
+	listSites         *connect.Client[v1.ListSitesRequest, v1.ListSitesResponse]
+	listWatches       *connect.Client[v1.ListWatchesRequest, v1.ListWatchesResponse]
+	listJobs          *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
+	runJob            *connect.Client[v1.RunJobRequest, v1.RunJobResponse]
+	listRuns          *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	collect           *connect.Client[v1.CollectRequest, v1.CollectResponse]
+	getRun            *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	watchRun          *connect.Client[v1.WatchRunRequest, v1.WatchRunResponse]
+	listFailures      *connect.Client[v1.ListFailuresRequest, v1.ListFailuresResponse]
+	addArticles       *connect.Client[v1.AddArticlesRequest, v1.AddArticlesResponse]
+	listSources       *connect.Client[v1.ListSourcesRequest, v1.ListSourcesResponse]
+	addSource         *connect.Client[v1.AddSourceRequest, v1.AddSourceResponse]
+	updateSource      *connect.Client[v1.UpdateSourceRequest, v1.UpdateSourceResponse]
+	deleteSource      *connect.Client[v1.DeleteSourceRequest, v1.DeleteSourceResponse]
+	getTrainingStatus *connect.Client[v1.GetTrainingStatusRequest, v1.GetTrainingStatusResponse]
+	listTrainingPages *connect.Client[v1.ListTrainingPagesRequest, v1.ListTrainingPagesResponse]
+	getTrainingPage   *connect.Client[v1.GetTrainingPageRequest, v1.GetTrainingPageResponse]
+	labelTrainingPage *connect.Client[v1.LabelTrainingPageRequest, v1.LabelTrainingPageResponse]
 }
 
 // ListArticles calls newspaper.v1.NewspaperService.ListArticles.
@@ -464,6 +515,42 @@ func (c *newspaperServiceClient) DeleteSource(ctx context.Context, req *v1.Delet
 	return nil, err
 }
 
+// GetTrainingStatus calls newspaper.v1.NewspaperService.GetTrainingStatus.
+func (c *newspaperServiceClient) GetTrainingStatus(ctx context.Context, req *v1.GetTrainingStatusRequest) (*v1.GetTrainingStatusResponse, error) {
+	response, err := c.getTrainingStatus.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListTrainingPages calls newspaper.v1.NewspaperService.ListTrainingPages.
+func (c *newspaperServiceClient) ListTrainingPages(ctx context.Context, req *v1.ListTrainingPagesRequest) (*v1.ListTrainingPagesResponse, error) {
+	response, err := c.listTrainingPages.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetTrainingPage calls newspaper.v1.NewspaperService.GetTrainingPage.
+func (c *newspaperServiceClient) GetTrainingPage(ctx context.Context, req *v1.GetTrainingPageRequest) (*v1.GetTrainingPageResponse, error) {
+	response, err := c.getTrainingPage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// LabelTrainingPage calls newspaper.v1.NewspaperService.LabelTrainingPage.
+func (c *newspaperServiceClient) LabelTrainingPage(ctx context.Context, req *v1.LabelTrainingPageRequest) (*v1.LabelTrainingPageResponse, error) {
+	response, err := c.labelTrainingPage.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // NewspaperServiceHandler is an implementation of the newspaper.v1.NewspaperService service.
 type NewspaperServiceHandler interface {
 	// ListArticles lists saved articles, newest first by default, without
@@ -516,6 +603,17 @@ type NewspaperServiceHandler interface {
 	// DeleteSource forgets a source and the articles sent from it; the saved
 	// articles stay.
 	DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error)
+	// GetTrainingStatus returns how many pages are kept for labelling and
+	// labelled, and the body model's state.
+	GetTrainingStatus(context.Context, *v1.GetTrainingStatusRequest) (*v1.GetTrainingStatusResponse, error)
+	// ListTrainingPages lists the pages kept for labelling.
+	ListTrainingPages(context.Context, *v1.ListTrainingPagesRequest) (*v1.ListTrainingPagesResponse, error)
+	// GetTrainingPage returns a kept page split into the text blocks the body
+	// model labels, with the model's score for each.
+	GetTrainingPage(context.Context, *v1.GetTrainingPageRequest) (*v1.GetTrainingPageResponse, error)
+	// LabelTrainingPage records which blocks of a page are its article text,
+	// or that it has none.
+	LabelTrainingPage(context.Context, *v1.LabelTrainingPageRequest) (*v1.LabelTrainingPageResponse, error)
 }
 
 // NewNewspaperServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -639,6 +737,30 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("DeleteSource")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceGetTrainingStatusHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceGetTrainingStatusProcedure,
+		svc.GetTrainingStatus,
+		connect.WithSchema(newspaperServiceMethods.ByName("GetTrainingStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceListTrainingPagesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceListTrainingPagesProcedure,
+		svc.ListTrainingPages,
+		connect.WithSchema(newspaperServiceMethods.ByName("ListTrainingPages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceGetTrainingPageHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceGetTrainingPageProcedure,
+		svc.GetTrainingPage,
+		connect.WithSchema(newspaperServiceMethods.ByName("GetTrainingPage")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceLabelTrainingPageHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceLabelTrainingPageProcedure,
+		svc.LabelTrainingPage,
+		connect.WithSchema(newspaperServiceMethods.ByName("LabelTrainingPage")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/newspaper.v1.NewspaperService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NewspaperServiceListArticlesProcedure:
@@ -679,6 +801,14 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceUpdateSourceHandler.ServeHTTP(w, r)
 		case NewspaperServiceDeleteSourceProcedure:
 			newspaperServiceDeleteSourceHandler.ServeHTTP(w, r)
+		case NewspaperServiceGetTrainingStatusProcedure:
+			newspaperServiceGetTrainingStatusHandler.ServeHTTP(w, r)
+		case NewspaperServiceListTrainingPagesProcedure:
+			newspaperServiceListTrainingPagesHandler.ServeHTTP(w, r)
+		case NewspaperServiceGetTrainingPageProcedure:
+			newspaperServiceGetTrainingPageHandler.ServeHTTP(w, r)
+		case NewspaperServiceLabelTrainingPageProcedure:
+			newspaperServiceLabelTrainingPageHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -762,4 +892,20 @@ func (UnimplementedNewspaperServiceHandler) UpdateSource(context.Context, *v1.Up
 
 func (UnimplementedNewspaperServiceHandler) DeleteSource(context.Context, *v1.DeleteSourceRequest) (*v1.DeleteSourceResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteSource is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) GetTrainingStatus(context.Context, *v1.GetTrainingStatusRequest) (*v1.GetTrainingStatusResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.GetTrainingStatus is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) ListTrainingPages(context.Context, *v1.ListTrainingPagesRequest) (*v1.ListTrainingPagesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListTrainingPages is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) GetTrainingPage(context.Context, *v1.GetTrainingPageRequest) (*v1.GetTrainingPageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.GetTrainingPage is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) LabelTrainingPage(context.Context, *v1.LabelTrainingPageRequest) (*v1.LabelTrainingPageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.LabelTrainingPage is not implemented"))
 }
