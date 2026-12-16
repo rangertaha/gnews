@@ -316,7 +316,7 @@ func (s *Service) retrainIfNew(every bool) {
 	if l < minLabels || l == last {
 		return
 	}
-	if every && (s.cfg.Training.RetrainEvery < 0 || l-last < int64(s.cfg.Training.RetrainEvery)) {
+	if every && (s.conf().Training.RetrainEvery < 0 || l-last < int64(s.conf().Training.RetrainEvery)) {
 		return
 	}
 	if !s.trainMu.TryLock() {

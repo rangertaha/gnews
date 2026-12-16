@@ -19,8 +19,8 @@ const tagWindow = 7 * 24 * time.Hour
 // topicLoop embeds new articles and tags them with IPTC Media Topics
 // every Ollama.Every, until ctx ends.
 func (s *Service) topicLoop(ctx context.Context) {
-	c := ollama.New(s.cfg.Ollama.URL)
-	t := time.NewTicker(s.cfg.Ollama.Every.D())
+	c := ollama.New(s.conf().Ollama.URL)
+	t := time.NewTicker(s.conf().Ollama.Every.D())
 	defer t.Stop()
 	for {
 		if n, err := s.TagTopics(ctx, c); err != nil {
@@ -50,14 +50,14 @@ func articleText(a store.Article) string {
 // embedding, then tags every embedded, untagged one with its topics. It
 // returns how many articles it tagged.
 func (s *Service) TagTopics(ctx context.Context, c *ollama.Client) (int, error) {
-	model := s.cfg.Ollama.EmbedModel
+	model := s.conf().Ollama.EmbedModel
 	topics, err := s.topicVectors(ctx, c, model)
 	if err != nil {
 		return 0, err
 	}
 	since := s.now().Add(-tagWindow)
 	for {
-		arts, err := s.store.Unembedded(model, since, s.cfg.Ollama.Batch)
+		arts, err := s.store.Unembedded(model, since, s.conf().Ollama.Batch)
 		if err != nil || len(arts) == 0 {
 			if err != nil {
 				return 0, err
@@ -91,7 +91,7 @@ func (s *Service) TagTopics(ctx context.Context, c *ollama.Client) (int, error) 
 	}
 	n := 0
 	for _, id := range ids {
-		tags := Classify(vecs[id], topics, float32(s.cfg.Ollama.MinScore))
+		tags := Classify(vecs[id], topics, float32(s.conf().Ollama.MinScore))
 		for i := range tags {
 			tags[i].Model, tags[i].TaggedAt = model, s.now()
 		}
@@ -196,7 +196,7 @@ func (s *Service) tagStories(topics map[string][]float32, vecs map[uint][]float3
 		if len(group) == 0 {
 			continue
 		}
-		if err := s.store.TagStory(id, TopTopics(Mean(group), topics, s.cfg.Ollama.StoryTopics)); err != nil {
+		if err := s.store.TagStory(id, TopTopics(Mean(group), topics, s.conf().Ollama.StoryTopics)); err != nil {
 			return err
 		}
 	}

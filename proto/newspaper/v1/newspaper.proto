@@ -43,6 +43,14 @@ service NewspaperService {
   rpc UpdateWatch(UpdateWatchRequest) returns (UpdateWatchResponse);
   // DeleteWatch removes a watch a client added; its matches stay.
   rpc DeleteWatch(DeleteWatchRequest) returns (DeleteWatchResponse);
+  // GetConfig returns the server's configuration: its file (the defaults),
+  // the settings clients changed, and the result.
+  rpc GetConfig(GetConfigRequest) returns (GetConfigResponse);
+  // UpdateConfig changes settings of the running server, kept on top of
+  // its configuration file. Most take effect at once; restart lists those
+  // that wait for the next start. Checked whole first: nothing changes on
+  // an error.
+  rpc UpdateConfig(UpdateConfigRequest) returns (UpdateConfigResponse);
   // ListJobs returns the configured jobs with their schedule, next run and
   // last run.
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
@@ -672,6 +680,45 @@ message DeleteWatchRequest {
 }
 
 message DeleteWatchResponse {}
+
+message ConfigOverride {
+  // A dotted path into the configuration, e.g. "politeness.delay" or
+  // "jobs.0.limit".
+  string path = 1;
+  // Its YAML value, e.g. "2s", "false", "[a, b]", "{ttl: 30d}".
+  string value = 2;
+  google.protobuf.Timestamp update_time = 3;
+}
+
+message ServerConfig {
+  // The configuration file and its text: the defaults.
+  string file = 1;
+  string file_yaml = 2;
+  // The settings clients changed, applied on top of the file.
+  repeated ConfigOverride overrides = 3;
+  // The file with the overrides applied.
+  string effective_yaml = 4;
+  // Changed settings that take effect at the next start (listen, socket,
+  // politeness.workers, ...).
+  repeated string restart = 5;
+}
+
+message GetConfigRequest {}
+
+message GetConfigResponse {
+  ServerConfig config = 1;
+}
+
+message UpdateConfigRequest {
+  // Settings to change: path to YAML value.
+  map<string, string> set = 1;
+  // Settings to bring back to the file's value.
+  repeated string reset_paths = 2;
+}
+
+message UpdateConfigResponse {
+  ServerConfig config = 1;
+}
 
 message ListWatchesResponse {
   repeated Watch watches = 1;

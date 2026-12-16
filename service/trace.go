@@ -158,7 +158,10 @@ func (at *articleTrace) finish(outcome string, failed bool) {
 	t.mu.Lock()
 	delete(t.open, at.url)
 	t.mu.Unlock()
-	if !failed && mrand.Float64() >= t.sample {
+	t.mu.Lock()
+	sample := t.sample
+	t.mu.Unlock()
+	if !failed && mrand.Float64() >= sample {
 		return
 	}
 	at.mu.Lock()
@@ -227,6 +230,16 @@ func (t *tracer) send(ctx context.Context) {
 		return // traces are best effort
 	}
 	_ = resp.Body.Close()
+}
+
+// setSample changes the share of articles traced.
+func (t *tracer) setSample(p float64) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.sample = p
+	t.mu.Unlock()
 }
 
 func (t *tracer) close() {

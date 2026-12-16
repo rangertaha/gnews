@@ -38,7 +38,7 @@ func (s *Service) collectJob(req CollectRequest) (Job, error) {
 	if j.Limit > 500 {
 		return j, fmt.Errorf("%w: limit: at most 500", ErrInvalidRequest)
 	}
-	s.cfg.jobDefaults(&j)
+	s.conf().jobDefaults(&j)
 	j.Jitter = 0
 	if err := validateJob(j); err != nil {
 		return j, fmt.Errorf("%w: %w", ErrInvalidRequest, err)

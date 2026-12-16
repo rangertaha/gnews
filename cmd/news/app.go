@@ -37,6 +37,7 @@ func newApp() *cli.Command {
 			sourcesCommand(),
 			feedsCommand(),
 			watchesCommand(),
+			configCommand(),
 			fulltextCommand(),
 			topicsCommand(),
 			languagesCommand(),

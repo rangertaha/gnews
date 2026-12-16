@@ -886,3 +886,49 @@ func (c *Client) Watches(ctx context.Context) ([]Watch, error) {
 	}
 	return out, nil
 }
+
+// ServerConfig is a server's configuration: its file (the defaults), the
+// settings clients changed on top of it, and the result.
+type ServerConfig struct {
+	File      string
+	FileYAML  string
+	Overrides []ConfigOverride
+	Effective string   // the file with the overrides applied, as YAML
+	Restart   []string // changed settings that wait for the next start
+}
+
+// ConfigOverride is one setting a client changed: a dotted path and its
+// YAML value.
+type ConfigOverride struct {
+	Path    string
+	Value   string
+	Updated time.Time
+}
+
+func fromServerConfig(c *pb.ServerConfig) ServerConfig {
+	out := ServerConfig{File: c.GetFile(), FileYAML: c.GetFileYaml(), Effective: c.GetEffectiveYaml(), Restart: c.GetRestart()}
+	for _, o := range c.GetOverrides() {
+		out.Overrides = append(out.Overrides, ConfigOverride{Path: o.GetPath(), Value: o.GetValue(), Updated: toTime(o.GetUpdateTime())})
+	}
+	return out
+}
+
+// Config returns the server's configuration.
+func (c *Client) Config(ctx context.Context) (ServerConfig, error) {
+	r, err := c.rpc.GetConfig(ctx, &pb.GetConfigRequest{})
+	if err != nil {
+		return ServerConfig{}, convert(err)
+	}
+	return fromServerConfig(r.GetConfig()), nil
+}
+
+// UpdateConfig changes settings of the running server (path: YAML value,
+// e.g. "politeness.delay": "2s") and brings those in reset back to the
+// file's value. Nothing changes on an error.
+func (c *Client) UpdateConfig(ctx context.Context, set map[string]string, reset []string) (ServerConfig, error) {
+	r, err := c.rpc.UpdateConfig(ctx, &pb.UpdateConfigRequest{Set: set, ResetPaths: reset})
+	if err != nil {
+		return ServerConfig{}, convert(err)
+	}
+	return fromServerConfig(r.GetConfig()), nil
+}

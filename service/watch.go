@@ -333,7 +333,7 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 		s.log.Info("watch matched", "watch", m.Watch, "url", m.URL, "title", m.Title)
 	}
 	if d, err := store.SiteDomain(a.URL); err == nil {
-		src, err := s.store.CreditSource(d, *s.cfg.Sources.ActivateAfter > 0, s.now())
+		src, err := s.store.CreditSource(d, *s.conf().Sources.ActivateAfter > 0, s.now())
 		if err != nil {
 			s.log.Error("cannot credit source", "source", d, "err", err)
 		} else if src != nil && src.Schedule != "" {
@@ -344,7 +344,7 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 	}
 	s.noteMu.Lock()
 	for _, m := range notify {
-		if w := s.watch(m.Watch); w != nil && *w.Notify && *s.cfg.Notify.Enabled {
+		if w := s.watch(m.Watch); w != nil && *w.Notify && *s.conf().Notify.Enabled {
 			s.notes = append(s.notes, m)
 		}
 	}
@@ -428,7 +428,7 @@ func (s *Service) allowNote() bool {
 		}
 	}
 	s.sent = kept
-	if len(s.sent) >= s.cfg.Notify.MaxPerHour {
+	if len(s.sent) >= s.conf().Notify.MaxPerHour {
 		return false
 	}
 	s.sent = append(s.sent, now)
@@ -440,7 +440,7 @@ func (s *Service) notify(n Notification) {
 	if s.notifyHook != nil {
 		s.notifyHook(n)
 	}
-	if s.desktop {
+	if s.desktopOn() {
 		if err := desktopNotify(n.Title, n.Body); err != nil {
 			s.metrics.notifications.WithLabelValues("desktop", "error").Inc()
 			s.log.Warn("desktop notification failed", "err", err)
@@ -448,10 +448,10 @@ func (s *Service) notify(n Notification) {
 			s.metrics.notifications.WithLabelValues("desktop", "sent").Inc()
 		}
 	}
-	if len(s.cfg.Notify.Command) > 0 {
+	if len(s.conf().Notify.Command) > 0 {
 		ctx, cancel := context.WithTimeout(s.runCtx, 30*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, s.cfg.Notify.Command[0], s.cfg.Notify.Command[1:]...)
+		cmd := exec.CommandContext(ctx, s.conf().Notify.Command[0], s.conf().Notify.Command[1:]...)
 		cmd.Env = append(os.Environ(), "NEWSPAPER_WATCH="+n.Watch, "NEWSPAPER_TITLE="+n.Title, "NEWSPAPER_BODY="+n.Body,
 			"NEWSPAPER_URL="+n.URL, fmt.Sprintf("NEWSPAPER_COUNT=%d", n.Count))
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -477,4 +477,18 @@ func desktopReachable() bool {
 		return true
 	}
 	return os.Getenv("DBUS_SESSION_BUS_ADDRESS") != "" || os.Getenv("WAYLAND_DISPLAY") != "" || os.Getenv("DISPLAY") != ""
+}
+
+// desktopOn reports whether notifications go to the desktop: notify.enabled
+// and notify.desktop, which defaults to whether a desktop session was found
+// when the service started.
+func (s *Service) desktopOn() bool {
+	n := s.conf().Notify
+	switch {
+	case !*n.Enabled:
+		return false
+	case n.Desktop != nil:
+		return *n.Desktop
+	}
+	return s.desktopFound
 }

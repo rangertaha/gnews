@@ -37,7 +37,7 @@ func TestHostOutagePausesAndRecovers(t *testing.T) {
 		t.Fatalf("down %v until %v", down, until)
 	}
 	// A link on a down host is put off without a request or an attempt.
-	j := s.cfg.Jobs[0]
+	j := s.conf().Jobs[0]
 	if _, _, err := s.fetchAndSave(context.Background(), j, newspaper.NewArticle(u)); !errors.Is(err, errHostDown) {
 		t.Fatalf("fetch on a down host: %v", err)
 	}

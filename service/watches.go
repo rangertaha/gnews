@@ -35,8 +35,8 @@ func (s *Service) loadWatches() error {
 	if err != nil {
 		return err
 	}
-	list := make([]Watch, 0, len(s.cfg.Watches)+len(defs))
-	for _, w := range s.cfg.Watches {
+	list := make([]Watch, 0, len(s.conf().Watches)+len(defs))
+	for _, w := range s.conf().Watches {
 		w.Origin = "config"
 		list = append(list, w)
 	}
@@ -78,7 +78,7 @@ func (s *Service) AddWatch(w Watch) (*Watch, error) {
 // UpdateWatch replaces a watch a client added; store.ErrNotFound if there
 // is none by its name.
 func (s *Service) UpdateWatch(w Watch) (*Watch, error) {
-	if slices.ContainsFunc(s.cfg.Watches, func(c Watch) bool { return c.Name == w.Name }) {
+	if slices.ContainsFunc(s.conf().Watches, func(c Watch) bool { return c.Name == w.Name }) {
 		return nil, fmt.Errorf("%w: %s", ErrWatchFromConfig, w.Name)
 	}
 	if _, err := s.store.GetWatchDef(w.Name); err != nil {
@@ -90,7 +90,7 @@ func (s *Service) UpdateWatch(w Watch) (*Watch, error) {
 // saveWatch checks w (ErrInvalidRequest says what is wrong), stores it and
 // puts it in force.
 func (s *Service) saveWatch(w Watch) (*Watch, error) {
-	if slices.ContainsFunc(s.cfg.Watches, func(c Watch) bool { return c.Name == w.Name }) {
+	if slices.ContainsFunc(s.conf().Watches, func(c Watch) bool { return c.Name == w.Name }) {
 		return nil, fmt.Errorf("%w: %s", ErrWatchFromConfig, w.Name)
 	}
 	if w.Notify == nil {
@@ -114,7 +114,7 @@ func (s *Service) saveWatch(w Watch) (*Watch, error) {
 
 // DeleteWatch removes a client's watch; its recorded matches stay.
 func (s *Service) DeleteWatch(name string) error {
-	if slices.ContainsFunc(s.cfg.Watches, func(c Watch) bool { return c.Name == name }) {
+	if slices.ContainsFunc(s.conf().Watches, func(c Watch) bool { return c.Name == name }) {
 		return fmt.Errorf("%w: %s", ErrWatchFromConfig, name)
 	}
 	if err := s.store.DeleteWatchDef(name); err != nil {

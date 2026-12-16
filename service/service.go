@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -35,10 +36,17 @@ type Service struct {
 	tracer   *tracer // nil: no tracing
 
 	watchMu sync.RWMutex
-	watches []Watch // in force: the configuration file's and clients' (see watchList)
-	cfg     *Config
-	store   *store.Store
-	links   *learn.LinkModel // which links give wanted articles, learned from crawls
+	watches []Watch                // in force: the configuration file's and clients' (see watchList)
+	config  atomic.Pointer[Config] // in force; swapped whole by UpdateConfig (see conf)
+
+	configMu   sync.Mutex // serializes configuration changes
+	configFile string     // the file the configuration came from ("" when none)
+	configText string     // its text: the defaults overrides apply to
+	bootConfig *Config    // as the service started, for restart-only settings
+	asked      *Config    // as last asked for, restart-only settings included
+	started    bool       // Start has run (under jobsMu)
+	store      *store.Store
+	links      *learn.LinkModel // which links give wanted articles, learned from crawls
 
 	bodyMu   sync.Mutex
 	body     *learn.Model // the body model the service trained; nil for the shipped one
@@ -59,11 +67,11 @@ type Service struct {
 
 	// Watch matches waiting to be notified, and the notifications sent in
 	// the last hour.
-	noteMu     sync.Mutex
-	notes      []store.WatchMatch
-	sent       []time.Time
-	desktop    bool               // send desktop notifications
-	notifyHook func(Notification) // for tests
+	noteMu       sync.Mutex
+	notes        []store.WatchMatch
+	sent         []time.Time
+	desktopFound bool               // a desktop session was found at start (see desktopOn)
+	notifyHook   func(Notification) // for tests
 
 	jobsMu sync.Mutex // guards jobs: sources with their own schedule come and go
 	jobs   map[string]*jobState
@@ -124,11 +132,12 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{frontier: newFrontier(cfg.Politeness.PerHost, base.Throttle),
-		cfg: cfg, store: st, base: base, log: log, metrics: newMetrics(),
+		store: st, base: base, log: log, metrics: newMetrics(),
 		cron: cron.New(cron.WithParser(cronParser), cron.WithLocation(loc)),
 		now:  time.Now, jobs: map[string]*jobState{},
 		runCtx: ctx, cancelRun: cancel,
 	}
+	s.config.Store(cfg)
 	for _, j := range cfg.Jobs {
 		s.jobs[j.Name] = &jobState{job: j}
 	}
@@ -151,13 +160,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	}
 	// Clients may add watches at any time, so notifications are set up
 	// whether or not the configuration file has any.
-	if !*cfg.Notify.Enabled {
-		s.desktop = false
-	} else if cfg.Notify.Desktop != nil {
-		s.desktop = *cfg.Notify.Desktop
-	} else {
-		s.desktop = desktopReachable()
-	}
+	s.desktopFound = desktopReachable()
 	if cfg.Sources.Schedule != Off {
 		sj := Job{Name: SourcesJob, Schedule: cfg.Sources.Schedule, sources: true}
 		cfg.jobDefaults(&sj)
@@ -170,6 +173,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 // until Stop.
 func (s *Service) Start() error {
 	s.jobsMu.Lock()
+	s.started = true
 	for name, js := range s.jobs {
 		name := name
 		id, err := s.cron.AddFunc(js.job.Schedule, func() { s.scheduled(name) })
@@ -183,7 +187,7 @@ func (s *Service) Start() error {
 	if err := s.syncSourceJobs(); err != nil {
 		return err
 	}
-	if r := s.cfg.Training.Retrain; r != Off {
+	if r := s.conf().Training.Retrain; r != Off {
 		if _, err := s.cron.AddFunc(r, func() { s.retrainIfNew(false) }); err != nil {
 			return err
 		}
@@ -196,21 +200,21 @@ func (s *Service) Start() error {
 			s.tracer.loop(s.runCtx)
 		}()
 	}
-	if s.cfg.Articles.TTL != DurationOff {
-		s.wg.Add(1)
-		go func() {
-			defer s.wg.Done()
-			s.expireLoop(s.runCtx)
-		}()
-	}
-	if s.cfg.Feeds.Check != DurationOff {
+	// Both loops run always and read their settings each time, so
+	// UpdateConfig can turn them on and off.
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.expireLoop(s.runCtx)
+	}()
+	{
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
 			s.feedLoop(s.runCtx)
 		}()
 	}
-	if s.cfg.Ollama.URL != "" && s.cfg.Ollama.Every > 0 {
+	if s.conf().Ollama.URL != "" && s.conf().Ollama.Every > 0 {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
@@ -218,7 +222,7 @@ func (s *Service) Start() error {
 		}()
 	}
 	s.log.Info("scheduler started", "jobs", len(s.jobOrder()))
-	if *s.cfg.RunOverdue {
+	if *s.conf().RunOverdue {
 		s.startOverdue()
 	}
 	return nil
@@ -259,7 +263,7 @@ func (s *Service) startOverdue() {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		slots := make(chan struct{}, s.cfg.OverdueAtOnce)
+		slots := make(chan struct{}, s.conf().OverdueAtOnce)
 		for i, name := range due {
 			if i > 0 {
 				select {
@@ -433,3 +437,7 @@ func (s *Service) Jobs() ([]JobStatus, error) {
 	}
 	return out, nil
 }
+
+// conf is the configuration in force. UpdateConfig replaces it whole, so a
+// caller that reads several settings should keep the pointer it got.
+func (s *Service) conf() *Config { return s.config.Load() }

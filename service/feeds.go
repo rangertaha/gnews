@@ -23,26 +23,33 @@ const firstInterval = 10 * time.Minute
 // maxSeen caps the item links kept per feed to tell new items from old.
 const maxSeen = 500
 
-// feedLoop checks the due feeds every cfg.Feeds.Check until ctx ends.
+// feedLoop checks the due feeds every feeds.check until ctx ends. It reads
+// the setting each time, so a change from UpdateConfig (off included)
+// takes effect at the next check.
 func (s *Service) feedLoop(ctx context.Context) {
-	t := time.NewTicker(s.cfg.Feeds.Check.D())
-	defer t.Stop()
 	for {
-		if _, err := s.CheckFeeds(ctx); err != nil && ctx.Err() == nil {
+		every := s.conf().Feeds.Check
+		if every == DurationOff {
+			every = Duration(idleCheck)
+		} else if _, err := s.CheckFeeds(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("feed check failed", "err", err)
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-time.After(every.D()):
 		}
 	}
 }
 
+// idleCheck is how often a loop that is turned off looks whether it was
+// turned back on.
+const idleCheck = time.Minute
+
 // saveFoundFeeds saves the feeds and news sitemaps a crawl of domain
 // found; new ones are checked on their own schedule from the next round.
 func (s *Service) saveFoundFeeds(domain string, src *newspaper.Source) {
-	if s.cfg.Feeds.Check == DurationOff {
+	if s.conf().Feeds.Check == DurationOff {
 		return
 	}
 	now := s.now()
@@ -75,18 +82,18 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 	s.feedMu.Lock() // after a round still running
 	defer s.feedMu.Unlock()
 	now := s.now()
-	due, err := s.store.DueFeeds(now, s.cfg.Feeds.Batch)
+	due, err := s.store.DueFeeds(now, s.conf().Feeds.Batch)
 	if err != nil || len(due) == 0 {
 		return &FeedCheck{}, err
 	}
 	cfg := s.base.Clone()
-	cfg.RequestTimeout = s.cfg.Politeness.Timeout.D()
+	cfg.RequestTimeout = s.conf().Politeness.Timeout.D()
 	var (
 		mu    sync.Mutex
 		links []string
 		seen  = map[string]bool{}
 	)
-	sem := make(chan struct{}, s.cfg.Politeness.Concurrency)
+	sem := make(chan struct{}, s.conf().Politeness.Concurrency)
 	var wg sync.WaitGroup
 	for i := range due {
 		f := &due[i]
@@ -119,8 +126,8 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 	if len(links) == 0 || ctx.Err() != nil {
 		return out, ctx.Err()
 	}
-	j := Job{Name: FeedsJob, urls: links, JobOptions: JobOptions{Limit: s.cfg.Feeds.Limit}}
-	s.cfg.jobDefaults(&j)
+	j := Job{Name: FeedsJob, urls: links, JobOptions: JobOptions{Limit: s.conf().Feeds.Limit}}
+	s.conf().jobDefaults(&j)
 	out.Run = s.run(ctx, j, "feeds")
 	return out, nil
 }
@@ -144,7 +151,7 @@ func feedOutcome(res *newspaper.FeedResult, err error) string {
 // time, and returns the links of its new items: those not in the last
 // check and not dated more than Feeds.MaxAge ago.
 func (s *Service) recordFeedCheck(f *store.Feed, res *newspaper.FeedResult, err error, now time.Time) []string {
-	fc := s.cfg.Feeds
+	fc := s.conf().Feeds
 	f.LastCheck = &now
 	f.Checks++
 	if f.Interval <= 0 {
@@ -267,7 +274,7 @@ func (s *Service) AddFeed(ctx context.Context, rawURL, schedule string) (*store.
 		return nil, fmt.Errorf("%w: %q is not an http(s) URL", ErrInvalidRequest, rawURL)
 	}
 	cfg := s.base.Clone()
-	cfg.RequestTimeout = s.cfg.Politeness.Timeout.D()
+	cfg.RequestTimeout = s.conf().Politeness.Timeout.D()
 	if _, err := newspaper.FetchFeed(ctx, rawURL, "", "", cfg); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidRequest, err)
 	}

@@ -25,7 +25,7 @@ func (s *Service) job(name string) (*jobState, bool) {
 // jobOrder lists the jobs: the configured ones in order, the sources job,
 // then the sources with their own schedule by domain.
 func (s *Service) jobOrder() []Job {
-	jobs := slices.Clone(s.cfg.Jobs)
+	jobs := slices.Clone(s.conf().Jobs)
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
 	if js, ok := s.jobs[SourcesJob]; ok {
@@ -54,8 +54,8 @@ func (s *Service) syncSourceJobs() error {
 			continue
 		}
 		j := Job{Name: sourceJobPrefix + src.Domain, Schedule: src.Schedule, Site: src.URL, source: src.Domain,
-			JobOptions: JobOptions{Limit: s.cfg.Sources.Limit}}
-		s.cfg.jobDefaults(&j)
+			JobOptions: JobOptions{Limit: s.conf().Sources.Limit}}
+		s.conf().jobDefaults(&j)
 		want[j.Name] = j
 	}
 	s.jobsMu.Lock()

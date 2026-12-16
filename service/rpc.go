@@ -97,7 +97,7 @@ func (g *rpcAPI) rpcError(err error) error {
 		return newError(connect.CodeInvalidArgument, err.Error())
 	case errors.Is(err, ErrNoSuchJob):
 		return newError(connect.CodeNotFound, err.Error())
-	case errors.Is(err, ErrJobRunning), errors.Is(err, ErrWatchFromConfig):
+	case errors.Is(err, ErrJobRunning), errors.Is(err, ErrWatchFromConfig), errors.Is(err, ErrNoConfigFile):
 		return newError(connect.CodeFailedPrecondition, err.Error())
 	case errors.Is(err, ErrWatchExists):
 		return newError(connect.CodeAlreadyExists, err.Error())
@@ -560,7 +560,7 @@ func (g *rpcAPI) ListSources(_ context.Context, req *pb.ListSourcesRequest) (*pb
 	}
 	// The sites the configured jobs crawl are sources too, always active.
 	if status == "" || status == store.SourceActive {
-		for _, j := range g.s.cfg.Jobs {
+		for _, j := range g.s.conf().Jobs {
 			d, err := store.SiteDomain(j.Site)
 			if err != nil || have[d] {
 				continue
@@ -673,6 +673,31 @@ func (g *rpcAPI) UpdateWatch(_ context.Context, req *pb.UpdateWatchRequest) (*pb
 	}
 	stats, _ := g.s.store.WatchStats()
 	return &pb.UpdateWatchResponse{Watch: watchProto(w, stats[w.Name])}, nil
+}
+
+func configProto(st ConfigState) *pb.ServerConfig {
+	out := &pb.ServerConfig{File: st.File, FileYaml: st.FileYAML, EffectiveYaml: st.Effective, Restart: st.Restart,
+		Overrides: []*pb.ConfigOverride{}}
+	for _, o := range st.Overrides {
+		out.Overrides = append(out.Overrides, &pb.ConfigOverride{Path: o.Path, Value: o.Value, UpdateTime: ts(o.UpdatedAt)})
+	}
+	return out
+}
+
+func (g *rpcAPI) GetConfig(context.Context, *pb.GetConfigRequest) (*pb.GetConfigResponse, error) {
+	st, err := g.s.Config()
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.GetConfigResponse{Config: configProto(st)}, nil
+}
+
+func (g *rpcAPI) UpdateConfig(_ context.Context, req *pb.UpdateConfigRequest) (*pb.UpdateConfigResponse, error) {
+	st, err := g.s.UpdateConfig(req.GetSet(), req.GetResetPaths())
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.UpdateConfigResponse{Config: configProto(st)}, nil
 }
 
 func (g *rpcAPI) DeleteWatch(_ context.Context, req *pb.DeleteWatchRequest) (*pb.DeleteWatchResponse, error) {

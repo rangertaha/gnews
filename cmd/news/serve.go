@@ -106,9 +106,23 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 		return cli.Exit(err.Error(), exitRuntime)
 	}
 	defer func() { _ = st.Close() }()
+	// The file holds the defaults; settings clients changed (UpdateConfig)
+	// are kept in the database and applied on top. Flags still win.
+	if cfg, err = service.LoadEffective(cfgPath, st); err != nil {
+		return cli.Exit(fmt.Sprintf("%s: %v", cfgPath, err), exitUsage)
+	}
+	if l := cmd.String("listen"); l != "" {
+		cfg.Listen = l
+	}
+	if p := cmd.String("socket"); p != "" {
+		cfg.Socket = p
+	}
 	log.Info("starting", "config", cfgPath, "database", dbPath, "jobs", len(cfg.Jobs))
 
 	svc := service.New(cfg, st, netCfg, log)
+	if err := svc.SetConfigFile(cfgPath); err != nil {
+		return cli.Exit(fmt.Sprintf("%s: %v", cfgPath, err), exitUsage)
+	}
 	if cmd.Bool("once") {
 		return svc.RunAll(ctx)
 	}

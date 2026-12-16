@@ -106,6 +106,41 @@ sources:
   exclude: [example.com] # domains never made sources
 ```
 
+### Changing settings while the server runs
+
+The configuration file holds the defaults. A client changes settings on the
+running server with `news config` (or the `UpdateConfig` API call, or the
+MCP tool `update_config`). The server keeps each change in its database and
+applies it on top of the file, now and at every start. The file itself is
+never rewritten, so its comments stay, and resetting a setting brings back
+the file's value.
+
+```console
+$ news config set politeness.delay=2s articles.ttl=30d notify.enabled=false
+$ news config set 'jobs.0.schedule=@every 10m' sources.max_interval=12h
+$ news config --overrides       # only what clients changed
+$ news config                   # the file with the changes, in force
+$ news config reset politeness.delay
+```
+
+A setting is a dotted path into the file (`jobs.0` is the first job), and
+its value is YAML: `2s`, `false`, `[a, b]`, `{ttl: 30d}`. The new
+configuration is checked as a whole before anything changes, so a typo or an
+unknown key is refused and the server keeps running as it was. Most settings
+take effect at once:
+
+- politeness delay, jitter and `per_host`;
+- jobs, added, rescheduled or removed (a running job finishes its run);
+- the sources schedule and intervals;
+- feeds, articles, watches and notifications;
+- the tracing sample.
+
+The settings read only when the server starts (`socket`, `listen`, `mcp`,
+`timezone`, `http_cache`, `training`, `ollama`, `run_overdue`, and the politeness
+`workers`, `concurrency`, `timeout`, `obey_robots` and `user_agent`) are
+kept and listed as taking effect at the next start. `database` can only be
+changed in the file, because the changes are kept in the database.
+
 ### Jobs
 
 | Key | Meaning |
@@ -514,6 +549,7 @@ proxy that checks who is asking in front of it.
 | `ListSites` | articles and unread articles per site |
 | `GetTrainingStatus`, `ListTrainingPages`, `GetTrainingPage`, `LabelTrainingPage`, `TrainBodyModel` | the [training data](#training-data): pages kept for labelling, their blocks with the body model's scores, and labels |
 | `ListWatches` | the watches and how many articles each matched; `ListArticles` takes `watch`, and each article lists the watches that matched it |
+| `GetConfig`, `UpdateConfig` | the configuration file, the settings clients changed and the result; change settings (`set`: path to YAML value, `resetPaths`), see [Changing settings](#changing-settings-while-the-server-runs) |
 | `AddArticles` | save articles a client found, in the background, and record their sites as news sources |
 | `ListSources`, `AddSource`, `UpdateSource`, `DeleteSource` | the news sources: list (by `status`), add one to crawl (with its own `schedule` or the shared one), approve, pause, reject or reschedule one, forget one; each with what its last crawl learned (feeds, categories) |
 | `ListJobs`, `RunJob`, `ListRuns` | the configured jobs and `sources`, start one now, its recent runs |

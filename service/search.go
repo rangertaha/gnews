@@ -76,12 +76,12 @@ func isHTTP(u string) bool {
 // those with enough articles.
 func (s *Service) recordSites(query string, links []ArticleLink) (*AddOutcome, error) {
 	skip := map[string]bool{}
-	for _, d := range s.cfg.Sources.Exclude {
+	for _, d := range s.conf().Sources.Exclude {
 		if d, err := store.SiteDomain(d); err == nil {
 			skip[d] = true
 		}
 	}
-	for _, j := range s.cfg.Jobs { // crawled by their own jobs already
+	for _, j := range s.conf().Jobs { // crawled by their own jobs already
 		if d, err := store.SiteDomain(j.Site); err == nil {
 			skip[d] = true
 		}
@@ -113,7 +113,7 @@ func (s *Service) recordSites(query string, links []ArticleLink) (*AddOutcome, e
 	if err != nil {
 		return nil, err
 	}
-	activated, err := s.store.ActivateCandidates(*s.cfg.Sources.ActivateAfter)
+	activated, err := s.store.ActivateCandidates(*s.conf().Sources.ActivateAfter)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func excluded(d string, skip map[string]bool) bool {
 // startURLs starts a run saving the article URLs, in the background.
 func (s *Service) startURLs(urls []string, nlp *bool) (*store.JobRun, error) {
 	j := Job{Name: ClientJob, urls: urls, JobOptions: JobOptions{NLP: nlp}}
-	s.cfg.jobDefaults(&j)
+	s.conf().jobDefaults(&j)
 	j.Limit = len(urls)
 	if s.runCtx.Err() != nil {
 		return nil, context.Canceled

@@ -91,6 +91,8 @@ tool runs.
 | `label_training_page`† | `id`, `blocks?` or `not_article?`, `labeled_by?`, `server?` | labels a page; labels train the body model |
 | `list_watches`† | `server?` | the server's watches: keywords or regex, and how many articles each matched |
 | `list_jobs`† | `server?` | the server's scheduled jobs, next and last run |
+| `get_config`† | `server?` | the server's configuration: the file (defaults), the settings clients changed, and the result |
+| `update_config`† | `set?` (path: YAML value), `reset?` (paths), `server?` | changes settings of the running server, on top of its file; checked whole first; `restart` lists those waiting for the next start |
 | `run_job`† | `name`, `server?` | starts a job now |
 
 † only in `news mcp`, not at the service's `/mcp`: searching is the

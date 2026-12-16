@@ -219,3 +219,11 @@ func (f *frontier) queued() int {
 	}
 	return n
 }
+
+// setPerHost changes how many downloads a site may have running at once.
+func (f *frontier) setPerHost(n int) {
+	f.mu.Lock()
+	f.perHost = max(n, 1)
+	f.mu.Unlock()
+	f.signal() // a larger limit may free a site now
+}

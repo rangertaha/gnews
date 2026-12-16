@@ -147,6 +147,28 @@ type saveWatchOut struct {
 	Watch  watchOut `json:"watch"`
 }
 
+type configOut struct {
+	Server    string            `json:"server"`
+	File      string            `json:"file" jsonschema:"the server's configuration file: the defaults"`
+	Overrides map[string]string `json:"overrides" jsonschema:"settings clients changed, by dotted path, as YAML values"`
+	Effective string            `json:"effective_yaml" jsonschema:"the file with the overrides applied"`
+	Restart   []string          `json:"restart,omitempty" jsonschema:"changed settings that take effect at the server's next start"`
+}
+
+func toConfigOut(server string, sc client.ServerConfig) configOut {
+	o := configOut{Server: server, File: sc.File, Overrides: map[string]string{}, Effective: sc.Effective, Restart: sc.Restart}
+	for _, x := range sc.Overrides {
+		o.Overrides[x.Path] = x.Value
+	}
+	return o
+}
+
+type updateConfigIn struct {
+	Server string            `json:"server,omitempty" jsonschema:"a server's name from list_servers; default: the default server"`
+	Set    map[string]string `json:"set,omitempty" jsonschema:"settings to change: dotted path (politeness.delay, articles.ttl, jobs.0.limit) to YAML value (2s, 30d, 50)"`
+	Reset  []string          `json:"reset,omitempty" jsonschema:"dotted paths to bring back to the configuration file's value"`
+}
+
 type removeWatchIn struct {
 	Server string `json:"server,omitempty" jsonschema:"a server's name from list_servers; default: the default server"`
 	Name   string `json:"name" jsonschema:"the watch's name"`
@@ -389,6 +411,45 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: ptr(false)},
 		InputSchema: schemaFor[saveWatchIn](serverSchema),
 	}, save(true))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:  "get_config",
+		Title: "Read a server's configuration",
+		Description: "Read a server's configuration: its file (the defaults), the settings clients changed on top " +
+			"of it, and the result as YAML. Use update_config to change settings.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)},
+		InputSchema: schemaFor[serverIn](serverSchema),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in serverIn) (*mcp.CallToolResult, configOut, error) {
+		c, name, err := t.server(in.Server)
+		if err != nil {
+			return nil, configOut{}, err
+		}
+		sc, err := c.Config(ctx)
+		if err != nil {
+			return nil, configOut{}, err
+		}
+		return nil, toConfigOut(name, sc), nil
+	})
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:  "update_config",
+		Title: "Change a server's settings",
+		Description: "Change settings of a running server, kept on top of its configuration file: set takes dotted " +
+			"paths to YAML values (politeness.delay: 2s, sources.max_interval: 12h, articles.ttl: 30d, " +
+			"notify.enabled: false, jobs.0.schedule: '@every 10m'); reset brings settings back to the file's value. " +
+			"The result is checked whole first, and nothing changes on an error. Most settings take effect at once; " +
+			"restart lists those that wait for the server's next start.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: ptr(false)},
+		InputSchema: schemaFor[updateConfigIn](serverSchema),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateConfigIn) (*mcp.CallToolResult, configOut, error) {
+		c, name, err := t.server(in.Server)
+		if err != nil {
+			return nil, configOut{}, err
+		}
+		sc, err := c.UpdateConfig(ctx, in.Set, in.Reset)
+		if err != nil {
+			return nil, configOut{}, err
+		}
+		return nil, toConfigOut(name, sc), nil
+	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "remove_watch",
 		Title:       "Stop following a watch",

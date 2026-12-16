@@ -105,7 +105,7 @@ func TestCrawlSavesFeeds(t *testing.T) {
 	site := newFakeSite(t)
 	feeds, _ := feedServer(t, site)
 	s, st := newTestService(t, testConfig(t, fmt.Sprintf("  - {name: feeds, site: %q, schedule: '@hourly', only_homepage: true}", feeds.URL)))
-	rec := s.run(context.Background(), s.cfg.Jobs[0], "test")
+	rec := s.run(context.Background(), s.conf().Jobs[0], "test")
 	if rec.Error != "" {
 		t.Fatal(rec.Error)
 	}

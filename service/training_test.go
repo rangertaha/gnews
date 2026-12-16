@@ -80,7 +80,7 @@ func TestTrainBody(t *testing.T) {
 		t.Fatalf("not accepted: %+v", res)
 	}
 	// A restarted service uses the retrained model.
-	s2 := New(s.cfg, st, nil, nil)
+	s2 := New(s.conf(), st, nil, nil)
 	if s2.extractor() == nil || s2.bodyInfo.labels != 15 {
 		t.Errorf("retrained model not reloaded: %+v", s2.bodyInfo)
 	}

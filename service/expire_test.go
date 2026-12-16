@@ -49,7 +49,7 @@ func TestExpireArticles(t *testing.T) {
 	}
 	// Without the exemptions they go too.
 	no := false
-	s.cfg.Articles.KeepStarred, s.cfg.Articles.KeepMatched = &no, &no
+	s.conf().Articles.KeepStarred, s.conf().Articles.KeepMatched = &no, &no
 	if n, err := s.ExpireArticles(context.Background()); err != nil || n != 2 {
 		t.Fatalf("no exemptions: removed %d, %v", n, err)
 	}

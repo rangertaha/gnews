@@ -183,7 +183,7 @@ func (s *Service) retrySiteSoon(j Job, err error) bool {
 // outageOver reports whether, at now, something failing since since has
 // been down longer than Retry.GiveUpAfter.
 func (s *Service) outageOver(since, now time.Time) bool {
-	limit := s.cfg.Retry.GiveUpAfter
+	limit := s.conf().Retry.GiveUpAfter
 	return limit != DurationOff && now.Sub(since) >= limit.D()
 }
 

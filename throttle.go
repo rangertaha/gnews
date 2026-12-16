@@ -58,30 +58,48 @@ func (t *HostThrottle) acquire(rawURL string) (release func()) {
 		s = &hostSlot{sem: make(chan struct{}, n)}
 		t.hosts[host] = s
 	}
+	delay, jitter := t.Delay, t.Jitter
 	t.mu.Unlock()
 
 	s.sem <- struct{}{}
-	if t.Delay > 0 || t.Jitter > 0 {
+	if delay > 0 || jitter > 0 {
 		s.mu.Lock()
 		now := time.Now()
 		start := s.next
 		if start.Before(now) {
 			start = now
 		}
-		s.next = start.Add(t.gap())
+		s.next = start.Add(gap(delay, jitter))
 		s.mu.Unlock()
 		time.Sleep(time.Until(start))
 	}
 	return func() { <-s.sem }
 }
 
-// gap is the wait before a host's next request may start: Delay plus up to
-// Jitter.
-func (t *HostThrottle) gap() time.Duration {
-	if t.Jitter <= 0 {
-		return t.Delay
+// gap is the wait before a host's next request may start: delay plus up to
+// jitter.
+func gap(delay, jitter time.Duration) time.Duration {
+	if jitter <= 0 {
+		return delay
 	}
-	return t.Delay + rand.N(t.Jitter)
+	return delay + rand.N(jitter)
+}
+
+// Set changes the limits of a throttle in use: requests to a host at a
+// time, and the gap between their starts plus up to jitter. Requests
+// already waiting keep the limits they started with.
+func (t *HostThrottle) Set(perHost int, delay, jitter time.Duration) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if perHost != t.PerHost {
+		// New slots with the new size; requests holding an old one
+		// release it as before.
+		t.hosts = nil
+	}
+	t.PerHost, t.Delay, t.Jitter = perHost, delay, jitter
 }
 
 // Free reports whether a request to rawURL's host could start now without

@@ -83,13 +83,13 @@ func TestHostThrottleFree(t *testing.T) {
 
 func TestHostThrottleJitter(t *testing.T) {
 	th := NewHostThrottle(1, 100*time.Millisecond)
-	if th.gap() != 100*time.Millisecond {
+	if gap(th.Delay, th.Jitter) != 100*time.Millisecond {
 		t.Fatal("no jitter: want the fixed delay")
 	}
 	th.Jitter = 50 * time.Millisecond
 	seen := map[time.Duration]bool{}
 	for range 200 {
-		g := th.gap()
+		g := gap(th.Delay, th.Jitter)
 		if g < th.Delay || g >= th.Delay+th.Jitter {
 			t.Fatalf("gap %v outside [%v, %v)", g, th.Delay, th.Delay+th.Jitter)
 		}

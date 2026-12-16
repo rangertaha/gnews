@@ -190,10 +190,10 @@ func logf(x float64) float64 { return math.Log(x) }
 // keepForTraining keeps a sample of fetched pages for labelling, so the body
 // model can be retrained on the sites the service actually crawls.
 func (s *Service) keepForTraining(a *newspaper.Article, reason string) {
-	if a.HTML == "" || rand.Float64() >= *s.cfg.Training.Sample {
+	if a.HTML == "" || rand.Float64() >= *s.conf().Training.Sample {
 		return
 	}
-	err := s.store.KeepTrainingPage(a.URL, a.Language, reason, a.HTML, a.Text, s.cfg.Training.Keep)
+	err := s.store.KeepTrainingPage(a.URL, a.Language, reason, a.HTML, a.Text, s.conf().Training.Keep)
 	switch {
 	case err == nil:
 		s.metrics.trainingKept.WithLabelValues(reason).Inc()
@@ -205,7 +205,7 @@ func (s *Service) keepForTraining(a *newspaper.Article, reason string) {
 // autoLabel keeps a page as a labelled example when its JSON-LD
 // articleBody is on the page: the blocks holding it are the label.
 func (s *Service) autoLabel(a *newspaper.Article) {
-	if s.cfg.Training.Auto < 0 || a.HTML == "" || !strings.Contains(a.HTML, "articleBody") {
+	if s.conf().Training.Auto < 0 || a.HTML == "" || !strings.Contains(a.HTML, "articleBody") {
 		return
 	}
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(a.HTML))
@@ -225,7 +225,7 @@ func (s *Service) autoLabel(a *newspaper.Article) {
 	if !ok {
 		return
 	}
-	err = s.store.KeepLabeledPage(a.URL, a.Language, "jsonld", a.HTML, label, "jsonld", s.now(), s.cfg.Training.Auto)
+	err = s.store.KeepLabeledPage(a.URL, a.Language, "jsonld", a.HTML, label, "jsonld", s.now(), s.conf().Training.Auto)
 	switch {
 	case err == nil:
 		s.metrics.trainingKept.WithLabelValues("jsonld").Inc()

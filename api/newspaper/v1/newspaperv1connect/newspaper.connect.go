@@ -65,6 +65,12 @@ const (
 	// NewspaperServiceDeleteWatchProcedure is the fully-qualified name of the NewspaperService's
 	// DeleteWatch RPC.
 	NewspaperServiceDeleteWatchProcedure = "/newspaper.v1.NewspaperService/DeleteWatch"
+	// NewspaperServiceGetConfigProcedure is the fully-qualified name of the NewspaperService's
+	// GetConfig RPC.
+	NewspaperServiceGetConfigProcedure = "/newspaper.v1.NewspaperService/GetConfig"
+	// NewspaperServiceUpdateConfigProcedure is the fully-qualified name of the NewspaperService's
+	// UpdateConfig RPC.
+	NewspaperServiceUpdateConfigProcedure = "/newspaper.v1.NewspaperService/UpdateConfig"
 	// NewspaperServiceListJobsProcedure is the fully-qualified name of the NewspaperService's ListJobs
 	// RPC.
 	NewspaperServiceListJobsProcedure = "/newspaper.v1.NewspaperService/ListJobs"
@@ -170,6 +176,14 @@ type NewspaperServiceClient interface {
 	UpdateWatch(context.Context, *v1.UpdateWatchRequest) (*v1.UpdateWatchResponse, error)
 	// DeleteWatch removes a watch a client added; its matches stay.
 	DeleteWatch(context.Context, *v1.DeleteWatchRequest) (*v1.DeleteWatchResponse, error)
+	// GetConfig returns the server's configuration: its file (the defaults),
+	// the settings clients changed, and the result.
+	GetConfig(context.Context, *v1.GetConfigRequest) (*v1.GetConfigResponse, error)
+	// UpdateConfig changes settings of the running server, kept on top of
+	// its configuration file. Most take effect at once; restart lists those
+	// that wait for the next start. Checked whole first: nothing changes on
+	// an error.
+	UpdateConfig(context.Context, *v1.UpdateConfigRequest) (*v1.UpdateConfigResponse, error)
 	// ListJobs returns the configured jobs with their schedule, next run and
 	// last run.
 	ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error)
@@ -316,6 +330,18 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			httpClient,
 			baseURL+NewspaperServiceDeleteWatchProcedure,
 			connect.WithSchema(newspaperServiceMethods.ByName("DeleteWatch")),
+			connect.WithClientOptions(opts...),
+		),
+		getConfig: connect.NewClient[v1.GetConfigRequest, v1.GetConfigResponse](
+			httpClient,
+			baseURL+NewspaperServiceGetConfigProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("GetConfig")),
+			connect.WithClientOptions(opts...),
+		),
+		updateConfig: connect.NewClient[v1.UpdateConfigRequest, v1.UpdateConfigResponse](
+			httpClient,
+			baseURL+NewspaperServiceUpdateConfigProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("UpdateConfig")),
 			connect.WithClientOptions(opts...),
 		),
 		listJobs: connect.NewClient[v1.ListJobsRequest, v1.ListJobsResponse](
@@ -489,6 +515,8 @@ type newspaperServiceClient struct {
 	addWatch          *connect.Client[v1.AddWatchRequest, v1.AddWatchResponse]
 	updateWatch       *connect.Client[v1.UpdateWatchRequest, v1.UpdateWatchResponse]
 	deleteWatch       *connect.Client[v1.DeleteWatchRequest, v1.DeleteWatchResponse]
+	getConfig         *connect.Client[v1.GetConfigRequest, v1.GetConfigResponse]
+	updateConfig      *connect.Client[v1.UpdateConfigRequest, v1.UpdateConfigResponse]
 	listJobs          *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
 	runJob            *connect.Client[v1.RunJobRequest, v1.RunJobResponse]
 	listRuns          *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
@@ -601,6 +629,24 @@ func (c *newspaperServiceClient) UpdateWatch(ctx context.Context, req *v1.Update
 // DeleteWatch calls newspaper.v1.NewspaperService.DeleteWatch.
 func (c *newspaperServiceClient) DeleteWatch(ctx context.Context, req *v1.DeleteWatchRequest) (*v1.DeleteWatchResponse, error) {
 	response, err := c.deleteWatch.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetConfig calls newspaper.v1.NewspaperService.GetConfig.
+func (c *newspaperServiceClient) GetConfig(ctx context.Context, req *v1.GetConfigRequest) (*v1.GetConfigResponse, error) {
+	response, err := c.getConfig.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UpdateConfig calls newspaper.v1.NewspaperService.UpdateConfig.
+func (c *newspaperServiceClient) UpdateConfig(ctx context.Context, req *v1.UpdateConfigRequest) (*v1.UpdateConfigResponse, error) {
+	response, err := c.updateConfig.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -864,6 +910,14 @@ type NewspaperServiceHandler interface {
 	UpdateWatch(context.Context, *v1.UpdateWatchRequest) (*v1.UpdateWatchResponse, error)
 	// DeleteWatch removes a watch a client added; its matches stay.
 	DeleteWatch(context.Context, *v1.DeleteWatchRequest) (*v1.DeleteWatchResponse, error)
+	// GetConfig returns the server's configuration: its file (the defaults),
+	// the settings clients changed, and the result.
+	GetConfig(context.Context, *v1.GetConfigRequest) (*v1.GetConfigResponse, error)
+	// UpdateConfig changes settings of the running server, kept on top of
+	// its configuration file. Most take effect at once; restart lists those
+	// that wait for the next start. Checked whole first: nothing changes on
+	// an error.
+	UpdateConfig(context.Context, *v1.UpdateConfigRequest) (*v1.UpdateConfigResponse, error)
 	// ListJobs returns the configured jobs with their schedule, next run and
 	// last run.
 	ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error)
@@ -1006,6 +1060,18 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		NewspaperServiceDeleteWatchProcedure,
 		svc.DeleteWatch,
 		connect.WithSchema(newspaperServiceMethods.ByName("DeleteWatch")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceGetConfigHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceGetConfigProcedure,
+		svc.GetConfig,
+		connect.WithSchema(newspaperServiceMethods.ByName("GetConfig")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceUpdateConfigHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceUpdateConfigProcedure,
+		svc.UpdateConfig,
+		connect.WithSchema(newspaperServiceMethods.ByName("UpdateConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
 	newspaperServiceListJobsHandler := connect.NewUnaryHandlerSimple(
@@ -1186,6 +1252,10 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceUpdateWatchHandler.ServeHTTP(w, r)
 		case NewspaperServiceDeleteWatchProcedure:
 			newspaperServiceDeleteWatchHandler.ServeHTTP(w, r)
+		case NewspaperServiceGetConfigProcedure:
+			newspaperServiceGetConfigHandler.ServeHTTP(w, r)
+		case NewspaperServiceUpdateConfigProcedure:
+			newspaperServiceUpdateConfigHandler.ServeHTTP(w, r)
 		case NewspaperServiceListJobsProcedure:
 			newspaperServiceListJobsHandler.ServeHTTP(w, r)
 		case NewspaperServiceRunJobProcedure:
@@ -1285,6 +1355,14 @@ func (UnimplementedNewspaperServiceHandler) UpdateWatch(context.Context, *v1.Upd
 
 func (UnimplementedNewspaperServiceHandler) DeleteWatch(context.Context, *v1.DeleteWatchRequest) (*v1.DeleteWatchResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteWatch is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) GetConfig(context.Context, *v1.GetConfigRequest) (*v1.GetConfigResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.GetConfig is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) UpdateConfig(context.Context, *v1.UpdateConfigRequest) (*v1.UpdateConfigResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.UpdateConfig is not implemented"))
 }
 
 func (UnimplementedNewspaperServiceHandler) ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error) {

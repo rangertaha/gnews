@@ -68,7 +68,7 @@ func TestClientWatches(t *testing.T) {
 	if !s.watchListed("Record turnout") || s.watchListed("Polls open in presidential election") {
 		t.Error("update not in force")
 	}
-	s2 := New(s.cfg, st, nil, nil)
+	s2 := New(s.conf(), st, nil, nil)
 	if s2.watch("votes") == nil || s2.watch("harbor") == nil {
 		t.Error("watches not reloaded from the database")
 	}

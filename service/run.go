@@ -140,7 +140,7 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			mu.Lock()
 			rec.Skipped += n
 			mu.Unlock()
-			s.log.Info("crawl stopped: nothing saved", "job", j.Name, "in_a_row", s.cfg.Politeness.DryStreak, "left", n)
+			s.log.Info("crawl stopped: nothing saved", "job", j.Name, "in_a_row", s.conf().Politeness.DryStreak, "left", n)
 		}
 	}
 	now := s.now()
@@ -179,7 +179,7 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			mu.Lock()
 			if saved {
 				dry = 0
-			} else if dry++; s.cfg.Politeness.DryStreak > 0 && dry >= s.cfg.Politeness.DryStreak && !stopped {
+			} else if dry++; s.conf().Politeness.DryStreak > 0 && dry >= s.conf().Politeness.DryStreak && !stopped {
 				stopped = true
 				defer stop() // after unlocking
 			}
@@ -223,7 +223,7 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 	busy := map[string]bool{} // being crawled by this run
 	crawled := 0
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, s.cfg.Sources.AtOnce)
+	slots := make(chan struct{}, s.conf().Sources.AtOnce)
 	for ctx.Err() == nil {
 		select {
 		case slots <- struct{}{}:
@@ -283,7 +283,7 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 // site averaging 3 watch matches and 10 saved articles a crawl comes round
 // about hourly; one that brings nothing waits MaxInterval.
 func (s *Service) nextCrawl(src store.NewsSource) time.Time {
-	lo, hi := s.cfg.Sources.MinInterval.D(), s.cfg.Sources.MaxInterval.D()
+	lo, hi := s.conf().Sources.MinInterval.D(), s.conf().Sources.MaxInterval.D()
 	wait := time.Duration(float64(hi) / (1 + 4*max(src.Score, 0)))
 	return s.now().Add(min(max(wait, lo), hi))
 }
@@ -293,7 +293,7 @@ func (s *Service) crawlSource(ctx context.Context, j Job, site store.NewsSource,
 	sj := j
 	sj.sources, sj.source, sj.Site = false, "", site.URL
 	// A source whose articles matched watches gets up to twice the limit.
-	sj.OnlyHomepage, sj.Limit = s.cfg.Sources.OnlyHomepage, s.cfg.Sources.Limit+min(site.Matches, s.cfg.Sources.Limit)
+	sj.OnlyHomepage, sj.Limit = s.conf().Sources.OnlyHomepage, s.conf().Sources.Limit+min(site.Matches, s.conf().Sources.Limit)
 	crawlErr := s.crawl(ctx, sj, rec)
 	msg := ""
 	if crawlErr != nil {
@@ -395,15 +395,15 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 		return false, errHostDown
 	}
 	var err error
-	wait := s.cfg.Retry.Backoff.D()
-	for attempt := 1; attempt <= s.cfg.Retry.Attempts; attempt++ {
+	wait := s.conf().Retry.Backoff.D()
+	for attempt := 1; attempt <= s.conf().Retry.Attempts; attempt++ {
 		err = a.Download()
 		if err == nil {
 			s.hostOK(a.URL)
 			break
 		}
 		s.hostFailed(a.URL, err)
-		if _, down := s.hostDown(a.URL); down || !transient(err) || attempt == s.cfg.Retry.Attempts {
+		if _, down := s.hostDown(a.URL); down || !transient(err) || attempt == s.conf().Retry.Attempts {
 			break
 		}
 		s.metrics.retries.WithLabelValues(j.Name).Inc()
@@ -504,7 +504,7 @@ func (s *Service) fail(j Job, a *newspaper.Article, err error) error {
 	// Permanent failures are not retried. A site that is down is retried,
 	// at least daily, until Retry.GiveUpAfter has passed; other failures
 	// back off from Retry.Later, up to Retry.MaxAttempts runs.
-	backoff := s.cfg.Retry.Later.D() << min(f.Attempts-1, 10)
+	backoff := s.conf().Retry.Later.D() << min(f.Attempts-1, 10)
 	switch {
 	case permanent(c):
 		f.GaveUp = true
@@ -512,7 +512,7 @@ func (s *Service) fail(j Job, a *newspaper.Article, err error) error {
 		f.GaveUp = s.outageOver(*f.FailingSince, now)
 		backoff = min(backoff, 24*time.Hour)
 	default:
-		f.GaveUp = f.Attempts >= s.cfg.Retry.MaxAttempts
+		f.GaveUp = f.Attempts >= s.conf().Retry.MaxAttempts
 	}
 	f.NextAttempt = now.Add(min(backoff, 7*24*time.Hour))
 	if rerr := s.store.RecordFailure(&f); rerr != nil {
@@ -527,7 +527,7 @@ func (s *Service) blockHost(rawURL string, err error) {
 	if errors.As(err, &he) && he.Protection != "" {
 		protection = he.Protection
 	}
-	until := s.now().Add(s.cfg.Politeness.BlockFor.D())
+	until := s.now().Add(s.conf().Politeness.BlockFor.D())
 	if berr := s.store.BlockHost(host(rawURL), protection, until); berr != nil {
 		s.log.Warn("cannot record blocked host", "host", host(rawURL), "err", berr)
 	}

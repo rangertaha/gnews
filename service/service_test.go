@@ -180,7 +180,7 @@ func TestRunSavesNewArticlesAndRetries(t *testing.T) {
 	s, st := newTestService(t, testConfig(t, fmt.Sprintf("  - {name: fake, site: %q, schedule: '@hourly', only_homepage: true}", site.URL)))
 	ctx := context.Background()
 
-	rec := s.run(ctx, s.cfg.Jobs[0], "test")
+	rec := s.run(ctx, s.conf().Jobs[0], "test")
 	if rec.Error != "" || rec.Found != 3 || rec.New != 3 || rec.Saved != 2 || rec.Failed != 1 {
 		t.Fatalf("first run = %+v", rec)
 	}
@@ -193,7 +193,7 @@ func TestRunSavesNewArticlesAndRetries(t *testing.T) {
 	}
 
 	// The second run downloads nothing: two are saved and the third was given up.
-	rec = s.run(ctx, s.cfg.Jobs[0], "test")
+	rec = s.run(ctx, s.conf().Jobs[0], "test")
 	if rec.Found != 3 || rec.New != 1 || rec.Saved != 0 || rec.Skipped != 1 {
 		t.Fatalf("second run = %+v", rec)
 	}
@@ -209,7 +209,7 @@ func TestRunSavesNewArticlesAndRetries(t *testing.T) {
 func TestBlockedHostIsSkipped(t *testing.T) {
 	site := newFakeSite(t)
 	s, st := newTestService(t, testConfig(t, fmt.Sprintf("  - {name: fake, site: %q, schedule: '@hourly'}", site.URL+blockedPath)))
-	rec := s.run(context.Background(), s.cfg.Jobs[0], "test")
+	rec := s.run(context.Background(), s.conf().Jobs[0], "test")
 	if rec.Error == "" {
 		t.Fatal("want an error for a blocked site")
 	}
@@ -459,7 +459,7 @@ func TestRunStopsOnDryStreak(t *testing.T) {
 	cfg.Politeness.DryStreak, cfg.Politeness.PerHost = 3, 1
 	s, _ := newTestService(t, cfg)
 
-	rec := s.run(context.Background(), s.cfg.Jobs[0], "test")
+	rec := s.run(context.Background(), s.conf().Jobs[0], "test")
 	if rec.Saved != 0 || rec.Skipped == 0 || rec.Failed+rec.Skipped != 20 {
 		t.Fatalf("run = %+v", rec)
 	}
@@ -489,7 +489,7 @@ func TestRunSavesPaywalledLead(t *testing.T) {
 	// The fixture's full-article threshold is 50 words: the lead is shorter.
 	s.base.MinBodyWords = 100
 
-	rec := s.run(context.Background(), s.cfg.Jobs[0], "test")
+	rec := s.run(context.Background(), s.conf().Jobs[0], "test")
 	if rec.Saved != 1 || rec.Failed != 1 {
 		t.Fatalf("run = %+v", rec)
 	}
