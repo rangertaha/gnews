@@ -40,6 +40,7 @@ func newApp() *cli.Command {
 			configCommand(),
 			fulltextCommand(),
 			topicsCommand(),
+			entitiesCommand(),
 			languagesCommand(),
 			popularCommand(),
 			hotCommand(),

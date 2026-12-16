@@ -11,6 +11,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/internal/ollama"
 )
 
 func fulltextCommand() *cli.Command {
@@ -48,13 +49,22 @@ func topicsCommand() *cli.Command {
 		&cli.StringFlag{Name: "language", Aliases: []string{"l"}, Usage: "language `CODE` (default: detect)"},
 		&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "pretty", Usage: "pretty or json"},
 		&cli.IntFlag{Name: "threads", Aliases: []string{"t"}, Value: 8, Usage: "parallel downloads"},
+		&cli.StringFlag{Name: "ollama-url", Value: ollama.DefaultURL, Usage: "with --url: the Ollama API that embeds the articles"},
+		&cli.StringFlag{Name: "model", Value: "nomic-embed-text", Usage: "with --url: the Ollama embedding `MODEL`"},
 	}
+	flags = append(flags, targetFlags()...)
 	return &cli.Command{
-		Name:      "topics",
-		Usage:     "find the latent topics (LDA) across several articles",
+		Name:  "topics",
+		Usage: "the IPTC topics of an article or a site (--url), or the latent topics (LDA) across several articles",
+		UsageText: "news topics -u URL         the IPTC Media Topics closest to one article\n" +
+			"news topics -u DOMAIN      crawl the site; its topics across its articles\n" +
+			"news topics URL URL...     latent topics (LDA) across the articles",
 		ArgsUsage: "URL...",
 		Flags:     append(flags, networkFlags()...),
-		Action: func(_ context.Context, cmd *cli.Command) error {
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.String("url") != "" {
+				return topicsForTarget(ctx, cmd)
+			}
 			root := cmd.Root()
 			list, err := collectURLs(cmd, root.Reader)
 			if err != nil {
