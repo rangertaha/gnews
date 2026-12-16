@@ -109,3 +109,29 @@ func TestDensityDropsNewsletterSignup(t *testing.T) {
 		t.Fatalf("signup kept:\n%s", text)
 	}
 }
+
+// A reader comment longer than the article must not be taken for it.
+func TestDensitySkipsComments(t *testing.T) {
+	long := strings.Repeat(prose+" ", 12)
+	page := `<html><body><div id=content>
+<div class="entry-single"><p>The mayor said on Monday that the city would open three new libraries before the end of the year.</p>
+<p>` + prose + `</p></div>
+<div id=comments><ul class=commentlist><li id=comment-17 class=comment><div class=comment_entry>
+<p>` + long + `</p><p>` + long + `</p></div></li></ul></div></div></body></html>`
+	got := density(t, page)
+	if !strings.Contains(got, "three new libraries") || strings.Count(got, "committee") > 1 {
+		t.Errorf("took the comment:\n%s", got)
+	}
+	// With nothing but comments, the comments are the text.
+	only := `<html><body><div id=comments><div class=comment><p>` + long + `</p></div></div></body></html>`
+	if got := density(t, only); !strings.Contains(got, "committee") {
+		t.Errorf("comment-only page: %q", got)
+	}
+	// Words that only mention comments don't count.
+	for w, want := range map[string]bool{"comments": true, "comment-130264": true, "commentlist": true, "disqus_thread": true,
+		"comments-open": false, "comment-count": false, "commentary": false} {
+		if commentToken.MatchString(w) != want {
+			t.Errorf("commentToken(%q) = %v", w, !want)
+		}
+	}
+}

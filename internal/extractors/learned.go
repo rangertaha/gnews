@@ -141,18 +141,14 @@ func NewBodyContext(doc *goquery.Document, set *stopwords.Set, opts Options) Bod
 func densityTop(doc *goquery.Document, set *stopwords.Set) *html.Node {
 	score := map[*html.Node]float64{}
 	var best *html.Node
-	doc.Find("p, pre, td").Each(func(_ int, s *goquery.Selection) {
-		st := set.Stats(s.Text())
-		if st.StopwordCount <= 2 || highLinkDensity(s, set) {
-			return
-		}
+	for _, s := range proseParagraphs(doc, set) {
 		if p := nodeOf(s.Parent()); p != nil {
-			score[p] += float64(st.StopwordCount)
+			score[p] += float64(set.Stats(s.Text()).StopwordCount)
 			if best == nil || score[p] > score[best] {
 				best = p
 			}
 		}
-	})
+	}
 	return best
 }
 

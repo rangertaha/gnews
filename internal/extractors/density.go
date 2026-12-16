@@ -5,6 +5,7 @@ package extractors
 import (
 	"math"
 	"regexp"
+	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 	"golang.org/x/net/html"
@@ -24,12 +25,7 @@ import (
 func Density(doc *goquery.Document, set *stopwords.Set, opts Options) Result {
 	// 1+2. Gather candidate nodes and keep those that look like prose: more than
 	// two stopwords and not dominated by links.
-	var texty []*goquery.Selection
-	doc.Find("p, pre, td").Each(func(_ int, s *goquery.Selection) {
-		if set.Stats(s.Text()).StopwordCount > 2 && !highLinkDensity(s, set) {
-			texty = append(texty, s)
-		}
-	})
+	texty := proseParagraphs(doc, set)
 	if len(texty) == 0 {
 		return Result{}
 	}
@@ -106,6 +102,55 @@ func Density(doc *goquery.Document, set *stopwords.Set, opts Options) Result {
 	topSel := complementSiblings(selByNode[top], set)
 	cleanBody(topSel, set, opts)
 	return Result{Text: nodeText(topSel, opts), TopNode: topSel}
+}
+
+// proseParagraphs returns the paragraphs (p, pre, td) that look like prose: more than
+// two stopwords and not dominated by links. Paragraphs in reader comments
+// are left out unless the page has no other prose, so a long comment can't
+// outscore the article it is under.
+func proseParagraphs(doc *goquery.Document, set *stopwords.Set) []*goquery.Selection {
+	var all, own []*goquery.Selection
+	doc.Find("p, pre, td").Each(func(_ int, s *goquery.Selection) {
+		if set.Stats(s.Text()).StopwordCount > 2 && !highLinkDensity(s, set) {
+			all = append(all, s)
+			if !inComments(s) {
+				own = append(own, s)
+			}
+		}
+	})
+	if len(own) > 0 {
+		return own
+	}
+	return all
+}
+
+// commentToken matches the class and id words of reader-comment containers:
+// WordPress's #comments, .commentlist, li#comment-123, Disqus's
+// #disqus_thread, and the like. Words that merely mention comments
+// ("comments-open", "comment-count") don't match.
+var commentToken = regexp.MustCompile(`^(comments?|commentlist|comment[-_]?(list|body|content|entry|text|thread|wrap|wrapper|area|section|item|container)|comments[-_](list|area|section|wrap|wrapper|container|block)|div-comment-\d+|comment-\d+|disqus_thread|respond|replies)$`)
+
+// inComments reports whether sel sits inside a reader-comment container.
+func inComments(sel *goquery.Selection) bool {
+	for n := nodeOf(sel); n != nil; n = n.Parent {
+		if n.Type != html.ElementNode {
+			continue
+		}
+		if n.Data == "body" || n.Data == "html" {
+			return false
+		}
+		for _, a := range n.Attr {
+			if a.Key != "class" && a.Key != "id" {
+				continue
+			}
+			for _, w := range strings.Fields(strings.ToLower(a.Val)) {
+				if commentToken.MatchString(w) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // complementSiblings handles bodies split across sibling containers (a common
