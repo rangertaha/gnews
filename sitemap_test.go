@@ -382,3 +382,17 @@ func TestBuildBackfill(t *testing.T) {
 		}
 	}
 }
+
+// A site whose name holds "news" does not make all its sitemaps news ones.
+func TestSitemapPathIgnoresHost(t *testing.T) {
+	tags := "https://www.euronews.com/sitemap/lettered-pages/tags.xml"
+	if strings.Contains(sitemapPath(tags), "news") || !notStories.MatchString(sitemapPath(tags)) {
+		t.Errorf("tags sitemap path %q", sitemapPath(tags))
+	}
+	if sitemapScore("https://www.euronews.com/news.xml", "") <= sitemapScore("https://www.euronews.com/sitemap/articles.xml", "") {
+		t.Error("news.xml should rank above articles.xml")
+	}
+	if p := sitemapPath("https://example.com/News-Sitemap.xml?page=2"); p != "/news-sitemap.xml?page=2" {
+		t.Errorf("path %q", p)
+	}
+}

@@ -98,10 +98,10 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 		if seen[u] || strings.HasSuffix(strings.ToLower(u), ".gz") || !onSite(u) {
 			continue
 		}
-		if low := strings.ToLower(u); !strings.Contains(low, "news") && (notStories.MatchString(low) || datedBefore(low, cutoff) || datedAfter(low, upper)) {
+		if low := sitemapPath(u); !strings.Contains(low, "news") && (notStories.MatchString(low) || datedBefore(low, cutoff) || datedAfter(low, upper)) {
 			continue // lists authors, tags, sections, or stories outside the window
 		}
-		if !backfill && len(s.NewsSitemaps) > 0 && !strings.Contains(strings.ToLower(u), "news") {
+		if !backfill && len(s.NewsSitemaps) > 0 && !strings.Contains(sitemapPath(u), "news") {
 			// A news sitemap already dated the recent stories: the others
 			// list older ones.
 			continue
@@ -183,7 +183,7 @@ func sitemapScore(u, section string) int {
 	if mediaFeed(u, "") {
 		return -3 // a video or image sitemap: read last
 	}
-	if strings.Contains(low, "news") {
+	if strings.Contains(sitemapPath(u), "news") {
 		n += 2
 	}
 	if section != "" && strings.Contains(low, section) {
@@ -272,7 +272,7 @@ func pickSitemaps(doc sitemapDoc, cutoff, upper time.Time, section string, backf
 	var kids []child
 	for _, sm := range doc.Sitemaps {
 		loc := strings.TrimSpace(sm.Loc)
-		low := strings.ToLower(loc)
+		low := sitemapPath(loc)
 		mod := sitemapDate(sm.LastMod)
 		rank := 0
 		switch {
@@ -327,4 +327,14 @@ func pickSitemaps(doc sitemapDoc, cutoff, upper time.Time, section string, backf
 		out = append(out, k.loc)
 	}
 	return out
+}
+
+// sitemapPath is a sitemap URL's path and query, lowercased: what its name
+// says about it. The host is left out, so that a site called euronews.com
+// does not make all its sitemaps look like news sitemaps.
+func sitemapPath(u string) string {
+	if p, err := url.Parse(strings.TrimSpace(u)); err == nil && p.Host != "" {
+		return strings.ToLower(p.RequestURI())
+	}
+	return strings.ToLower(u)
 }
