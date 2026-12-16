@@ -90,6 +90,26 @@ type jobState struct {
 	running bool
 	started time.Time
 	retries int // start-page retries in a row (see retrySiteSoon)
+	idle    int // runs in a row that found no new links (see idleRun)
+	skip    int // scheduled runs still to skip for idleness
+}
+
+// idleRun updates js after a run: a site job's run that found no new links
+// makes the job skip its next 1, 3, 7... scheduled runs, up to
+// idle_backoff times its interval; a run that found any resets it.
+func (js *jobState) idleRun(rec *store.JobRun) {
+	j := js.job
+	if j.Site == "" || rec == nil || rec.Error != "" || rec.Stopped {
+		return
+	}
+	js.mu.Lock()
+	defer js.mu.Unlock()
+	if rec.New > 0 {
+		js.idle, js.skip = 0, 0
+		return
+	}
+	js.idle++
+	js.skip = min(1<<min(js.idle, 20)-1, max(j.IdleBackoff, 1)-1)
 }
 
 // New prepares a service. base carries the network settings (proxy, headers,
@@ -311,6 +331,17 @@ func (s *Service) scheduled(name string) {
 	if !ok {
 		return
 	}
+	js.mu.Lock()
+	idle := js.skip > 0
+	if idle {
+		js.skip--
+	}
+	js.mu.Unlock()
+	if idle {
+		s.metrics.idleSkips.Inc()
+		s.log.Debug("skipping run: the last ones found nothing new", "job", name)
+		return
+	}
 	if d := js.job.Jitter.D(); d > 0 {
 		wait := time.Duration(rand.Int64N(int64(d)))
 		select {
@@ -379,7 +410,7 @@ func (s *Service) startThen(name, trigger string, done func()) error {
 				done()
 			}
 		}()
-		s.run(s.runCtx, js.job, trigger)
+		js.idleRun(s.run(s.runCtx, js.job, trigger))
 	}()
 	return nil
 }

@@ -152,6 +152,7 @@ changed in the file, because the changes are kept in the database.
 | `only_in_path` | keep only articles under the site URL's path, e.g. one section |
 | `language` | ISO-639-1 code; default detected per article |
 | `limit`, `nlp`, `jitter` | override the defaults |
+| `idle_backoff` | while a site's runs find no new links, skip scheduled runs: 1 after the first idle run, then 3, 7, … up to this many times the interval (default 8; `1` runs on every tick). A run that finds something resets it, and `newspaper_idle_runs_skipped_total` counts the skips |
 
 `sources` and `client` are reserved names: the crawl of the news sources, and
 the runs saving articles clients send.

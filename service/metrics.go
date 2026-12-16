@@ -17,7 +17,8 @@ type metrics struct {
 	retries       *prometheus.CounterVec
 	outages       prometheus.Counter
 	expired       prometheus.Counter
-	payload       *payloadMetrics // API message sizes (see payload.go)
+	idleSkips     prometheus.Counter // scheduled runs skipped for idleness
+	payload       *payloadMetrics    // API message sizes (see payload.go)
 	runs          *prometheus.CounterVec
 	overlaps      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
@@ -44,6 +45,10 @@ func newMetrics() *metrics {
 		failures: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: ns, Name: "article_failures_total", Help: "Articles that could not be saved, by cause.",
 		}, []string{"job", "cause"}),
+		idleSkips: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "newspaper", Name: "idle_runs_skipped_total",
+			Help: "Scheduled site runs skipped because the last ones found no new links (idle_backoff).",
+		}),
 		expired: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: ns, Name: "articles_expired_total", Help: "Saved articles removed after articles.ttl.",
 		}),
@@ -94,7 +99,7 @@ func newMetrics() *metrics {
 	m.bodyF1 = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: ns, Name: "body_model_f1", Help: "The retrained body model's text F1 on held-out labelled pages (0 while the shipped model is used).",
 	})
-	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.expired, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
+	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.expired, m.idleSkips, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
 		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound)
 	m.engine = newEngineMetrics()
 	m.reg.MustRegister(m.engine.collectors()...)

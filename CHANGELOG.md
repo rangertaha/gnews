@@ -3,6 +3,7 @@
 ## [1.0.0] - Unreleased
 
 ### Added
+- Site jobs back off while idle: after a run that found no new links a job skips its next scheduled run, then 3, then 7, up to `idle_backoff` times its interval (default 8); a run that finds something resets it
 - A link's download stops at the end of the page's `<head>` when its `og:type` says it is not an article (service `articles.check_head`, on by default; library `Config.SkipNonArticles`, `ErrNotArticleHead`; `Config.MaxArticleAge` does the same by publish date). On a 22-site snapshot it stopped a third of the non-article pages, saving 0.6 GB of 2.6 GB, and dropped 0.2% of the news articles
 - Payload sizes in the metrics: `newspaper_fetch_bytes` (fetched pages, by kind) and `newspaper_api_request_bytes`/`newspaper_api_response_bytes` (API messages on the wire, by procedure, codec and compression); `FetchEvent.Bytes` in the library
 - The public HTTP/JSON address gzips answers over 1 KiB for clients that accept it, and `news` clients gzip what they send; a 50-article list shrinks by about 70%
@@ -150,6 +151,7 @@
 - 14 more labelled comparison fixtures: Arc, Hearst and Next.js layouts, a paywalled teaser, a live blog, a ranked list, and Italian, Portuguese, Dutch, Polish, Russian, Japanese, Turkish and Swedish articles
 
 ### Fixed
+- A site retried after its start page failed lost the retry when the failed run was still finishing as the retry came due; it now tries again after the same wait
 - Feed checks wait for the site's turn like every other request; they had skipped the per-site delay
 - A site's start page is fetched fresh, never from the page cache: a 404 remembered from a passing outage hid the whole site until it expired
 - The CLI now stops cleanly on SIGTERM as well as Ctrl-C

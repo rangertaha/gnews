@@ -129,6 +129,11 @@ type JobOptions struct {
 	// MaxCategories caps the section pages a crawl visits, the homepage's
 	// most prominent first (default 15; -1 for all).
 	MaxCategories int `yaml:"max_categories"`
+	// IdleBackoff lets a job skip scheduled runs while its runs find no new
+	// links: after 1 idle run it skips the next, after 2 the next 3, and so
+	// on, doubling up to this many times the schedule's interval (default 8;
+	// 1 runs on every tick). A run that finds something resets it.
+	IdleBackoff int `yaml:"idle_backoff"`
 }
 
 // Job is one scheduled crawl of a news site.
@@ -399,6 +404,9 @@ func (c *Config) setDefaults() {
 	if c.Defaults.MaxCategories == 0 {
 		c.Defaults.MaxCategories = 15
 	}
+	if c.Defaults.IdleBackoff <= 0 {
+		c.Defaults.IdleBackoff = 8
+	}
 	if c.Defaults.NLP == nil {
 		t := true
 		c.Defaults.NLP = &t
@@ -524,6 +532,9 @@ func (c *Config) jobDefaults(j *Job) {
 	}
 	if j.MaxCategories == 0 {
 		j.MaxCategories = c.Defaults.MaxCategories
+	}
+	if j.IdleBackoff <= 0 {
+		j.IdleBackoff = c.Defaults.IdleBackoff
 	}
 }
 

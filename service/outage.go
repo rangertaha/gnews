@@ -169,14 +169,22 @@ func (s *Service) retrySiteSoon(j Job, err error) bool {
 	n := js.retries
 	js.mu.Unlock()
 	s.log.Info("site start page failed; trying again soon", "job", j.Name, "cause", cause(err), "in", wait.String(), "retry", n)
-	time.AfterFunc(wait, func() {
+	var retry func()
+	retry = func() {
 		if s.runCtx.Err() != nil {
 			return
 		}
-		if err := s.start(j.Name, "retry"); err != nil && !errors.Is(err, ErrJobRunning) {
+		switch err := s.start(j.Name, "retry"); {
+		case errors.Is(err, ErrJobRunning):
+			// The run that failed (or another) is still finishing: the
+			// retry was set up from inside it. Try again after the same
+			// wait rather than lose it.
+			time.AfterFunc(wait, retry)
+		case err != nil:
 			s.log.Debug("site retry not started", "job", j.Name, "err", err)
 		}
-	})
+	}
+	time.AfterFunc(wait, retry)
 	return true
 }
 
