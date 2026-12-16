@@ -71,6 +71,33 @@ func (t *HostThrottle) acquire(rawURL string) (release func()) {
 	return func() { <-s.sem }
 }
 
+// Free reports whether a request to rawURL's host could start now without
+// waiting: fewer than PerHost requests to it in flight, and Delay since the
+// last one started. A scheduler uses it to pick a site that is ready rather
+// than queue behind a busy one; it reserves nothing.
+func (t *HostThrottle) Free(rawURL string) bool {
+	host := throttleHost(rawURL)
+	if t == nil || host == "" {
+		return true
+	}
+	t.mu.Lock()
+	s, ok := t.hosts[host]
+	t.mu.Unlock()
+	if !ok {
+		return true
+	}
+	if len(s.sem) >= cap(s.sem) {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.next.After(time.Now())
+}
+
+// ThrottleHost is the key HostThrottle limits requests by: rawURL's host,
+// lowercased, without "www.". Empty for a URL that is not http(s).
+func ThrottleHost(rawURL string) string { return throttleHost(rawURL) }
+
 func throttleHost(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {

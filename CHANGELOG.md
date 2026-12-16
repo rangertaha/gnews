@@ -26,6 +26,16 @@
 - Fixed: entity counts and topic and embedding passes "since" a time compared stored times as text, so on machines not on UTC they dropped or added hours of articles; a re-saved article now refreshes its story's metrics; a story written over an existing one keeps its creation time and metrics; ties between stories go to the most recently active; `ListEntities` accepts lower-case types, rejects unknown ones and no longer doubles a `TYPE:` prefix; the HTTP cache is pruned daily in a long-running service, and a body over the size limit is passed through whole instead of cut
 - Fixed: a reader comment longer than the article could be taken for the article body; prose inside comment containers (`#comments`, `.commentlist`, `li#comment-123`, Disqus) no longer counts when choosing the body, unless comments are all the page has (Dragnet learning set F1 0.858 → 0.875)
 - Querying by named entity: `news db list --entity NAME` (a name, an alias or `TYPE:name`), `news db entities [TEXT]` to look one up; the API's `ListArticles` takes `entity`, and new `ListStories`, `GetStory` and `ListEntities` RPCs (on the local socket and the public HTTP API) return stories with their metrics, sources, IPTC topics and entities; the client library has `Stories`, `Story` and `Entities`; MCP gains `search_stories`, `get_story` and `find_entities`, and `search_saved_articles` takes `entity`
+- One download queue for the whole service, the frontier: every running
+  crawl hands it its ranked links, and `politeness.workers` downloaders
+  (default 32) take the best link from any site that can take a request
+  now (fewer than `per_host` running, `delay` since its last). A site with
+  a long queue no longer holds workers while other sites wait; links
+  matching a watch go first across all crawls. It replaces each job's own
+  workers (`concurrency` now sets only how many pages are fetched at once
+  while finding a site's links).
+- The sources job crawls `sources.at_once` sources at the same time
+  (default 16) instead of one after another.
 - Body extraction follows the article body a page marks itself
   (itemprop="articleBody", hAtom's entry-content, Blogger's post-body) when
   the density heuristic chose something else, such as a long sidebar bio

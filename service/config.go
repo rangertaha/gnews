@@ -87,7 +87,8 @@ type Ollama struct {
 type Politeness struct {
 	PerHost     int      `yaml:"per_host"`      // concurrent requests per host (default 2)
 	Delay       Duration `yaml:"delay"`         // between requests to one host (default 1s)
-	Concurrency int      `yaml:"concurrency"`   // articles downloaded at once per job (default 4)
+	Workers     int      `yaml:"workers"`       // article downloads at once, across every site (default 32)
+	Concurrency int      `yaml:"concurrency"`   // pages fetched at once while finding a site's links (default 4)
 	BlockFor    Duration `yaml:"block_for"`     // skip a host this long after bot protection blocks us (default 6h)
 	IgnoreRobot bool     `yaml:"ignore_robots"` // deprecated: robots.txt rules are ignored unless obey_robots
 	ObeyRobots  bool     `yaml:"obey_robots"`   // obey robots.txt rules (default: read it only for sitemaps)
@@ -179,6 +180,10 @@ type Sources struct {
 	Limit int `yaml:"limit"`
 	// OnlyHomepage takes links from each source's homepage only (faster).
 	OnlyHomepage bool `yaml:"only_homepage"`
+	// AtOnce is how many sources are crawled at the same time (default 16).
+	// Their links share the service's download workers, best first, at
+	// most politeness.per_host requests to any one site.
+	AtOnce int `yaml:"at_once"`
 	// ActivateAfter makes a source active, so crawled, once clients have
 	// sent this many distinct articles from it (default 1: at once; 0 to
 	// approve every source by hand).
@@ -323,6 +328,9 @@ func (c *Config) setDefaults() {
 	if p.Concurrency <= 0 {
 		p.Concurrency = 4
 	}
+	if p.Workers <= 0 {
+		p.Workers = 32
+	}
 	if p.DryStreak == 0 {
 		p.DryStreak = 12
 	}
@@ -415,6 +423,9 @@ func (c *Config) setDefaults() {
 	}
 	if st.Limit <= 0 {
 		st.Limit = 20
+	}
+	if st.AtOnce <= 0 {
+		st.AtOnce = 16
 	}
 	if st.ActivateAfter == nil {
 		n := 1

@@ -57,6 +57,20 @@ func (s *Service) saveLinks() {
 	}
 }
 
+// priority is how promising a link is: the link model's score, plus 1 if
+// it matches a watch and 0.2 if it was listed in the last two days. It
+// orders a crawl's links and the frontier's downloads across crawls.
+func (s *Service) priority(a *newspaper.Article, now time.Time) float64 {
+	sc := s.links.Score(learn.LinkFeatures(a.URL, a.Listed, now))
+	if s.watchURL(a.URL) || s.watchListed(a.ListedTitle) {
+		sc += 1
+	}
+	if !a.Listed.IsZero() && now.Sub(a.Listed) < 48*time.Hour {
+		sc += 0.2
+	}
+	return sc
+}
+
 // rank orders a run's links, best first, and keeps at most limit: links
 // whose words match a watch, then by the link model's score with a bonus
 // for fresh links. A share of the limit goes to links in the site's own
@@ -69,16 +83,7 @@ func (s *Service) rank(due []*newspaper.Article, limit int) []*newspaper.Article
 	}
 	list := make([]scored, len(due))
 	for i, a := range due {
-		sc := s.links.Score(learn.LinkFeatures(a.URL, a.Listed, now))
-		if s.watchURL(a.URL) || s.watchListed(a.ListedTitle) {
-			sc += 1
-		}
-		switch {
-		case a.Listed.IsZero():
-		case now.Sub(a.Listed) < 48*time.Hour:
-			sc += 0.2
-		}
-		list[i] = scored{a, sc}
+		list[i] = scored{a, s.priority(a, now)}
 	}
 	if len(list) <= limit {
 		slices.SortStableFunc(list, func(x, y scored) int { return cmp.Compare(y.score, x.score) })

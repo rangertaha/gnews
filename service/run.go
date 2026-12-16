@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/rangertaha/newspaper"
@@ -109,26 +108,6 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 		return err
 	}
 
-	// Watched links count toward the gate until fetched or left; others
-	// wait their turn behind them, on every site.
-	watched := make([]bool, len(todo))
-	hot := 0
-	for i, a := range todo {
-		if s.watchURL(a.URL) || s.watchListed(a.ListedTitle) {
-			watched[i], hot = true, hot+1
-		}
-	}
-	s.gate.add(hot)
-	var left atomic.Int64
-	left.Store(int64(hot))
-	defer func() { s.gate.add(-int(left.Load())) }()
-	isWatched := make(map[*newspaper.Article]bool, hot)
-	for i, a := range todo {
-		if watched[i] {
-			isWatched[a] = true
-		}
-	}
-
 	var mu sync.Mutex
 	var learned runLearning
 	defer func() {
@@ -140,76 +119,75 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			"predicted_hits", learned.predicted, "log_loss", learned.logLoss/float64(learned.examples),
 			"total_examples", s.links.Examples())
 	}()
-	work := make(chan *newspaper.Article)
-	var wg sync.WaitGroup
+	// The links go to the service's frontier, which downloads the most
+	// promising ones first across every running crawl.
+	tasks := &crawlTasks{}
 	blocked := map[string]bool{} // hosts that blocked us during this run
-	dry, stop := 0, false        // links in a row that saved nothing; the streak ran out
-	for range s.cfg.Politeness.Concurrency {
-		wg.Go(func() {
-			for a := range work {
-				if isWatched[a] {
-					s.gate.add(-1)
-					left.Add(-1)
-				} else {
-					s.gate.wait(ctx)
-				}
-				h := host(a.URL)
-				mu.Lock()
-				skip := blocked[h]
-				mu.Unlock()
-				if skip {
-					mu.Lock()
-					rec.Skipped++
-					mu.Unlock()
-					continue
-				}
-				saved, matched, err := s.fetchAndSave(ctx, j, a)
-				// Teach the link model, unless the fetch failed for reasons
-				// that say nothing about the link (a block, a timeout).
-				if saved || err != nil && !transient(err) && cause(err) != "blocked" {
-					s.learnLink(j, a, saved, matched, &learned)
-				}
-				mu.Lock()
-				if saved {
-					dry = 0
-				} else if dry++; s.cfg.Politeness.DryStreak > 0 && dry >= s.cfg.Politeness.DryStreak {
-					stop = true
-				}
-				switch {
-				case saved:
-					rec.Saved++
-				case err != nil:
-					rec.Failed++
-					if cause(err) == "blocked" {
-						blocked[h] = true
-					}
-				}
-				mu.Unlock()
+	dry, stopped := 0, false     // links in a row that saved nothing; the streak ran out
+	stop := func() {
+		// The site yields nothing: leave its other links for the next run.
+		if n := s.frontier.drop(tasks); n > 0 {
+			mu.Lock()
+			rec.Skipped += n
+			mu.Unlock()
+			s.log.Info("crawl stopped: nothing saved", "job", j.Name, "in_a_row", s.cfg.Politeness.DryStreak, "left", n)
+		}
+	}
+	now := s.now()
+	for _, a := range todo {
+		s.frontier.submit(tasks, a.URL, s.priority(a, now), func() {
+			h := host(a.URL)
+			mu.Lock()
+			skip := blocked[h] || stopped || ctx.Err() != nil
+			if skip {
+				rec.Skipped++
 			}
+			mu.Unlock()
+			if skip {
+				return
+			}
+			saved, matched, err := s.fetchAndSave(ctx, j, a)
+			// Teach the link model, unless the fetch failed for reasons
+			// that say nothing about the link (a block, a timeout).
+			if saved || err != nil && !transient(err) && cause(err) != "blocked" {
+				s.learnLink(j, a, saved, matched, &learned)
+			}
+			mu.Lock()
+			if saved {
+				dry = 0
+			} else if dry++; s.cfg.Politeness.DryStreak > 0 && dry >= s.cfg.Politeness.DryStreak && !stopped {
+				stopped = true
+				defer stop() // after unlocking
+			}
+			switch {
+			case saved:
+				rec.Saved++
+			case err != nil:
+				rec.Failed++
+				if cause(err) == "blocked" {
+					blocked[h] = true
+				}
+			}
+			mu.Unlock()
 		})
 	}
-	for i, a := range todo {
+	done := make(chan struct{})
+	go func() { tasks.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		// Shutting down: what is still queued waits for the next run.
+		n := s.frontier.drop(tasks)
 		mu.Lock()
-		dried, streak := stop, dry
+		rec.Skipped += n
 		mu.Unlock()
-		if ctx.Err() != nil || dried {
-			// Shutting down, or the site yields nothing: leave the rest
-			// for the next run.
-			rec.Skipped += len(todo) - i
-			if dried {
-				s.log.Info("crawl stopped: nothing saved", "job", j.Name, "in_a_row", streak, "left", len(todo)-i)
-			}
-			break
-		}
-		work <- a
+		<-done
 	}
-	close(work)
-	wg.Wait()
 	return nil
 }
 
-// crawlSources crawls each active news source in turn. One failing does
-// not stop the others; the run fails only if every one does.
+// crawlSources crawls the active news sources, AtOnce at a time. One
+// failing does not stop the others; the run fails only if every one does.
 func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 	all, err := s.store.ListNewsSources(store.SourceActive)
 	if err != nil {
@@ -237,14 +215,40 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 		}
 		return 0
 	})
+	// Up to AtOnce sources at a time, in that order: their links share the
+	// frontier, so the best of them download first.
+	var mu sync.Mutex
 	var failed []string
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, s.cfg.Sources.AtOnce)
 	for _, site := range sites {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+		}
 		if ctx.Err() != nil {
-			return
+			break
 		}
-		if err := s.crawlSource(ctx, j, site, rec); err != nil {
-			failed = append(failed, site.Domain+": "+err.Error())
-		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			// Each source counts into its own record, added to the run's.
+			own := &store.JobRun{}
+			err := s.crawlSource(ctx, j, site, own)
+			mu.Lock()
+			defer mu.Unlock()
+			rec.Found += own.Found
+			rec.New += own.New
+			rec.Saved += own.Saved
+			rec.Failed += own.Failed
+			rec.Skipped += own.Skipped
+			if err != nil {
+				failed = append(failed, site.Domain+": "+err.Error())
+			}
+		})
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return
 	}
 	if len(sites) > 0 && len(failed) == len(sites) {
 		rec.Error = fmt.Sprintf("all %d sources failed: %s", len(sites), strings.Join(failed, "; "))

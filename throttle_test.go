@@ -56,3 +56,27 @@ func TestHostThrottleNilAndFiles(t *testing.T) {
 	th.acquire("https://example.com")() // nil throttle: no-op
 	NewHostThrottle(1, time.Hour).acquire("file:///tmp/x")()
 }
+
+// Free tells a scheduler whether a host would make a request wait.
+func TestHostThrottleFree(t *testing.T) {
+	th := NewHostThrottle(1, 50*time.Millisecond)
+	u := "https://www.example.com/a"
+	if !th.Free(u) {
+		t.Fatal("an unseen host is not free")
+	}
+	release := th.acquire(u)
+	if th.Free("https://example.com/b") {
+		t.Error("a host with its one slot taken is free")
+	}
+	release()
+	if th.Free(u) {
+		t.Error("free before the delay has passed")
+	}
+	time.Sleep(60 * time.Millisecond)
+	if !th.Free(u) {
+		t.Error("not free after the delay")
+	}
+	if !th.Free("https://other.example.org/") || !(*HostThrottle)(nil).Free(u) {
+		t.Error("other hosts and a nil throttle are always free")
+	}
+}

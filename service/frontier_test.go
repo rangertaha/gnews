@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rangertaha/newspaper/store"
+)
+
+// startFrontier runs f's workers until the test ends.
+func startFrontier(t *testing.T, f *frontier, workers int) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	f.start(ctx, workers, &wg)
+	t.Cleanup(func() { cancel(); wg.Wait() })
+}
+
+// With one worker, downloads run best first, whichever site they are on.
+func TestFrontierPriority(t *testing.T) {
+	f := newFrontier(1, nil)
+	owner := &crawlTasks{}
+	var mu sync.Mutex
+	var order []string
+	for _, x := range []struct {
+		url  string
+		prio float64
+	}{{"https://a.example/1", 0.1}, {"https://b.example/1", 0.9}, {"https://a.example/2", 0.5}, {"https://c.example/1", 1.4}} {
+		f.submit(owner, x.url, x.prio, func() {
+			mu.Lock()
+			order = append(order, x.url)
+			mu.Unlock()
+		})
+	}
+	startFrontier(t, f, 1)
+	owner.wg.Wait()
+	want := []string{"https://c.example/1", "https://b.example/1", "https://a.example/2", "https://a.example/1"}
+	if fmt.Sprint(order) != fmt.Sprint(want) {
+		t.Errorf("order %v, want %v", order, want)
+	}
+}
+
+// No site gets more than perHost downloads at once, and a site with a long
+// queue doesn't hold back the others: they run beside it.
+func TestFrontierSpreadsAcrossSites(t *testing.T) {
+	f := newFrontier(1, nil)
+	owner := &crawlTasks{}
+	var mu sync.Mutex
+	running, most := map[string]int{}, map[string]int{}
+	var bDone time.Time
+	run := func(site string) func() {
+		return func() {
+			mu.Lock()
+			running[site]++
+			most[site] = max(most[site], running[site])
+			mu.Unlock()
+			time.Sleep(20 * time.Millisecond)
+			mu.Lock()
+			running[site]--
+			if site == "b" {
+				bDone = time.Now()
+			}
+			mu.Unlock()
+		}
+	}
+	for i := range 10 {
+		f.submit(owner, fmt.Sprintf("https://a.example/%d", i), 1, run("a")) // a is better, and has 10
+	}
+	f.submit(owner, "https://b.example/1", 0, run("b"))
+	start := time.Now()
+	startFrontier(t, f, 4)
+	owner.wg.Wait()
+	if most["a"] != 1 || most["b"] != 1 {
+		t.Errorf("most at once per site: %v, want 1", most)
+	}
+	// b's one link ran beside a's ten, not after them (~200 ms).
+	if took := bDone.Sub(start); took > 120*time.Millisecond {
+		t.Errorf("b finished after %v, waiting behind a", took)
+	}
+}
+
+// Dropping a crawl's tasks removes only its own, and its waiters return.
+func TestFrontierDrop(t *testing.T) {
+	f := newFrontier(1, nil)
+	mine, theirs := &crawlTasks{}, &crawlTasks{}
+	ran := 0
+	for i := range 3 {
+		f.submit(mine, fmt.Sprintf("https://a.example/%d", i), 1, func() { ran++ })
+	}
+	f.submit(theirs, "https://b.example/1", 1, func() {})
+	if n := f.drop(mine); n != 3 {
+		t.Errorf("dropped %d, want 3", n)
+	}
+	mine.wg.Wait() // returns: dropped tasks are done
+	if f.queued() != 1 || ran != 0 {
+		t.Errorf("queued %d, ran %d", f.queued(), ran)
+	}
+	startFrontier(t, f, 1)
+	theirs.wg.Wait()
+}
+
+// Stopping the workers drops what is still queued, so crawls return.
+func TestFrontierStopDropsQueued(t *testing.T) {
+	f := newFrontier(1, nil)
+	owner := &crawlTasks{}
+	for i := range 5 {
+		f.submit(owner, fmt.Sprintf("https://a.example/%d", i), 1, func() { time.Sleep(10 * time.Millisecond) })
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	f.start(ctx, 1, &wg)
+	cancel()
+	done := make(chan struct{})
+	go func() { owner.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a crawl waiting on the frontier never returned after it stopped")
+	}
+	wg.Wait()
+}
+
+// The sources job crawls sources.at_once sources at the same time.
+func TestSourcesCrawledAtOnce(t *testing.T) {
+	for _, atOnce := range []int{1, 3} {
+		var mu sync.Mutex
+		active, most := map[string]int{}, 0
+		var urls []string
+		for _, ip := range []string{"127.0.0.1", "127.0.0.2", "127.0.0.3"} {
+			l, err := net.Listen("tcp", ip+":0")
+			if err != nil {
+				t.Skipf("no loopback address %s: %v", ip, err)
+			}
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				active[ip]++
+				n := 0
+				for _, c := range active {
+					if c > 0 {
+						n++
+					}
+				}
+				most = max(most, n)
+				mu.Unlock()
+				time.Sleep(60 * time.Millisecond)
+				mu.Lock()
+				active[ip]--
+				mu.Unlock()
+				_, _ = w.Write([]byte(`<html><body><p>Home</p></body></html>`))
+			}))
+			srv.Listener = l
+			srv.Start()
+			t.Cleanup(srv.Close)
+			urls = append(urls, srv.URL)
+		}
+		cfg := testConfig(t, "  []")
+		cfg.Sources.AtOnce, cfg.Sources.OnlyHomepage = atOnce, true
+		s, st := newTestService(t, cfg)
+		for _, u := range urls {
+			if _, err := st.AddNewsSource(u, "", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rec := &store.JobRun{}
+		s.crawlSources(context.Background(), Job{Name: SourcesJob, sources: true}, rec)
+		if atOnce == 1 && most != 1 || atOnce == 3 && most < 2 {
+			t.Errorf("at_once %d: up to %d sites fetched at the same time", atOnce, most)
+		}
+	}
+}

@@ -72,7 +72,8 @@ timezone: UTC                     # for the schedules (default: local)
 politeness:
   per_host: 2       # concurrent requests to one site
   delay: 1s         # between requests to one site
-  concurrency: 4    # articles downloaded at once per job
+  workers: 32       # article downloads at once, across every site, best links first
+  concurrency: 4    # pages fetched at once while finding a site's links
   block_for: 6h     # skip a site this long after bot protection blocks us
   dry_streak: 12    # end a site's run after this many links in a row save nothing (-1: never)
   timeout: 20s      # per request
@@ -124,7 +125,8 @@ with how many distinct articles came from it and the searches that found
 them. A source becomes **active** once `activate_after` of its articles have
 been sent (1 by default: at once; 0 to approve each by hand) and is then
 crawled on the `sources` schedule like a job, homepage first, `limit` new
-articles at a time. Until then it is a **candidate**.
+articles at a time, `at_once` sources (default 16) at the same time. Until
+then it is a **candidate**.
 
 | Status | Crawled | How it gets there |
 |---|---|---|
@@ -284,6 +286,23 @@ log loss), and `newspaper_link_model_examples` and
 Sources list their links freshest first: dated (by their feed item, else
 their URL, such as `/2026/12/15/`) in the last two days, newest first; then
 undated links, homepage first; then older dated links.
+
+Every crawl running at the same time (jobs, sources, `at_once` of them)
+hands its ranked links to one queue, the **frontier**, and `workers`
+downloaders (default 32) share it. Each takes the highest-ranked link from
+any site that can take a request now: fewer than `per_host` of its
+downloads running, and `delay` since its last request. So a link matching a
+watch on one site goes ahead of an ordinary link on another, and a site
+with a long queue never holds a worker while other sites wait.
+
+```yaml
+politeness:
+  per_host: 2      # at most 2 requests to one site at a time
+  delay: 1s        # and at least 1 s between their starts
+  workers: 32      # downloads at once in all
+sources:
+  at_once: 16      # sources crawled at the same time
+```
 
 A crawl visits at most `max_categories` section pages (default 15, `-1`
 for all), in the order the homepage links them, its most prominent first,

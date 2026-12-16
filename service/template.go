@@ -38,7 +38,8 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 # politeness:
 #   per_host: 2       # concurrent requests to one site
 #   delay: 1s         # between requests to one site
-#   concurrency: 4    # articles downloaded at once per job
+#   workers: 32       # article downloads at once, across every site, best links first
+#   concurrency: 4    # pages fetched at once while finding a site's links
 #   block_for: 6h     # skip a site this long after bot protection blocks us
 #   timeout: 20s      # per request
 #   dry_streak: 12    # end a site's run after this many links in a row save nothing (-1: never)
@@ -61,6 +62,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 # sources:
 #   schedule: "@every 6h"  # "off" for never
 #   limit: 20              # new articles per source per crawl
+#   at_once: 16            # sources crawled at the same time
 #   only_homepage: false   # links from the homepage only (faster)
 #   activate_after: 1      # articles a source needs before it is crawled; 0: approve by hand
 #   exclude: []            # domains never made sources

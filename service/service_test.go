@@ -435,8 +435,10 @@ func TestRunStopsOnDryStreak(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
-	s, _ := newTestService(t, testConfig(t, fmt.Sprintf("  - {name: dry, site: %q, schedule: '@hourly', only_homepage: true, limit: 20}", srv.URL)))
-	s.cfg.Politeness.DryStreak, s.cfg.Politeness.Concurrency = 3, 1
+	cfg := testConfig(t, fmt.Sprintf("  - {name: dry, site: %q, schedule: '@hourly', only_homepage: true, limit: 20}", srv.URL))
+	// One request to the site at a time, so the streak is counted in order.
+	cfg.Politeness.DryStreak, cfg.Politeness.PerHost = 3, 1
+	s, _ := newTestService(t, cfg)
 
 	rec := s.run(context.Background(), s.cfg.Jobs[0], "test")
 	if rec.Saved != 0 || rec.Skipped == 0 || rec.Failed+rec.Skipped != 20 {

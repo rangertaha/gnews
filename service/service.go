@@ -28,11 +28,12 @@ var ErrNoSuchJob = errors.New("no such job")
 
 // Service schedules and runs the configured jobs.
 type Service struct {
-	// gate gives links matching a watch the bandwidth first, across crawls.
-	gate  *priorityGate
-	cfg   *Config
-	store *store.Store
-	links *learn.LinkModel // which links give wanted articles, learned from crawls
+	// frontier is the one queue of article downloads, shared by every
+	// running crawl.
+	frontier *frontier
+	cfg      *Config
+	store    *store.Store
+	links    *learn.LinkModel // which links give wanted articles, learned from crawls
 
 	bodyMu   sync.Mutex
 	body     *learn.Model // the body model the service trained; nil for the shipped one
@@ -115,7 +116,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		loc, _ = time.LoadLocation(cfg.Timezone) // validated by Parse
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{gate: newPriorityGate(),
+	s := &Service{frontier: newFrontier(cfg.Politeness.PerHost, base.Throttle),
 		cfg: cfg, store: st, base: base, log: log, metrics: newMetrics(),
 		cron: cron.New(cron.WithParser(cronParser), cron.WithLocation(loc)),
 		now:  time.Now, jobs: map[string]*jobState{},
@@ -124,6 +125,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	for _, j := range cfg.Jobs {
 		s.jobs[j.Name] = &jobState{job: j}
 	}
+	s.frontier.start(ctx, cfg.Politeness.Workers, &s.wg)
 	s.loadLinks()
 	s.loadBody()
 	if len(cfg.Watches) > 0 {
