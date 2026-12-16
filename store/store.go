@@ -134,7 +134,7 @@ func Open(path string) (*Store, error) {
 func migrate(db *gorm.DB) error {
 	var err error
 	for attempt := 1; attempt <= 20; attempt++ {
-		if err = db.AutoMigrate(&Article{}, &Source{}, &JobRun{}, &FetchFailure{}, &HostBlock{}, &NewsSource{}, &SourceHit{}, &WatchMatch{}, &Model{}, &TrainingPage{}, &Feed{}); err == nil || !transient(err) {
+		if err = db.AutoMigrate(&Article{}, &Source{}, &JobRun{}, &FetchFailure{}, &HostBlock{}, &NewsSource{}, &SourceHit{}, &WatchMatch{}, &Model{}, &TrainingPage{}, &Feed{}, &Story{}, &StorySource{}, &ArticleVector{}); err == nil || !transient(err) {
 			return err
 		}
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
