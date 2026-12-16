@@ -179,8 +179,9 @@ func TestDedupeParts(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	// A list's text is all in its items: the items stay, the list goes.
-	got = dedupeParts([]string{"First item here. Second item here.", "First item here.", "Second item here."})
-	want = []string{"First item here.", "Second item here."}
+	got = dedupeParts([]string{"The first item of the list is here. The second item of the list is here.",
+		"The first item of the list is here.", "The second item of the list is here."})
+	want = []string{"The first item of the list is here.", "The second item of the list is here."}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("got %q", got)
 	}
