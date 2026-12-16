@@ -25,12 +25,13 @@ newspaper4k's `Article.to_json()`, so code written for one reads the other.
 It is almost always bot protection or a JavaScript-only page. See
 [Known issues](known_issues.md).
 
-## Why doesn't it pretend to be a browser?
+## Which User-Agent does it send?
 
-Bot-protection services check much more than the User-Agent, and a browser
-User-Agent sent without a browser's other headers tends to be challenged
-sooner. An honest `newspaper/<version>` works on more sites. You can still set
-any User-Agent with `-ua`.
+A current desktop browser's, picked at random for each site and kept for it.
+robots.txt is still checked under the library's own name, `newspaper-go`. To
+send that name instead, use `-ua named` (`user_agent: named` in the
+service); any other value is sent as given. Bot-protection services check
+much more than the User-Agent, so neither choice gets past them.
 
 ## Does it respect robots.txt?
 

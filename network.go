@@ -69,7 +69,7 @@ func newFetcher(cfg *Config) *fetcher { return &fetcher{cfg: cfg} }
 // downloads.
 func newCollector(cfg *Config, opts ...colly.CollectorOption) *colly.Collector {
 	opts = append([]colly.CollectorOption{
-		colly.UserAgent(cfg.UserAgent),
+		colly.UserAgent(robotsAgent(cfg.UserAgent)),
 		colly.MaxBodySize(int(cfg.MaxBytes)),
 	}, opts...)
 	c := colly.NewCollector(opts...)
@@ -93,6 +93,7 @@ func newCollector(cfg *Config, opts ...colly.CollectorOption) *colly.Collector {
 	c.OnRequest(func(r *colly.Request) {
 		r.Headers.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 		r.Headers.Set("Accept-Language", "en-US,en;q=0.9")
+		r.Headers.Set("User-Agent", userAgentFor(cfg.UserAgent, r.URL.Host))
 		if cookie != "" {
 			r.Headers.Set("Cookie", cookie)
 		}

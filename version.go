@@ -53,8 +53,9 @@ func Version() string {
 	return "dev"
 }
 
-// DefaultUserAgent is the User-Agent sent unless Config.UserAgent says
-// otherwise: the library's name and version and a link to it.
-func DefaultUserAgent() string {
+// NamedUserAgent is the library's own User-Agent: its name and version
+// and a link to it. It is sent with Config.UserAgent = UserAgentNamed, and
+// robots.txt rules are always checked under it.
+func NamedUserAgent() string {
 	return "newspaper-go/" + Version() + " (+https://github.com/rangertaha/newspaper)"
 }

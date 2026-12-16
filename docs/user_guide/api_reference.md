@@ -26,7 +26,7 @@ Python API.
 
 | Python `Config` | Go `Config` | Default |
 |---|---|---|
-| `browser_user_agent` | `UserAgent` | `newspaper/<version>` |
+| `browser_user_agent` | `UserAgent` | `random`: a current browser's, one per site (`named`: `newspaper-go/<version>`) |
 | `headers` | `Headers` | `{}` |
 | `request_timeout` | `RequestTimeout` | 20s |
 | `proxies` | `Proxy` | environment |

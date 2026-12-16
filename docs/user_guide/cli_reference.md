@@ -47,7 +47,7 @@ The newspaper4k-compatible options, accepted by the bare command and by
 | `--read-more-link XPATH` | | | follow this "read more" link to the full article |
 | `--skip-fetch-images` | | | skip the image scan; `top_image` falls back to the meta image |
 | `--follow-meta-refresh` | | | follow one `<meta http-equiv="refresh">` redirect |
-| `--browser-user-agent UA` | `-ua` | `newspaper/<version>` | User-Agent header |
+| `--browser-user-agent UA` | `-ua` | `random` | User-Agent: `random` (a current browser's, one per site), `named` (`newspaper-go/<version>`), or any string |
 | `--proxy URL` | | | `http://host:port` or `socks5://host:port` |
 | `--request-timeout SECONDS` | | `20` | per request |
 | `--cookies STRING` | | | `name=value; name2=value2` |

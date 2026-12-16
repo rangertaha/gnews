@@ -114,11 +114,16 @@ cfg.Headers["Authorization"] = "Bearer …" // or any other header
 
 For flows that need a real login form, use the browser `Downloader` above.
 
-## 5. Setting a custom User-Agent
+## 5. Setting the User-Agent
 
-The default User-Agent is `newspaper/<version>`. Bot-protection services often
-challenge a browser-like User-Agent that arrives without the rest of a
-browser's headers, so the honest default tends to work better. To change it:
+By default each site gets a current desktop browser's User-Agent, picked at
+random and kept for that site (`random`). `named` sends the library's own,
+`newspaper-go/<version> (+https://github.com/rangertaha/newspaper)`. Any
+other value is sent as given:
+
+```console
+$ newspaper -u https://example.com/story -ua named
+```
 
 ### Simple custom User-Agent
 
@@ -131,26 +136,8 @@ cfg := newspaper.DefaultConfig()
 cfg.UserAgent = "my-research-bot/1.0 (+https://example.org/bot)"
 ```
 
-### Rotating User-Agents
-
-Wrap the default downloader:
-
-```go
-type rotating struct {
-	agents []string
-	n      atomic.Int64
-}
-
-func (r *rotating) Download(u string) (string, string, error) {
-	cfg := newspaper.DefaultConfig()
-	cfg.UserAgent = r.agents[int(r.n.Add(1))%len(r.agents)]
-	a := newspaper.NewArticleWithConfig(u, cfg)
-	if err := a.Download(); err != nil {
-		return "", "", err
-	}
-	return a.HTML, a.URL, nil
-}
-```
+To pick from your own list, set `newspaper.BrowserUserAgents` before
+fetching.
 
 ## 6. Monitoring a topic into a database
 

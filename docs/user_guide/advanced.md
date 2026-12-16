@@ -166,8 +166,11 @@ robots.txt. Downloading an article you name yourself does not consult it,
 because no crawl is involved; this matches newspaper4k. `cfg.IgnoreRobotsTxt`
 switches robots.txt off for crawls.
 
-The default User-Agent is `newspaper/<version>`, which identifies the client
-honestly. Keep `MaxConcurrency` low for sites you don't own.
+The default User-Agent is a current desktop browser's, picked at random
+for each site and kept for it (`newspaper.BrowserUserAgents`). robots.txt
+is still checked under the library's own name, `newspaper-go`, so rules a
+site writes for it apply; set `cfg.UserAgent = newspaper.UserAgentNamed`
+to send that name too. Keep `MaxConcurrency` low for sites you don't own.
 
 ## Body extractors
 

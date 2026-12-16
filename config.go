@@ -13,12 +13,13 @@ import "time"
 type Config struct {
 	// --- Networking ---------------------------------------------------------
 
-	// UserAgent is sent on every HTTP request. The default names this library
-	// honestly, with a link a site operator can follow
-	// ("newspaper-go/<version> (+https://github.com/rangertaha/newspaper)"),
-	// so robots.txt rules and blocks aimed at it apply. Bot-protection
-	// services often challenge a browser User-Agent that arrives without the
-	// rest of a browser's headers, so an honest one tends to fare better.
+	// UserAgent is sent on every HTTP request. The default, UserAgentRandom,
+	// sends a current desktop browser's User-Agent, one per host
+	// (BrowserUserAgents). UserAgentNamed sends the library's own
+	// ("newspaper-go/<version> (+https://github.com/rangertaha/newspaper)");
+	// any other value is sent as given. robots.txt rules are checked under
+	// the library's own name with random or named, and under the given
+	// value otherwise.
 	UserAgent string
 
 	// RequestTimeout bounds a single HTTP fetch end-to-end.
@@ -167,7 +168,7 @@ const (
 //	a := newspaper.NewArticleWithConfig(url, cfg)
 func DefaultConfig() *Config {
 	return &Config{
-		UserAgent:         DefaultUserAgent(),
+		UserAgent:         UserAgentRandom,
 		RequestTimeout:    20 * time.Second,
 		MaxBytes:          15 << 20, // 15 MiB
 		Headers:           map[string]string{},
