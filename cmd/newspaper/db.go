@@ -283,7 +283,8 @@ func dbList(_ context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return cli.Exit(err.Error(), exitRuntime)
 	}
-	if format == "pretty" {
+	switch format {
+	case "pretty":
 		var b strings.Builder
 		for _, r := range recs {
 			date := "          "
@@ -293,9 +294,9 @@ func dbList(_ context.Context, cmd *cli.Command) error {
 			fmt.Fprintf(&b, "%s  %-22s  %s\n            %s\n", date, trimTo(r.Site, 22), r.Title, r.URL)
 		}
 		_, err = io.WriteString(out, b.String())
-	} else if format == "json" || format == "jsonl" {
+	case "json", "jsonl":
 		err = writeSaved(out, format, recs)
-	} else {
+	default:
 		arts := make([]*newspaper.Article, len(recs))
 		for i := range recs {
 			arts[i] = recs[i].Newspaper()
