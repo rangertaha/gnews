@@ -64,7 +64,7 @@ func TestFetchFeed(t *testing.T) {
 	sm, err := FetchFeed(ctx, srv.URL+"/news-sitemap.xml", "", "", nil)
 	if err != nil || sm.Kind != "sitemap" || len(sm.Items) != 2 || sm.Items[0].Title != "Storm" ||
 		!sm.Items[0].Published.Equal(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)) || sm.Items[1].Published.IsZero() {
-		t.Errorf("news sitemap: %+v, %v", sm, err)
+		t.Errorf("gnews sitemap: %+v, %v", sm, err)
 	}
 
 	if _, err := FetchFeed(ctx, srv.URL+"/page", "", "", nil); !errors.Is(err, ErrNotFeed) {

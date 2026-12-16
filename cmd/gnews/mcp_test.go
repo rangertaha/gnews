@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -90,7 +89,7 @@ func TestMCPListTools(t *testing.T) {
 		}
 	}
 	if got["search_news"] {
-		t.Error("search_news offered without the client's servers: it is a client tool")
+		t.Error("search_news is gone")
 	}
 }
 
@@ -319,7 +318,7 @@ func TestMCPPrompts(t *testing.T) {
 		}
 	}
 	if names["news_briefing"] || names["compare_coverage"] {
-		t.Error("search prompts offered without search_news")
+		t.Error("the search prompts are gone")
 	}
 	if names["research_saved"] {
 		t.Error("research_saved offered without a database")
@@ -428,7 +427,7 @@ func TestMCPServers(t *testing.T) {
 	}
 	for _, name := range []string{"list_servers", "search_saved_articles", "get_saved_article", "review_article",
 		"save_article", "collect_articles", "list_jobs", "run_job", "extract_article",
-		"search_news", "list_sources", "add_source", "set_source_status", "remove_source", "list_watches", "add_watch", "update_watch", "remove_watch", "get_config", "update_config",
+		"list_sources", "add_source", "set_source_status", "remove_source", "list_watches", "add_watch", "update_watch", "remove_watch", "get_config", "update_config",
 		"training_status", "list_training_pages", "get_training_page", "label_training_page", "train_body_model"} {
 		if have[name] == nil || have[name].OutputSchema == nil {
 			t.Errorf("tool %s missing or without output schema", name)
@@ -522,57 +521,25 @@ func TestMCPServers(t *testing.T) {
 	if err != nil || !strings.Contains(p.Messages[0].Content.(*mcp.TextContent).Text, `"unread_only":true`) {
 		t.Errorf("catch_up: %v", err)
 	}
-	p, err = cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "news_briefing", Arguments: map[string]string{"subject": "technology"}})
-	if err != nil || !strings.Contains(p.Messages[0].Content.(*mcp.TextContent).Text, `search_news with {"topic": "TECHNOLOGY"`) {
-		t.Errorf("briefing: %v %v", p, err)
-	}
-	if _, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "news_briefing", Arguments: map[string]string{"subject": "x", "articles": "500"}}); err == nil {
-		t.Error("briefing with 500 articles: want an error")
-	}
 }
 
-func TestMCPSearchAndSources(t *testing.T) {
-	base := site(t)
-	feed := `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
-<item><title>Transit plan approved</title><link>` + base + testsite.TransitPath + `</link>
-<source url="https://www.citypaper.example">City Paper</source></item>
-<item><title>Bus lanes open</title><link>https://herald.example/bus</link>
-<source url="https://herald.example">Herald</source></item></channel></rss>`
-	rss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(feed))
-	}))
-	t.Cleanup(rss.Close)
-	old := newspaper.GoogleNewsBaseURL
-	newspaper.GoogleNewsBaseURL = rss.URL + "/rss"
-	t.Cleanup(func() { newspaper.GoogleNewsBaseURL = old })
-
+func TestMCPSources(t *testing.T) {
 	homeURL, _ := newsServer(t)
-	cs := mcpPoolSession(t, fmt.Sprintf("servers:\n  - {name: home, url: %q}\nsearch:\n  providers:\n    google-news: {country: GB}\n", homeURL))
+	cs := mcpPoolSession(t, fmt.Sprintf("servers:\n  - {name: home, url: %q}\n", homeURL))
 
-	// Searching alone sends nothing.
-	var out searchNewsOut
-	if res := callTool(t, cs, "search_news", map[string]any{"keyword": "transit"}, &out); res.IsError || out.Provider != "google-news" ||
-		len(out.Results) != 2 || out.Saved != nil || out.Results[1].Publisher != "Herald" {
-		t.Fatalf("search = %+v %s", out, errorText(res))
-	}
 	var src listSourcesOut
 	callTool(t, cs, "list_sources", map[string]any{}, &src)
 	if len(src.Sources) != 1 || src.Sources[0].Origin != "job" { // only the job's site
-		t.Errorf("sources after a plain search = %+v", src)
+		t.Errorf("sources = %+v", src)
 	}
-
-	// With save, the server saves the articles and makes their sites sources.
-	out = searchNewsOut{}
-	if res := callTool(t, cs, "search_news", map[string]any{"keyword": "transit", "save": true}, &out); res.IsError ||
-		out.Server != "home" || out.Saved == nil || out.Saved.Saved != 1 || out.NewSources != 2 || len(out.Sources) != 2 {
-		t.Fatalf("search and save = %+v %s", out, errorText(res))
-	}
-	if s := out.Sources[0]; s.Domain != "citypaper.example" || s.Status != "active" || s.Queries[0] != "google-news: transit" {
-		t.Errorf("source = %+v", s)
+	for _, d := range []string{"https://citypaper.example/", "https://herald.example/"} {
+		if res := callTool(t, cs, "add_source", map[string]any{"url": d}, nil); res.IsError {
+			t.Fatalf("add %s: %s", d, errorText(res))
+		}
 	}
 	src = listSourcesOut{}
 	callTool(t, cs, "list_sources", map[string]any{"status": "active"}, &src)
-	if len(src.Sources) != 3 { // the two found, and the job's site
+	if len(src.Sources) != 3 { // the two added, and the job's site
 		t.Errorf("active sources = %+v", src)
 	}
 	var one sourceResultOut
@@ -599,16 +566,5 @@ func TestMCPSearchAndSources(t *testing.T) {
 	}
 	if res := callTool(t, cs, "remove_source", map[string]any{"domain": "gazette.example"}, nil); !res.IsError {
 		t.Error("remove twice: want an error")
-	}
-
-	// The schema checks topics and periods before the tool runs.
-	for name, args := range map[string]map[string]any{
-		"unknown topic":    {"topic": "WEATHER"},
-		"bad period":       {"period": "week"},
-		"unknown provider": {"provider": "altavista"},
-	} {
-		if res := callTool(t, cs, "search_news", args, nil); !res.IsError {
-			t.Errorf("%s: want an error", name)
-		}
 	}
 }

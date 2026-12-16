@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Package client talks to newspaper servers (news serve): over gRPC on
+// Package client talks to newspaper servers (gnews server): over gRPC on
 // a server's local Unix socket, or over HTTP with JSON bodies to a server
 // elsewhere.
 //
@@ -531,7 +531,7 @@ func (c *Client) Collect(ctx context.Context, req CollectRequest) (*Run, error) 
 	return fromRun(r.GetRun()), nil
 }
 
-// ArticleLink is an article to send to a server, e.g. a search result.
+// ArticleLink is an article to send to a server.
 type ArticleLink struct {
 	Title        string
 	URL          string
@@ -552,7 +552,7 @@ type Added struct {
 
 // AddArticles sends articles to the server, which saves them in the
 // background and records each one's site as a news source to crawl. query
-// says what found them, e.g. "google-news: heat pumps".
+// says what found them, e.g. "tui: add".
 func (c *Client) AddArticles(ctx context.Context, query string, links []ArticleLink, noNLP bool) (*Added, error) {
 	nlp := !noNLP
 	in := &pb.AddArticlesRequest{Query: query, Nlp: &nlp, Articles: make([]*pb.ArticleLink, len(links))}

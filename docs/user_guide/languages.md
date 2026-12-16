@@ -4,7 +4,7 @@ Extraction and NLP use a stopword list per language. 79 are built in (the
 newspaper4k set):
 
 ```console
-$ news languages
+$ gnews languages
 ```
 
 | Code | Language | Code | Language | Code | Language | Code | Language |

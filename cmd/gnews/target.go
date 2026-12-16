@@ -27,7 +27,7 @@ import (
 
 // news topics -u and news entities -u: what one page, or a whole site, is
 // about. An article URL is read alone; a domain, or a site or section URL,
-// is crawled like `news build` (homepage, sections, feeds, sitemaps), with
+// is crawled like `gnews build` (homepage, sections, feeds, sitemaps), with
 // these flags bounding the crawl, and the results are summed over the
 // articles it finds.
 
@@ -167,8 +167,8 @@ func entitiesCommand() *cli.Command {
 		Name:    "entities",
 		Aliases: []string{"entity", "e"},
 		Usage:   "the named entities (people, organizations, places) in an article, or across a site's articles",
-		UsageText: "news entities -u URL      the entities in one article\n" +
-			"news entities -u DOMAIN   crawl the site and count entities across its articles",
+		UsageText: "gnews entities -u URL      the entities in one article\n" +
+			"gnews entities -u DOMAIN   crawl the site and count entities across its articles",
 		Flags: append(flags, networkFlags()...),
 		Action: func(_ context.Context, cmd *cli.Command) error {
 			target := cmd.String("url")
@@ -272,7 +272,7 @@ type topicScore struct {
 	Articles int     `json:"articles,omitempty"`
 }
 
-// topicsForTarget is `news topics -u`: the IPTC Media Topics closest to the
+// topicsForTarget is `gnews topics -u`: the IPTC Media Topics closest to the
 // article, or to the mean of a site's articles (with how many of them carry
 // each as a tag), by embeddings from a local Ollama.
 func topicsForTarget(ctx context.Context, cmd *cli.Command) error {

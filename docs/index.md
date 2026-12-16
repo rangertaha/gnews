@@ -55,7 +55,7 @@ func main() {
 The same from the shell:
 
 ```console
-$ news --url https://example.com/2026/03/14/city-council-transit-plan -of pretty
+$ gnews --url https://example.com/2026/03/14/city-council-transit-plan -of pretty
 ```
 
 ## Using the builder API

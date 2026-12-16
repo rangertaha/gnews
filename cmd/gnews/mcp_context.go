@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -150,55 +149,6 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 			},
 		}, t.summarizePrompt},
 		{&mcp.Prompt{
-			Name:        "news_briefing",
-			Title:       "News briefing",
-			Description: "A briefing on a subject from recent news coverage, with sources.",
-			Arguments: []*mcp.PromptArgument{
-				{Name: "subject", Description: "what the briefing is about, e.g. a keyword or a topic like TECHNOLOGY", Required: true},
-				{Name: "articles", Description: "how many articles to read (default 5, at most 20)"},
-				{Name: "period", Description: "how far back to look, e.g. 24h or 7d (default 7d)"},
-			},
-		}, textPrompt("A news briefing", func(args map[string]string) (string, error) {
-			n, err := intArg(args, "articles", 5, 1, 20)
-			if err != nil {
-				return "", err
-			}
-			period := orDefault(args["period"], "7d")
-			subject := args["subject"]
-			query := fmt.Sprintf(`{"keyword": %q, "period": %q, "max_results": %d}`, subject, period, n*2)
-			if isTopic(subject) {
-				query = fmt.Sprintf(`{"topic": %q, "max_results": %d}`, strings.ToUpper(subject), n*2)
-			}
-			return fmt.Sprintf("Write a news briefing on %q.\n\n"+
-				"1. Call search_news with %s.\n"+
-				"2. Pick the %d most relevant results from different publishers and call extract_articles on their URLs.\n"+
-				"3. Write a briefing: a three-sentence overview, then the main developments as bullet points. "+
-				"Cite every fact with the publisher and URL it came from, and point out where sources disagree.\n"+
-				"Skip results that fail to download or are not full articles (looks_like_full_article is false).",
-				subject, query, n), nil
-		})},
-		{&mcp.Prompt{
-			Name:        "compare_coverage",
-			Title:       "Compare coverage of a story",
-			Description: "How different publishers cover the same story: facts, framing and omissions.",
-			Arguments: []*mcp.PromptArgument{
-				{Name: "story", Description: "search terms that identify the story", Required: true},
-				{Name: "publishers", Description: "how many publishers to compare (default 4, at most 10)"},
-			},
-		}, textPrompt("Compare coverage", func(args map[string]string) (string, error) {
-			n, err := intArg(args, "publishers", 4, 2, 10)
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("Compare how different publishers cover this story: %q.\n\n"+
-				"1. Call search_news with {\"keyword\": %q, \"max_results\": %d}.\n"+
-				"2. Choose %d results from %d different publishers and call extract_articles on them.\n"+
-				"3. Compare them in a table (publisher, headline, date, main claim, sources quoted), then describe "+
-				"the facts they agree on, the facts only some report, and differences in framing or tone. "+
-				"Quote the articles rather than paraphrasing when you describe framing.",
-				args["story"], args["story"], n*3, n, n), nil
-		})},
-		{&mcp.Prompt{
 			Name:        "site_digest",
 			Title:       "Digest of a news site",
 			Description: "What a news site or section is publishing now.",
@@ -220,11 +170,6 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 				"3. Group the stories by theme. For each story give the headline, date, one-sentence summary and URL.",
 				args["url"], args["url"], n), nil
 		})},
-	}
-	if t.pool == nil { // search_news needs the client's providers: news mcp only
-		defs = slices.DeleteFunc(defs, func(d promptDef) bool {
-			return d.prompt.Name == "news_briefing" || d.prompt.Name == "compare_coverage"
-		})
 	}
 	if t.saved != nil {
 		defs = append(defs, promptDef{&mcp.Prompt{
@@ -328,11 +273,4 @@ func intArg(args map[string]string, name string, def, lo, hi int) (int, error) {
 		return 0, fmt.Errorf("argument %q: want a whole number from %d to %d", name, lo, hi)
 	}
 	return n, nil
-}
-
-func orDefault(v, def string) string {
-	if strings.TrimSpace(v) == "" {
-		return def
-	}
-	return v
 }

@@ -260,14 +260,13 @@ func TestSources(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// Search results sent to the server: the article on the job's site is
-	// saved, and the other sites become news sources.
-	found := []newspaper.SearchResult{
+	// Articles sent to the server: the one on the job's site is saved, and
+	// the other sites become news sources.
+	found := []client.ArticleLink{
 		{Title: "Transit", URL: site + testsite.TransitPath, Publisher: "Test"},
 		{Title: "a", URL: "https://www.daily.example/a", Publisher: "Daily", PublisherURL: "https://www.daily.example/"},
 	}
-	added, err := c.AddArticles(ctx, client.QueryLabel("google-news", newspaper.SearchQuery{Keyword: "transit", Topic: "WORLD"}),
-		client.Links(found), true)
+	added, err := c.AddArticles(ctx, "test: transit", found, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +274,7 @@ func TestSources(t *testing.T) {
 		t.Fatalf("added = %+v", added)
 	}
 	if s := added.Sources[0]; s.Domain != "daily.example" || s.Status != client.SourceActive || s.Sent != 1 ||
-		s.Queries[0] != "google-news: transit topic:WORLD" || s.URL != "https://www.daily.example/" {
+		s.Queries[0] != "test: transit" || s.URL != "https://www.daily.example/" {
 		t.Errorf("source = %+v", s)
 	}
 	run, err := c.Wait(ctx, added.Run.ID)
@@ -359,39 +358,6 @@ func TestSources(t *testing.T) {
 	}
 	if err := c.RemoveSource(ctx, "gazette.example"); !errors.Is(err, client.ErrNotFound) {
 		t.Errorf("remove twice: %v", err)
-	}
-}
-
-func TestSearchSettings(t *testing.T) {
-	t.Setenv("TEST_PROVIDER_KEY", "s3cret")
-	cfg, err := client.ParseConfig([]byte(`
-search:
-  provider: gdelt
-  providers:
-    gdelt: {country: DE, period: 3d, max_results: 70, exclude: [ads.example], options: {api_key: "${TEST_PROVIDER_KEY}"}}
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	provider, q := cfg.SearchQuery("", newspaper.SearchQuery{Keyword: "x", Country: "FR", Exclude: []string{"spam.example"}})
-	if provider != "gdelt" || q.Country != "FR" || q.Period != "3d" || q.MaxResults != 70 ||
-		len(q.Exclude) != 2 || q.Options["api_key"] != "s3cret" {
-		t.Errorf("SearchQuery = %s %+v", provider, q)
-	}
-	if p, q := cfg.SearchQuery("google-news", newspaper.SearchQuery{Keyword: "x"}); p != "google-news" || q.Period != "" {
-		t.Errorf("another provider: %s %+v", p, q)
-	}
-	if p, _ := (&client.Config{}).SearchQuery("", newspaper.SearchQuery{}); p != newspaper.DefaultSearchProvider {
-		t.Errorf("default provider = %s", p)
-	}
-	for _, bad := range []string{
-		"search: {provider: altavista}",
-		"search: {providers: {altavista: {}}}",
-		"search: {providers: {gdelt: {colour: red}}}",
-	} {
-		if _, err := client.ParseConfig([]byte(bad)); err == nil {
-			t.Errorf("ParseConfig(%q) passed", bad)
-		}
 	}
 }
 

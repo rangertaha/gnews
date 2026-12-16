@@ -1,4 +1,4 @@
-# systemd unit for news serve.
+# systemd unit for gnews server.
 #
 #   sudo install -Dm644 deploy/systemd/newspaper.service /etc/systemd/system/newspaper.service
 #   sudo systemctl daemon-reload && sudo systemctl enable --now newspaper
@@ -7,7 +7,7 @@
 # restart. The database is kept in /var/lib/newspaper (StateDirectory), the
 # download cache in /var/cache/newspaper (CacheDirectory). Local clients of
 # every user connect to /run/newspaper/newspaper.sock (RuntimeDirectory),
-# which news tui finds by itself.
+# which gnews tui finds by itself.
 
 [Unit]
 Description=newspaper news crawler and API
@@ -18,8 +18,8 @@ Wants=network-online.target
 [Service]
 Type=exec
 # "+" runs as root: the service itself cannot write /etc.
-ExecStartPre=+/usr/bin/news serve --config /etc/newspaper/service.yaml --init
-ExecStart=/usr/bin/news serve --config ${CONFIGURATION_DIRECTORY}/service.yaml --log-format json
+ExecStartPre=+/usr/bin/gnews server --config /etc/newspaper/service.yaml --init
+ExecStart=/usr/bin/gnews server --config ${CONFIGURATION_DIRECTORY}/service.yaml --log-format json
 EnvironmentFile=-/etc/newspaper/env
 Restart=on-failure
 RestartSec=10s

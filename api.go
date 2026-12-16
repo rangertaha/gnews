@@ -130,3 +130,11 @@ func BuildSources(urls []string, cfg *Config, threads int) ([]*Source, []error) 
 	})
 	return out, errs
 }
+
+// feedConfig is cfg for reading a feed: feeds are meant for machines, so
+// robots.txt rules do not apply to them.
+func feedConfig(cfg *Config) *Config {
+	c := cfg.Clone()
+	c.IgnoreRobotsTxt = true
+	return c
+}

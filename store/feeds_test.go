@@ -26,7 +26,7 @@ func TestFeeds(t *testing.T) {
 		t.Errorf("a known feed was added again")
 	}
 	if n, _ := st.SaveFeeds("daily.example", []string{"https://daily.example/news-sitemap.xml"}, "sitemap", "crawl", now); n != 1 {
-		t.Errorf("news sitemap not saved")
+		t.Errorf("gnews sitemap not saved")
 	}
 	f, err := st.AddFeed("https://www.herald.example/feed", "@hourly", now)
 	if err != nil || f.Domain != "herald.example" || f.Origin != "user" || f.Schedule != "@hourly" || f.Status != FeedActive {

@@ -96,6 +96,7 @@ func TestDatabaseWorkflow(t *testing.T) {
 		t.Errorf("showing a deleted article: exit %d", r.code)
 	}
 	t.Setenv("NEWSPAPER_DB", "")
+	t.Setenv("XDG_DATA_HOME", t.TempDir()) // no news.db in the data directory either
 	if r := runCLI(t, "", "db", "list"); r.code != exitUsage {
 		t.Errorf("no database: exit %d, want %d", r.code, exitUsage)
 	}

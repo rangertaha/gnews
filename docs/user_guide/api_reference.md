@@ -123,15 +123,6 @@ Fields: `URL`, `Domain`, `Scheme`, `Brand`, `Description`, `Favicon`,
 
 `BuildOptions`: `OnlyHomepage`, `OnlyInPath`, `InputHTML`, `Limit`.
 
-## Google News
-
-`NewGoogleNewsSource(cfg)` returns a `*GoogleNewsSource` with fields
-`Country`, `Language`, `Period`, `StartDate`, `EndDate`, `MaxResults`,
-`ExcludeWebsites`, `DecodeURLs`, and after `Build(GoogleNewsQuery)`, `Results`
-(`[]GoogleNewsResult{Title, URL, GoogleURL, Published, Publisher, PublisherURL}`)
-and, after `DownloadArticles()`, `Articles`. `FeedURL(q)` returns the RSS URL a
-query reads. `GoogleNewsTopics` lists the topics.
-
 ## Errors
 
 `ErrBinaryContent`, `ErrNoContent`, `*HTTPError{URL, StatusCode, Protection}`.

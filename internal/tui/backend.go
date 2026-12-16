@@ -46,11 +46,6 @@ type Backend interface {
 	// Collect crawls a site, saves the new articles, and returns when it is
 	// done.
 	Collect(ctx context.Context, req service.CollectRequest) (*store.JobRun, error)
-	// Find searches the news here with the configured provider and sends
-	// the results to the server, which saves them and makes their sites
-	// news sources. It returns when they are saved, with how many sources
-	// were new.
-	Find(ctx context.Context, words string) (*store.JobRun, int, error)
 	// Servers lists the servers and their state, and the scope in use: a
 	// server's name or AllServers.
 	Servers(ctx context.Context) ([]client.Status, string)
@@ -327,31 +322,6 @@ func (b *Pool) Collect(ctx context.Context, req service.CollectRequest) (*store.
 		return nil, err
 	}
 	return waitRun(ctx, c, run)
-}
-
-// findResults is how many search results Find sends.
-const findResults = 30
-
-func (b *Pool) Find(ctx context.Context, words string) (*store.JobRun, int, error) {
-	c, err := b.writer()
-	if err != nil {
-		return nil, 0, err
-	}
-	cfg := b.p.Config()
-	provider, q := cfg.SearchQuery("", newspaper.SearchQuery{Keyword: words, MaxResults: findResults})
-	found, err := newspaper.SearchNews(ctx, provider, nil, q)
-	if err != nil {
-		return nil, 0, err
-	}
-	if len(found) == 0 {
-		return &store.JobRun{}, 0, nil
-	}
-	added, err := c.AddArticles(ctx, client.QueryLabel(provider, q), client.Links(found), false)
-	if err != nil {
-		return nil, 0, err
-	}
-	run, err := waitRun(ctx, c, added.Run)
-	return run, added.NewSources, err
 }
 
 func waitRun(ctx context.Context, c *client.Client, run *client.Run) (*store.JobRun, error) {

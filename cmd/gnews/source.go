@@ -15,7 +15,6 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/client"
 )
 
 // downloadFlags turn a URL-discovery command into an article extractor.
@@ -23,7 +22,7 @@ func downloadFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.BoolFlag{Name: "download", Aliases: []string{"d"}, Usage: "download and parse the articles found, and print them instead of URLs"},
 		&cli.BoolFlag{Name: "skip-nlp", Usage: "with --download: skip keywords, summary and entities"},
-		&cli.BoolFlag{Name: "keep-all", Usage: "with --download: keep pages that do not look like full articles"},
+		&cli.BoolFlag{Name: "keep-all", Usage: "with --download: keep pages that are not full articles"},
 		&cli.IntFlag{Name: "threads", Aliases: []string{"t"}, Value: 10, Usage: "parallel downloads"},
 		&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "pretty", Usage: "pretty, json, or text (one URL per line); with --download also jsonl and csv"},
 		&cli.StringFlag{Name: "output-file", Aliases: []string{"o"}, Usage: "write to `FILE` instead of stdout"},
@@ -153,178 +152,11 @@ func buildCommand() *cli.Command {
 	}
 }
 
-// searchCommand is "news search"; with hidden set it is the old
-// "news gnews", which always uses Google News.
-func searchCommand(name string, hidden bool) *cli.Command {
-	flags := []cli.Flag{
-		&cli.StringFlag{Name: "provider", Aliases: []string{"p"}, Sources: cli.EnvVars("NEWSPAPER_PROVIDER"),
-			Usage: "search `PROVIDER` (see news providers; default: client.yaml's, else google-news)"},
-		&cli.StringFlag{Name: "keyword", Aliases: []string{"k", "q"}, Usage: "search for `TERMS` (or give them as arguments)"},
-		&cli.StringFlag{Name: "topic", Usage: "a provider `TOPIC`, e.g. SCIENCE (see news providers)"},
-		&cli.StringFlag{Name: "location", Usage: "headlines for a `PLACE`"},
-		&cli.StringFlag{Name: "site", Usage: "only articles from `DOMAIN`"},
-		&cli.StringFlag{Name: "country", Usage: "country `CODE` (provider default when empty)"},
-		&cli.StringFlag{Name: "language", Aliases: []string{"l"}, Usage: "language `CODE` (provider default when empty)"},
-		&cli.StringFlag{Name: "period", Usage: "only the last `N`h/d/m/y, e.g. 7d"},
-		&cli.StringFlag{Name: "start-date", Usage: "only articles after `YYYY-MM-DD`"},
-		&cli.StringFlag{Name: "end-date", Usage: "only articles before `YYYY-MM-DD`"},
-		&cli.IntFlag{Name: "max-results", Aliases: []string{"n"}, Usage: "maximum results (provider default when 0)"},
-		&cli.StringSliceFlag{Name: "exclude", Usage: "leave out `DOMAIN` (repeatable)"},
-		&cli.BoolFlag{Name: "keep-links", Aliases: []string{"no-decode"}, Usage: "keep the provider's links instead of resolving publisher URLs (faster)"},
-		&cli.BoolFlag{Name: "publishers", Usage: "list the publishers found, with how many stories each had, instead of the stories"},
-		&cli.BoolFlag{Name: "save", Usage: "send the results to a server (--server), which saves the articles and crawls their sites from then on"},
-	}
-	flags = append(flags, serverFlags()...)
-	flags = append(flags, downloadFlags()...)
-	return &cli.Command{
-		Name:      name,
-		Hidden:    hidden,
-		Usage:     "find news articles by subject, topic, place or publisher, through a search provider",
-		ArgsUsage: "[WORDS...]",
-		Description: "Searches a news search provider here, on this machine (Google News by default;\n" +
-			"see news providers and the search section of client.yaml), and lists the\n" +
-			"stories found, or downloads them with --download. --publishers lists the publishers\n" +
-			"instead. --save sends the results to a newspaper server, which saves the articles\n" +
-			"and from then on crawls their sites as news sources (see news sources).",
-		Flags: append(flags, networkFlags()...),
-		Action: func(ctx context.Context, cmd *cli.Command) error {
-			provider := cmd.String("provider")
-			if hidden {
-				provider = "google-news"
-			}
-			if cmd.Bool("save") && (cmd.Bool("publishers") || cmd.Bool("download")) {
-				return usagef("--save goes without --publishers and --download")
-			}
-			ccfg, err := client.LoadConfig(cmd.String("client-config"))
-			if err != nil {
-				return cli.Exit(err.Error(), exitUsage)
-			}
-			cfg, err := configFrom(cmd)
-			if err != nil {
-				return err
-			}
-			cfg.Language = "" // --language is the search's, not the parse language
-			keyword := cmd.String("keyword")
-			if args := strings.Join(cmd.Args().Slice(), " "); args != "" {
-				if keyword != "" {
-					return usagef("give the search words as arguments or with --keyword, not both")
-				}
-				keyword = args
-			}
-			q := newspaper.SearchQuery{
-				Keyword: keyword, Topic: cmd.String("topic"), Location: cmd.String("location"),
-				Site: cmd.String("site"), Country: cmd.String("country"), Language: cmd.String("language"),
-				Period: cmd.String("period"), MaxResults: cmd.Int("max-results"),
-				Exclude: cmd.StringSlice("exclude"), KeepLinks: cmd.Bool("keep-links") || cmd.Bool("publishers"),
-			}
-			for _, d := range []struct {
-				flag string
-				dst  *time.Time
-			}{{"start-date", &q.Start}, {"end-date", &q.End}} {
-				if v := cmd.String(d.flag); v != "" {
-					t, err := time.Parse("2006-01-02", v)
-					if err != nil {
-						return usagef("--%s %q: want YYYY-MM-DD", d.flag, v)
-					}
-					*d.dst = t
-				}
-			}
-			provider, q = ccfg.SearchQuery(provider, q)
-			// The check needs no network, so what it rejects is a mistake in
-			// the arguments.
-			if err := newspaper.CheckSearchQuery(provider, q); err != nil {
-				return usageError{err}
-			}
-			results, err := newspaper.SearchNews(ctx, provider, cfg, q)
-			if err != nil {
-				return cli.Exit(err.Error(), exitRuntime)
-			}
-			if cmd.Bool("publishers") {
-				return writePublishers(cmd, newspaper.Publishers(results))
-			}
-			err = emit(ctx, cmd, newspaper.SearchArticles(results, cfg), func(w io.Writer, format string) error {
-				switch format {
-				case "json":
-					return writeJSON(w, results)
-				case "text":
-					for _, r := range results {
-						if _, err := fmt.Fprintln(w, r.URL); err != nil {
-							return err
-						}
-					}
-					return nil
-				}
-				for _, r := range results {
-					date := ""
-					if !r.Published.IsZero() {
-						date = r.Published.Format("2006-01-02") + "  "
-					}
-					if _, err := fmt.Fprintf(w, "%s%s\n  %s — %s\n", date, r.Title, r.Publisher, r.URL); err != nil {
-						return err
-					}
-				}
-				return nil
-			})
-			if err != nil || !cmd.Bool("save") || len(results) == 0 {
-				return err
-			}
-			return saveResults(ctx, cmd, client.QueryLabel(provider, q), client.Links(results), false)
-		},
-	}
-}
-
-func writePublishers(cmd *cli.Command, pubs []newspaper.Publisher) error {
-	w := cmd.Root().Writer
-	switch cmd.String("output-format") {
-	case "json":
-		return writeJSON(w, pubs)
-	case "text":
-		for _, p := range pubs {
-			if _, err := fmt.Fprintln(w, p.URL); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	for _, p := range pubs {
-		if _, err := fmt.Fprintf(w, "%4d  %-32s %s\n", p.Stories, truncateCell(p.Domain, 32), p.Name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func truncateCell(s string, n int) string {
 	if r := []rune(s); len(r) > n {
 		return string(r[:n-1]) + "…"
 	}
 	return s
-}
-
-func providersCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "providers",
-		Usage: "list the news search providers",
-		Flags: []cli.Flag{&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "pretty", Usage: "pretty or json"}},
-		Action: func(_ context.Context, cmd *cli.Command) error {
-			ps := newspaper.SearchProviders()
-			w := cmd.Root().Writer
-			if cmd.String("output-format") == "json" {
-				return writeJSON(w, ps)
-			}
-			for _, p := range ps {
-				def := ""
-				if p.Name == newspaper.DefaultSearchProvider {
-					def = " (default)"
-				}
-				_, _ = fmt.Fprintf(w, "%s%s — %s\n  %s\n  supports: %s\n", p.Name, def, p.Title, p.Description, strings.Join(p.Fields, ", "))
-				if len(p.Topics) > 0 {
-					_, _ = fmt.Fprintf(w, "  topics: %s\n", strings.Join(p.Topics, ", "))
-				}
-			}
-			return nil
-		},
-	}
 }
 
 // emit writes either the discovered listing or, with --download, the

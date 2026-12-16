@@ -44,38 +44,6 @@ func connect(cmd *cli.Command) (*client.Client, string, error) {
 	return c, s.Name, nil
 }
 
-// saveResults sends a search's results to the --server server, waits until
-// they are saved, and reports what happened on stderr.
-func saveResults(ctx context.Context, cmd *cli.Command, label string, links []client.ArticleLink, noNLP bool) error {
-	c, name, err := connect(cmd)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = c.Close() }()
-	added, err := c.AddArticles(ctx, label, links, noNLP)
-	if err != nil {
-		return cli.Exit(fmt.Sprintf("server %s: %v", name, err), exitRuntime)
-	}
-	run, err := c.Wait(ctx, added.Run.ID)
-	if err != nil {
-		return cli.Exit(fmt.Sprintf("server %s: %v", name, err), exitRuntime)
-	}
-	active := 0
-	for _, s := range added.Sources {
-		if s.Status == client.SourceActive {
-			active++
-		}
-	}
-	if _, err := fmt.Fprintf(cmd.Root().ErrWriter, "%s: saved %d of %d articles (%d already saved, %d failed); %d sources, %d new, %d crawled\n",
-		name, run.Saved, len(links), run.Skipped, run.Failed, len(added.Sources), added.NewSources, active); err != nil {
-		return err
-	}
-	if run.Error != "" {
-		return cli.Exit(fmt.Sprintf("server %s: %s", name, run.Error), exitRuntime)
-	}
-	return nil
-}
-
 func sourcesCommand() *cli.Command {
 	setStatus := func(name, status, usage string) *cli.Command {
 		return &cli.Command{
@@ -85,7 +53,7 @@ func sourcesCommand() *cli.Command {
 			Flags:     serverFlags(),
 			Action: func(ctx context.Context, cmd *cli.Command) error {
 				if cmd.NArg() == 0 {
-					return usagef("give the sources' domains (see news sources list)")
+					return usagef("give the sources' domains (see gnews sources list)")
 				}
 				c, server, err := connect(cmd)
 				if err != nil {
@@ -108,10 +76,10 @@ func sourcesCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "sources",
 		Usage: "list and manage a server's news sources: the sites it crawls on its schedule",
-		Description: "A server's news sources are the sites of the articles sent to it (news search\n" +
-			"--save, the reader's :find and :e URL, MCP search_news with save), those added here,\n" +
-			"and those its jobs crawl. Active sources are crawled on the server's sources schedule;\n" +
-			"new ones become active after sources.activate_after articles (see service.yaml).",
+		Description: "A server's news sources are the sites added here, those of the\n" +
+			"articles sent to it (the reader's :e URL), and those its jobs crawl.\n" +
+			"Active sources are crawled on the server's sources schedule; new ones\n" +
+			"become active after sources.activate_after articles (see service.yaml).",
 		Commands: []*cli.Command{
 			{
 				Name:  "list",
@@ -162,7 +130,7 @@ func sourcesCommand() *cli.Command {
 					"title (or name), country and enabled columns, or a plain list of domains or URLs,\n" +
 					"one per line (# starts a comment). Rows with enabled=false are skipped unless --all.\n" +
 					"Sites the server already knows keep their status. The repository ships 17,467\n" +
-					"news sites, from the gns spider catalogue:\n\n" +
+					"gnews sites, from the gns spider catalogue:\n\n" +
 					"   news sources import deploy/news-sources.csv\n" +
 					"   news sources list --status candidate -of text | head\n" +
 					"   news sources approve lemonde.fr dw.com",
@@ -276,7 +244,7 @@ func listSources(ctx context.Context, cmd *cli.Command) error {
 		return nil
 	}
 	if len(src) == 0 {
-		_, err := fmt.Fprintf(w, "No sources on %s yet: send it articles with news search --save, or add sites with news sources add.\n", server)
+		_, err := fmt.Fprintf(w, "No sources on %s yet: add sites with gnews sources add.\n", server)
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "%5s %-28s %-9s %-6s %5s %6s %7s  %-10s %-14s %s\n", "SCORE", "SOURCE", "STATUS", "ORIGIN", "SENT", "SAVED", "MATCHES", "CRAWLED", "SCHEDULE", "NAME"); err != nil {
@@ -332,7 +300,7 @@ func watchesCommand() *cli.Command {
 			return writeJSON(w, ws)
 		}
 		if len(ws) == 0 {
-			_, err := fmt.Fprintf(w, "No watches on %s: add one with news watches add NAME --keyword WORDS.\n", server)
+			_, err := fmt.Fprintf(w, "No watches on %s: add one with gnews watches add NAME --keyword WORDS.\n", server)
 			return err
 		}
 		if _, err := fmt.Fprintf(w, "%-20s %-6s %7s  %-16s %s\n", "WATCH", "FROM", "MATCHES", "LAST MATCH", "FOLLOWS"); err != nil {
@@ -435,13 +403,13 @@ func watchesCommand() *cli.Command {
 			"matches its saved articles against it, notifies the matches, and crawls toward it:\n" +
 			"matching links first, and the sites with matches more often. Changes take effect at\n" +
 			"once. Watches in the server's service.yaml are listed too, but are changed there.\n" +
-			"news tui's :watch NAME lists a watch's articles.",
+			"gnews tui's :watch NAME lists a watch's articles.",
 		Flags:  listFlags,
 		Action: list,
 		Commands: []*cli.Command{
 			{Name: "list", Usage: "list the watches and how many saved articles each matched", Flags: listFlags, Action: list},
 			{Name: "add", Usage: "add a watch", ArgsUsage: "NAME", Flags: termFlags(), Action: save(false),
-				Description: "news watches add energy --topic \"renewable energy\" --keyword \"heat pump\" --entity ORG:Ørsted"},
+				Description: "gnews watches add energy --topic \"renewable energy\" --keyword \"heat pump\" --entity ORG:Ørsted"},
 			{Name: "update", Usage: "change a watch: the options given replace its own", ArgsUsage: "NAME", Flags: termFlags(), Action: save(true)},
 			{Name: "remove", Usage: "remove a watch; its matches stay", ArgsUsage: "NAME", Flags: serverFlags(),
 				Action: func(ctx context.Context, cmd *cli.Command) error {

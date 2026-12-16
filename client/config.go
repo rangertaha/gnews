@@ -31,8 +31,8 @@ const DefaultURL = "local"
 
 // defaultConfig is written on first use. It is a template to edit, so it
 // keeps its comments.
-const defaultConfig = `# newspaper client configuration: the servers that news tui and
-# news mcp read from. The first is the default; choose another with
+const defaultConfig = `# newspaper client configuration: the servers that gnews tui and
+# gnews mcp read from. The first is the default; choose another with
 # --server NAME, or set NEWSPAPER_SERVER to a name or URL.
 #
 # url is one of:
@@ -44,18 +44,6 @@ servers:
     url: ` + DefaultURL + `
 #  - name: home
 #    url: http://nas.lan:8080
-
-# News search runs here, on this machine (news search, the reader's
-# :find, the MCP tool search_news); the results are sent to a server, which
-# saves them and crawls their sites from then on. List the providers with
-# news providers.
-# search:
-#   provider: google-news          # the default
-#   providers:
-#     google-news: {country: US, language: en, period: 7d}
-#     gdelt: {max_results: 100, exclude: [example.com]}
-#     some-provider:
-#       options: {api_key: "${SOME_PROVIDER_KEY}"}
 `
 
 // Server is a newspaper server in the configuration.
@@ -67,7 +55,9 @@ type Server struct {
 // Config is the client configuration.
 type Config struct {
 	Servers []Server `yaml:"servers"`
-	Search  Search   `yaml:"search"`
+	// Search was the news search settings; search is gone, and an old
+	// file's section is read and ignored.
+	Search yaml.Node `yaml:"search,omitempty"`
 
 	path    string
 	created bool
@@ -160,9 +150,6 @@ func ParseConfig(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("server %q: %w", s.Name, err)
 		}
 	}
-	if err := c.Search.check(); err != nil {
-		return nil, err
-	}
 	return &c, nil
 }
 
@@ -216,14 +203,4 @@ func (c *Config) Server(name string) (Server, error) {
 		names[i] = s.Name
 	}
 	return Server{}, fmt.Errorf("no server %q in %s (have %s)", name, c.path, strings.Join(names, ", "))
-}
-
-// expandEnv replaces ${VAR} with the environment's value.
-func expandEnv(s string) string {
-	return os.Expand(s, func(k string) string {
-		if k == "$" {
-			return "$"
-		}
-		return os.Getenv(k)
-	})
 }

@@ -8,19 +8,17 @@ needed.
 
 ## Saving
 
-Pass `--db PATH` (or set `NEWSPAPER_DB`) to `article`, `build --download`,
-or `search --download`:
+Pass `--db PATH` (or set `NEWSPAPER_DB`) to `article` or `build --download`:
 
 ```console
 $ export NEWSPAPER_DB=~/news.db
-$ news -u https://example.com/2026/12/14/story -of text > /dev/null
-$ news build https://www.theguardian.com --download -n 50 -of text > /dev/null
-$ news search --topic SCIENCE --download > /dev/null
+$ gnews -u https://example.com/2026/12/14/story -of text > /dev/null
+$ gnews build https://www.theguardian.com --download -n 50 -of text > /dev/null
 ```
 
 The `db` commands read the database given by `--db` or `NEWSPAPER_DB`, or
 else `news.db` in the data directory (`~/.local/share/newspaper` on Linux, see
-[Files](service.md#files)), which is where `news serve` keeps it.
+[Files](service.md#files)), which is where `gnews server` keeps it.
 
 Articles are keyed by URL: saving one again updates it. `build` also records the
 source: its brand, description, feeds and categories.
@@ -28,18 +26,18 @@ source: its brand, description, feeds and categories.
 ## Querying
 
 ```console
-$ news db list                                   # newest 50
-$ news db list -q "heat pump" --since 2026-12-01 --site bbc.co.uk
-$ news db list -l de --order title -n 0 -of jsonl
-$ news db show https://example.com/2026/12/14/story
-$ news db show https://example.com/2026/12/14/story --html   # the article HTML
-$ news db stats                                  # counts by site and language, date range
-$ news db sources
-$ news db entities thune                         # entities whose name or alias contains "thune"
-$ news db entities --type ORG                    # the most mentioned organisations this week
-$ news db list --entity "PERSON:John Thune"      # articles mentioning him
-$ news db export -of csv -o articles.csv         # everything, newspaper4k CSV columns
-$ news db delete https://example.com/old-story
+$ gnews db list                                   # newest 50
+$ gnews db list -q "heat pump" --since 2026-12-01 --site bbc.co.uk
+$ gnews db list -l de --order title -n 0 -of jsonl
+$ gnews db show https://example.com/2026/12/14/story
+$ gnews db show https://example.com/2026/12/14/story --html   # the article HTML
+$ gnews db stats                                  # counts by site and language, date range
+$ gnews db sources
+$ gnews db entities thune                         # entities whose name or alias contains "thune"
+$ gnews db entities --type ORG                    # the most mentioned organisations this week
+$ gnews db list --entity "PERSON:John Thune"      # articles mentioning him
+$ gnews db export -of csv -o articles.csv         # everything, newspaper4k CSV columns
+$ gnews db delete https://example.com/old-story
 ```
 
 | Filter | Meaning |

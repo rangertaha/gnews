@@ -105,7 +105,7 @@ func TestSitemapsNewsFirstAndSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := []string{srv.URL + "/en/news-sitemap.xml"}; !slices.Equal(s.NewsSitemaps, want) {
-		t.Errorf("news sitemaps = %q, want the section's own %q", s.NewsSitemaps, want)
+		t.Errorf("gnews sitemaps = %q, want the section's own %q", s.NewsSitemaps, want)
 	}
 	var got []string
 	for _, a := range s.Articles {

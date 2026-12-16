@@ -17,78 +17,6 @@ downloads for `article`, `build --download` and `search --download`.
 Downloads are rate-limited per host by `MaxConcurrency`, which also caps how
 many requests one site receives at once.
 
-## Google News
-
-`GoogleNewsSource` reads Google News RSS: top stories, keyword searches, topics,
-locations and single publishers, for any country and language edition. The
-`news.google.com` links Google returns are decoded to the publishers' URLs.
-
-```go
-g := newspaper.NewGoogleNewsSource(nil)
-g.Country, g.Language = "GB", "en"
-g.Period = "7d"                         // or StartDate / EndDate
-g.MaxResults = 50
-g.ExcludeWebsites = []string{"example.com"}
-
-if err := g.Build(newspaper.GoogleNewsQuery{Keyword: "heat pumps"}); err != nil {
-	log.Fatal(err)
-}
-for _, r := range g.Results {
-	fmt.Println(r.Published.Format("2006-01-02"), r.Publisher, r.Title, r.URL)
-}
-
-g.DownloadArticles() // fills g.Articles, downloaded and parsed
-```
-
-`GoogleNewsQuery` takes one of `Keyword`, `Topic` (one of
-`newspaper.GoogleNewsTopics`), `Location` or `Site`; an empty query gives the
-top stories. `Site` may be combined with `Keyword`.
-
-`DecodeGoogleNewsURL(client, link)` decodes one link on its own (`nil` uses a default HTTP client). Set
-`g.DecodeURLs = false` to keep the Google links, which is faster.
-
-From the shell: `news search` (see the [CLI reference](cli_reference.md#search-words)).
-
-## Search providers
-
-Google News is one of several news search providers behind one interface.
-`SearchNews` runs a query on any of them; `Publishers` groups the results by
-news site:
-
-```go
-res, err := newspaper.SearchNews(ctx, "gdelt", nil, newspaper.SearchQuery{
-	Keyword: "heat pumps", Period: "7d", MaxResults: 50,
-})
-if err != nil {
-	log.Fatal(err)
-}
-for _, p := range newspaper.Publishers(res) {
-	fmt.Println(p.Stories, p.Domain, p.Name)
-}
-arts := newspaper.SearchArticles(res, nil) // not downloaded yet
-```
-
-`SearchProviders()` lists them and `CheckSearchQuery` checks a query against
-one without the network: a provider rejects the fields it does not support.
-A provider is a plugin: implement `SearchProvider` and register it, usually
-from an `init` function, as `database/sql` drivers do:
-
-```go
-func init() {
-	newspaper.RegisterSearchProvider(newspaper.SearchProviderInfo{
-		Name:   "my-news",
-		Title:  "My News API",
-		Fields: []string{newspaper.FieldKeyword, newspaper.FieldPeriod},
-		New:    func(cfg *newspaper.Config) newspaper.SearchProvider { return &myNews{cfg} },
-	})
-}
-```
-
-A program that imports the package gets the provider in `SearchNews`, and,
-built into the `newspaper` command, in `news search --provider my-news`,
-the reader and the MCP tools. Providers run in the clients: the server only
-receives the articles and publishers they find.
-
 ## Popular and trending
 
 ```go
@@ -110,8 +38,8 @@ newspaper.ClearCache(cfg)    // forget everything
 ```
 
 ```console
-$ news cache clean                       # everything
-$ news cache clean https://www.bbc.com   # one site
+$ gnews cache clean                       # everything
+$ gnews cache clean https://www.bbc.com   # one site
 ```
 
 Downloaded pages themselves are not cached. To keep what you extracted, use
@@ -145,7 +73,7 @@ cfg.Proxy = "http://user:pass@proxy.example:3128" // or socks5://host:1080
 ```
 
 ```console
-$ news -u https://example.com/story --proxy socks5://127.0.0.1:9050
+$ gnews -u https://example.com/story --proxy socks5://127.0.0.1:9050
 ```
 
 The standard `HTTP_PROXY`/`HTTPS_PROXY` environment variables are honoured when

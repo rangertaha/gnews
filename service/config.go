@@ -23,7 +23,7 @@ import (
 
 // Config is the service's YAML configuration file.
 type Config struct {
-	// Socket is the Unix socket local clients (news tui, newspaper
+	// Socket is the Unix socket local clients (gnews tui, gnews
 	// mcp) use, with gRPC: default paths.DefaultSocket, "off" for none.
 	// Every user on the machine can connect to it.
 	Socket string `yaml:"socket"`
@@ -473,9 +473,9 @@ func (c *Config) setDefaults() {
 	if c.OverdueAtOnce == 0 {
 		c.OverdueAtOnce = 32
 	}
-	if c.Notify.Enabled == nil {
-		t := true
-		c.Notify.Enabled = &t
+	if c.Notify.Enabled == nil { // off unless asked for
+		f := false
+		c.Notify.Enabled = &f
 	}
 	if c.Notify.MaxPerHour == 0 {
 		c.Notify.MaxPerHour = 30

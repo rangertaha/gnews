@@ -5,54 +5,14 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/client"
 	"github.com/rangertaha/newspaper/internal/iptc"
 )
-
-type searchNewsIn struct {
-	Provider   string   `json:"provider,omitempty" jsonschema:"the search provider (default: the client configuration's)"`
-	Keyword    string   `json:"keyword,omitempty" jsonschema:"search terms"`
-	Topic      string   `json:"topic,omitempty" jsonschema:"a topic the provider knows, e.g. WORLD or TECHNOLOGY"`
-	Location   string   `json:"location,omitempty" jsonschema:"headlines for a place, e.g. Berlin"`
-	Site       string   `json:"site,omitempty" jsonschema:"only results from this domain"`
-	Country    string   `json:"country,omitempty" jsonschema:"ISO-3166 country code"`
-	Language   string   `json:"language,omitempty" jsonschema:"ISO-639-1 language code"`
-	Period     string   `json:"period,omitempty" jsonschema:"only the last N hours/days/months/years, e.g. 12h, 7d"`
-	StartDate  string   `json:"start_date,omitempty" jsonschema:"YYYY-MM-DD"`
-	EndDate    string   `json:"end_date,omitempty" jsonschema:"YYYY-MM-DD"`
-	MaxResults int      `json:"max_results,omitempty" jsonschema:"default 20"`
-	Exclude    []string `json:"exclude_websites,omitempty" jsonschema:"domains to leave out"`
-	Save       bool     `json:"save,omitempty" jsonschema:"send the results to a server, which saves the articles and crawls their sites from then on"`
-	serverIn
-}
-
-type searchResultOut struct {
-	Title        string `json:"title"`
-	URL          string `json:"url"`
-	Published    string `json:"published,omitempty"`
-	Publisher    string `json:"publisher,omitempty"`
-	PublisherURL string `json:"publisher_url,omitempty"`
-	Language     string `json:"language,omitempty"`
-	Country      string `json:"country,omitempty"`
-}
-
-type searchNewsOut struct {
-	Provider   string            `json:"provider"`
-	Results    []searchResultOut `json:"results"`
-	Server     string            `json:"server,omitempty" jsonschema:"with save: the server the results went to"`
-	Saved      *runOut           `json:"saved,omitempty" jsonschema:"with save: the run that saved the articles"`
-	Sources    []sourceOut       `json:"sources,omitempty" jsonschema:"with save: the news sources the results come from"`
-	NewSources int               `json:"new_sources,omitempty"`
-}
 
 type sourceOut struct {
 	Domain      string   `json:"domain"`
@@ -197,69 +157,11 @@ func fromSource(s client.Source) sourceOut {
 	return out
 }
 
-// providerNames and providerTopics are what the search schema offers.
-func providerNames() []any {
-	var out []any
-	for _, p := range newspaper.SearchProviders() {
-		out = append(out, p.Name)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].(string) < out[j].(string) })
-	return out
-}
-
-func providerTopics() []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, p := range newspaper.SearchProviders() {
-		for _, t := range p.Topics {
-			if !seen[t] {
-				seen[t] = true
-				out = append(out, t)
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// isTopic reports whether s is a topic some provider knows.
-func isTopic(s string) bool {
-	for _, t := range providerTopics() {
-		if strings.EqualFold(s, t) {
-			return true
-		}
-	}
-	return false
-}
-
 var sourceStatusEnum = []any{client.SourceCandidate, client.SourceActive, client.SourcePaused, client.SourceRejected}
 
-// addSearchTools adds news search, which runs here with the client's
-// provider settings, and the tools for a server's news sources.
-func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]*jsonschema.Schema)) {
-	mcp.AddTool(srv, &mcp.Tool{
-		Name:  "search_news",
-		Title: "Search the news",
-		Description: "Find recent articles with a news search provider (see the provider enum): top stories, a keyword " +
-			"search, a topic, a location, or one publisher. Returns titles, publishers, dates and article URLs. With " +
-			"save, the results also go to a newspaper server, which saves the articles and from then on crawls their " +
-			"sites as news sources.",
-		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(true)},
-		InputSchema: schemaFor[searchNewsIn](func(p map[string]*jsonschema.Schema) {
-			p["provider"].Enum = providerNames()
-			var topics []any
-			for _, tp := range providerTopics() {
-				topics = append(topics, tp, strings.ToLower(tp))
-			}
-			if len(topics) > 0 {
-				p["topic"].Enum = topics
-			}
-			p["period"].Pattern = `^[1-9][0-9]*[hdmy]$`
-			p["start_date"].Format, p["end_date"].Format = "date", "date"
-			p["max_results"].Minimum = minimum(0)
-			serverSchema(p)
-		}),
-	}, t.searchNews)
+// addSourceTools adds the tools for a server's news sources, watches and
+// configuration.
+func (t *mcpTools) addSourceTools(srv *mcp.Server, serverSchema func(map[string]*jsonschema.Schema)) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "list_sources",
 		Title: "List a server's news sources",
@@ -466,60 +368,4 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 		}
 		return nil, sourceResultOut{Server: name}, nil
 	})
-}
-
-func (t *mcpTools) searchNews(ctx context.Context, _ *mcp.CallToolRequest, in searchNewsIn) (*mcp.CallToolResult, searchNewsOut, error) {
-	q := newspaper.SearchQuery{Keyword: in.Keyword, Topic: strings.ToUpper(in.Topic), Location: in.Location, Site: in.Site,
-		Country: in.Country, Language: in.Language, Period: in.Period, MaxResults: in.MaxResults, Exclude: in.Exclude}
-	if q.MaxResults <= 0 {
-		q.MaxResults = 20
-	}
-	for _, d := range []struct {
-		v   string
-		dst *time.Time
-	}{{in.StartDate, &q.Start}, {in.EndDate, &q.End}} {
-		if d.v != "" {
-			tm, err := time.Parse("2006-01-02", d.v)
-			if err != nil {
-				return nil, searchNewsOut{}, fmt.Errorf("date %q: want YYYY-MM-DD", d.v)
-			}
-			*d.dst = tm
-		}
-	}
-	cfg := t.cfg.Clone()
-	cfg.Language = ""
-	provider, q := t.pool.Config().SearchQuery(in.Provider, q)
-	found, err := newspaper.SearchNews(ctx, provider, cfg, q)
-	if err != nil {
-		return nil, searchNewsOut{}, err
-	}
-	out := searchNewsOut{Provider: provider, Results: []searchResultOut{}}
-	for _, r := range found {
-		o := searchResultOut{Title: r.Title, URL: r.URL, Publisher: r.Publisher, PublisherURL: r.PublisherURL,
-			Language: r.Language, Country: r.Country}
-		if !r.Published.IsZero() {
-			o.Published = r.Published.UTC().Format(time.RFC3339)
-		}
-		out.Results = append(out.Results, o)
-	}
-	if !in.Save || len(found) == 0 {
-		return nil, out, nil
-	}
-	c, name, err := t.server(in.Server)
-	if err != nil {
-		return nil, out, err
-	}
-	added, err := c.AddArticles(ctx, client.QueryLabel(provider, q), client.Links(found), false)
-	if err != nil {
-		return nil, out, err
-	}
-	run, err := c.Wait(ctx, added.Run.ID)
-	if err != nil {
-		return nil, out, err
-	}
-	out.Server, out.Saved, out.NewSources = name, fromRun(run), added.NewSources
-	for _, s := range added.Sources {
-		out.Sources = append(out.Sources, fromSource(s))
-	}
-	return nil, out, nil
 }

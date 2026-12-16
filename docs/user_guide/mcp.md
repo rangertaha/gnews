@@ -1,6 +1,6 @@
 # MCP server (for AI agents)
 
-`news mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io)
+`gnews mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io)
 server, so that AI agents (Claude Code, Claude Desktop, Cursor, VS Code, and
 others) can read the news: extract articles, crawl sites, search the news,
 model topics, and search, review and collect articles on your
@@ -11,7 +11,7 @@ model topics, and search, review and collect articles on your
 Claude Code:
 
 ```console
-$ claude mcp add newspaper -- news mcp
+$ claude mcp add newspaper -- gnews mcp
 ```
 
 Claude Desktop, Cursor and other clients take a JSON entry:
@@ -30,7 +30,7 @@ Claude Desktop, Cursor and other clients take a JSON entry:
 Over HTTP (streamable HTTP transport), for remote or shared use:
 
 ```console
-$ news mcp --http localhost:8080          # endpoint http://localhost:8080/
+$ gnews mcp --http localhost:8080          # endpoint http://localhost:8080/
 ```
 
 | Option | Default | Meaning |
@@ -42,12 +42,12 @@ $ news mcp --http localhost:8080          # endpoint http://localhost:8080/
 | `--allow-file-urls` | off | let tools read `file://` URLs; off so a prompt cannot make the agent read local files |
 | network options | | `--proxy`, `-ua`, `--cookies`, `-H`, … as for the CLI |
 
-The extraction tools run in `news mcp` itself. The saved-article tools
+The extraction tools run in `gnews mcp` itself. The saved-article tools
 go to the servers listed in `client.yaml`, the same file
-[`news tui`](tui.md) reads (created on first use with the service on this
+[`gnews tui`](tui.md) reads (created on first use with the service on this
 machine). A search covers every server as one list, with each article once
 however many servers saved it; servers that do not answer are named in the
-result's `servers_left_out` and the others still answer. `news serve`
+result's `servers_left_out` and the others still answer. `gnews server`
 offers the same saved-article tools for its own database at `/mcp` (with
 `mcp: true` in `service.yaml`), without the server tools.
 
@@ -73,7 +73,6 @@ tool runs.
 | `find_entities` | `search?` (part of a name or alias; `TYPE:part` narrows), `type?`, `since?`, `limit?` (default 20), `server?` | named entities with their type, title, description, aliases, meta and article and mention counts; pass one as `entity` to the two search tools |
 | `list_servers`† | | each server's name and URL, which is the default, and whether it answers |
 | `save_article`† | `url`, `skip_nlp?`, `max_chars?`, `server?` | the server downloads and saves the article and returns it |
-| `search_news`† | `provider?` (default: `client.yaml`'s), `keyword?`, `topic?`, `location?`, `site?`, `country?`, `language?`, `period?`, `start_date?`, `end_date?`, `max_results?` (default 20), `exclude_websites?`, `save?`, `server?` | searches here, with the provider's settings in `client.yaml`: titles, publishers, dates, article URLs. With `save`, sends them to the server, which saves the articles and crawls their sites from then on; returns the run and the sources |
 | `collect_articles`† | `site`, `limit?`, `only_homepage?`, `server?` | the server crawls the site once and saves the new articles; waits and returns the counts |
 | `list_sources`† | `status?`, `server?` | the server's news sources: status, origin, articles sent and saved, last crawl |
 | `add_source`† | `url`, `name?`, `schedule?` (cron; default the server's sources schedule), `server?` | the server crawls the site from now on |
@@ -95,7 +94,7 @@ tool runs.
 | `update_config`† | `set?` (path: YAML value), `reset?` (paths), `server?` | changes settings of the running server, on top of its file; checked whole first; `restart` lists those waiting for the next start |
 | `run_job`† | `name`, `server?` | starts a job now |
 
-† only in `news mcp`, not at the service's `/mcp`: searching is the
+† only in `gnews mcp`, not at the service's `/mcp`: searching is the
 client's job, and the server only crawls. `server` is one of the
 names in `client.yaml` (the schema lists them); without it, a search covers
 every server and the other tools use the default server.
@@ -130,8 +129,6 @@ Prompts are ready-made tasks; clients usually offer them as slash commands.
 | Prompt | Arguments | What it does |
 |---|---|---|
 | `summarize_article` | `url`, `length?` (sentences, default 5) | downloads the article and attaches it to the prompt, so the agent can summarize without a tool call |
-| `news_briefing`† | `subject` (keywords or a topic such as `TECHNOLOGY`), `articles?` (default 5), `period?` (default `7d`) | searches the news, reads the articles and writes a briefing with sources |
-| `compare_coverage`† | `story`, `publishers?` (default 4) | compares how different publishers report the same story |
 | `site_digest` | `url`, `articles?` (default 8) | what a site or section is publishing now, grouped by theme |
 | `research_saved` | `question` | answers from saved articles only, with citations |
 | `catch_up` | `limit?` (default 20), `search?` | briefs the unread saved articles by theme, then marks them read and stars the ones worth coming back to |

@@ -1,17 +1,16 @@
 # Service: scheduled crawling and an API
 
-`news serve` runs as a long-lived service that crawls news sites: the
+`gnews server` runs as a long-lived service that crawls news sites: the
 sites in its jobs, each on its own cron schedule, and its news sources, the
-sites of the articles clients send it. It downloads the articles it has not
-saved yet and stores them in SQLite. It does not search the news itself:
-clients do that on their own machines (`news search --save`, the
-reader's `:find`, the MCP tool `search_news`) and send it the results. One API serves the articles and job status in
+sites added with `gnews sources add` and those of the articles clients send
+it. It downloads the articles it has not saved yet and stores them in
+SQLite. One API serves the articles and job status in
 two ways: gRPC on a Unix socket for clients on the same machine, and HTTP
 with JSON for clients anywhere. Health checks, Prometheus metrics and
 optionally MCP come with it.
 
 ```console
-$ news serve
+$ gnews server
 ```
 
 The first run writes a default configuration with no jobs (see
@@ -43,12 +42,12 @@ the usual locations on macOS and Windows.
 | What | Where (first match wins) |
 |---|---|
 | Service configuration | `--config FILE`; `$NEWSPAPER_CONFIG`; `$CONFIGURATION_DIRECTORY/service.yaml` under systemd; `$XDG_CONFIG_HOME/newspaper/service.yaml` (`~/.config/newspaper/service.yaml`); `/etc/newspaper/service.yaml`. macOS: `~/Library/Application Support/newspaper/service.yaml`; Windows: `%AppData%\newspaper\service.yaml`. Created with the defaults when none exists: under systemd or for root in `/etc/newspaper`, else in your config directory |
-| Client configuration | `client.yaml` in your config directory (`~/.config/newspaper/client.yaml`), or `$NEWSPAPER_CLIENT_CONFIG`: the servers [`news tui`](tui.md) and [`news mcp`](mcp.md) read from. Created on first use |
+| Client configuration | `client.yaml` in your config directory (`~/.config/newspaper/client.yaml`), or `$NEWSPAPER_CLIENT_CONFIG`: the servers [`gnews tui`](tui.md) and [`gnews mcp`](mcp.md) read from. Created on first use |
 | Database | `--db PATH`; `$NEWSPAPER_DB`; `database:` in the configuration; `$STATE_DIRECTORY/news.db` under systemd (`/var/lib/newspaper`); `$XDG_DATA_HOME/newspaper/news.db` (`~/.local/share/newspaper/news.db`). macOS: `~/Library/Application Support/newspaper/news.db`; Windows: `%LocalAppData%\newspaper\news.db` |
 | Download cache | `$XDG_CACHE_HOME/newspaper` (`~/.cache/newspaper`) |
 | Local socket | `socket:` or `--socket`; `$RUNTIME_DIRECTORY/newspaper.sock` under systemd (`/run/newspaper/newspaper.sock`); `$XDG_RUNTIME_DIR/newspaper/newspaper.sock`; `newspaper.sock` in the data directory |
 
-The `db` commands use the same default database, so `news db list` reads
+The `db` commands use the same default database, so `gnews db list` reads
 what the service saved without `--db`.
 
 ## Configuration
@@ -59,7 +58,7 @@ A complete example is in
 Check a file without starting anything:
 
 ```console
-$ news serve --check
+$ gnews server --check
 /home/me/.config/newspaper/service.yaml: OK, 4 jobs
 ```
 
@@ -109,18 +108,18 @@ sources:
 ### Changing settings while the server runs
 
 The configuration file holds the defaults. A client changes settings on the
-running server with `news config` (or the `UpdateConfig` API call, or the
+running server with `gnews config` (or the `UpdateConfig` API call, or the
 MCP tool `update_config`). The server keeps each change in its database and
 applies it on top of the file, now and at every start. The file itself is
 never rewritten, so its comments stay, and resetting a setting brings back
 the file's value.
 
 ```console
-$ news config set politeness.delay=2s articles.ttl=30d notify.enabled=false
-$ news config set 'jobs.0.schedule=@every 10m' sources.max_interval=12h
-$ news config --overrides       # only what clients changed
-$ news config                   # the file with the changes, in force
-$ news config reset politeness.delay
+$ gnews config set politeness.delay=2s articles.ttl=30d notify.enabled=false
+$ gnews config set 'jobs.0.schedule=@every 10m' sources.max_interval=12h
+$ gnews config --overrides       # only what clients changed
+$ gnews config                   # the file with the changes, in force
+$ gnews config reset politeness.delay
 ```
 
 A setting is a dotted path into the file (`jobs.0` is the first job), and
@@ -190,21 +189,21 @@ leaves the shared `sources` schedule. Pausing, rejecting or removing the
 source removes its job.
 
 The sites in `jobs` are listed as sources too (origin `job`), and are not
-recorded again. Manage the sources with `news sources`, the MCP tools
+recorded again. Manage the sources with `gnews sources`, the MCP tools
 `list_sources`, `add_source`, `set_source_status` and `remove_source`, or the
 RPCs below:
 
 ```console
-$ news search "heat pumps" --period 7d --save   # search here, save on the server
-$ news sources
+$ gnews sources add reuters.com                   # crawl it from now on
+$ gnews sources
 SOURCE                       STATUS    ORIGIN  SENT  SAVED  CRAWLED    NAME
 theguardian.com              active    job        0    212  2026-12-15 
 heatpumpmonthly.example      active    client     4      9  2026-12-15 Heat Pump Monthly
-$ news sources pause heatpumpmonthly.example
-$ news sources add https://www.bbc.co.uk/news
-$ news sources add reuters.com --schedule "@every 30m"   # its own schedule
-$ news sources schedule bbc.co.uk @hourly
-$ news sources schedule bbc.co.uk ""                     # back to the shared one
+$ gnews sources pause heatpumpmonthly.example
+$ gnews sources add https://www.bbc.co.uk/news
+$ gnews sources add reuters.com --schedule "@every 30m"   # its own schedule
+$ gnews sources schedule bbc.co.uk @hourly
+$ gnews sources schedule bbc.co.uk ""                     # back to the shared one
 ```
 
 ### How long articles are kept
@@ -266,14 +265,14 @@ feeds:
 ```
 
 ```console
-$ news feeds                                     # list, on the default server
+$ gnews feeds                                     # list, on the default server
   ID KIND    STATUS  ORIGIN CHECKS  ITEMS  SCHEDULE       NEXT        URL
    3 rss     active  crawl      41    212  every 15m      12-16 03:10 https://www.bbc.com/news/rss.xml
    7 sitemap active  crawl      12     88  every 30m      12-16 03:25 https://www.lemonde.fr/sitemap_news.xml
-$ news feeds add https://example.com/feed.xml --schedule "@every 10m"
-$ news feeds schedule 3 ""                       # back to the adaptive schedule
-$ news feeds pause 7
-$ news feeds check                               # check the due ones now
+$ gnews feeds add https://example.com/feed.xml --schedule "@every 10m"
+$ gnews feeds schedule 3 ""                       # back to the adaptive schedule
+$ gnews feeds pause 7
+$ gnews feeds check                               # check the due ones now
 ```
 
 To check feeds the crawl would not find, list them in the config; they are
@@ -292,14 +291,14 @@ Media Topics and named entities. Add them from a client, where they are kept
 in the server's database and take effect at once:
 
 ```console
-$ news watches add energy --topic "renewable energy" --keyword "heat pump" --entity ORG:Ørsted
-$ news watches update energy --keyword "heat pump" --keyword "heat pumps"
-$ news watches                # list, with matches; FROM is client or config
-$ news watches remove energy  # its matches stay
+$ gnews watches add energy --topic "renewable energy" --keyword "heat pump" --entity ORG:Ørsted
+$ gnews watches update energy --keyword "heat pump" --keyword "heat pumps"
+$ gnews watches                # list, with matches; FROM is client or config
+$ gnews watches remove energy  # its matches stay
 ```
 
 The same is `AddWatch`, `UpdateWatch` and `DeleteWatch` in the API and
-`add_watch`, `update_watch` and `remove_watch` in `news mcp`. A topic is
+`add_watch`, `update_watch` and `remove_watch` in `gnews mcp`. A topic is
 given by English label or code (`20000763`, `medtop:20000763`) and matches
 the labels of its narrower topics too (election: presidential election,
 local election, …). An entity is `Name` or `TYPE:Name` (PERSON, ORG,
@@ -331,19 +330,20 @@ watches:
     notify: false                       # record, but do not notify
 
 notify:
-  enabled: true        # false: send no notifications at all (matches are still recorded)
+  enabled: true        # default false: matches are recorded, nothing is sent
   desktop: true        # default: when a desktop session is reachable
   command: [sh, -c, 'curl -s -d "$NEWSPAPER_BODY" ntfy.sh/my-news']
   max_per_hour: 30     # past it, matches are recorded but not notified
 ```
 
-Notifications are sent after each run, one per watch ("heat-pumps, 3 new
+Notifications are off until `notify.enabled` is true. Then they are sent
+after each run, one per watch ("heat-pumps, 3 new
 articles" and the first headlines). The command runs without a shell (use
 `sh -c` for one) with `NEWSPAPER_WATCH`, `NEWSPAPER_TITLE`, `NEWSPAPER_BODY`,
 `NEWSPAPER_URL` and `NEWSPAPER_COUNT` set. Desktop notifications need the
 service to run in your desktop session (a `systemctl --user` unit or a
 terminal); a system service has no desktop to show them on, so use `command`
-there. `news watches` lists the watches and their matches, and
+there. `gnews watches` lists the watches and their matches, and
 `ListArticles` with `watch` a watch's articles.
 
 ### Topics
@@ -387,7 +387,7 @@ score is
 A site never crawled scores 0.5, about a site saving two articles a crawl,
 so new sites get their turn. The sources job crawls the due sources highest
 score first, `at_once` at a time, the score sets how soon each comes round
-again (see [News sources](#news-sources)), and `news sources list` shows the score first
+again (see [News sources](#news-sources)), and `gnews sources list` shows the score first
 (`ListSources` returns `score`, `crawls`, `saved_per_crawl`,
 `matched_per_crawl` and `reliability`).
 
@@ -596,7 +596,7 @@ offers it in two places:
 | | Local socket | Public address |
 |---|---|---|
 | Where | `socket:` (see [Files](#files)) | `listen:` (`localhost:8080`) |
-| For | `news tui`, `news mcp`, programs on this machine | clients anywhere: other machines, scripts, browsers |
+| For | `gnews tui`, `gnews mcp`, programs on this machine | clients anywhere: other machines, scripts, browsers |
 | Protocol | gRPC (HTTP/2, protobuf); Connect and JSON work too | HTTP with JSON bodies only: protobuf and gRPC requests get `415` |
 | Who may connect | every user on the machine (the socket is mode `666`) | anyone who can reach the address |
 
@@ -633,7 +633,7 @@ $ grpcurl -plaintext -unix -import-path proto -proto newspaper/v1/newspaper.prot
 ```
 
 Answers over 1 KiB are gzipped for clients that accept it (`curl
---compressed`, and `news` clients, which also gzip what they send): article
+--compressed`, and `gnews` clients, which also gzip what they send): article
 lists shrink by about 70%. The local socket sends protobuf, which is smaller
 still and not compressed.
 
@@ -686,25 +686,6 @@ if err != nil {
 }
 run, err = c.Wait(ctx, run.ID)
 fmt.Printf("saved %d of %d new\n", run.Saved, run.New)
-```
-
-News search runs in the client, with the providers and settings in
-`client.yaml`; the results go to the server, which saves the articles and
-crawls their sites from then on:
-
-```go
-q := newspaper.SearchQuery{Keyword: "heat pumps", Period: "7d"}
-provider, q := cfg.SearchQuery("", q) // the configured provider and its settings
-found, err := newspaper.SearchNews(ctx, provider, nil, q)
-if err != nil {
-	return err
-}
-added, err := c.AddArticles(ctx, client.QueryLabel(provider, q), client.Links(found), false)
-if err != nil {
-	return err
-}
-fmt.Println(added.NewSources, "new sources")
-run, err = c.Wait(ctx, added.Run.ID)
 
 sources, err := c.Sources(ctx, client.SourceCandidate)   // waiting for approval
 _, err = c.SetSourceStatus(ctx, "example.com", client.SourceActive)
@@ -819,7 +800,7 @@ the port on `127.0.0.1` unless the network is trusted. Use `/healthz` and
 to it. Read the database from the host with the same image:
 
 ```console
-$ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/news db stats
+$ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/newspaper db stats
 ```
 
 ## systemd
@@ -827,7 +808,7 @@ $ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/news db stats
 [`deploy/systemd/newspaper.service`](https://github.com/rangertaha/newspaper/blob/main/deploy/systemd/newspaper.service)
 runs the service as a dynamic user with a hardened sandbox. systemd creates
 `/var/lib/newspaper` (database), `/var/cache/newspaper` (cache) and
-`/run/newspaper` (the local socket, which every user's `news tui` finds
+`/run/newspaper` (the local socket, which every user's `gnews tui` finds
 by itself). The first start writes `/etc/newspaper/service.yaml` with the
 defaults; add jobs and restart.
 

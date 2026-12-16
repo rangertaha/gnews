@@ -40,8 +40,9 @@ func serveCommand() *cli.Command {
 		&cli.StringFlag{Name: "log-level", Value: "info", Usage: "debug, info, warn or error"},
 	}
 	return &cli.Command{
-		Name:  "serve",
-		Usage: "run as a service: crawl sites and Google News on a schedule and serve the results over HTTP",
+		Name:    "server",
+		Aliases: []string{"serve"},
+		Usage:   "run as a service: crawl sites and Google News on a schedule and serve the results over HTTP",
 		Description: "Jobs, schedules and limits come from a YAML configuration file, created\n" +
 			"with the defaults on first run; see\n" +
 			"https://rangertaha.github.io/newspaper/user_guide/service.html for the format.\n" +

@@ -11,7 +11,7 @@ $ make compare                         # offline fixtures; creates .venv-compare
 $ make compare-live URLS=urls.txt      # also real pages, one URL per line
 ```
 
-`make compare-live` with no `URLS` collects a fresh list from Google News. The
+`make compare-live` with no `URLS` collects fresh article links from eight news sites. The
 Markdown report is written to `bin/compare-report.md`. To run it by hand:
 
 ```console

@@ -12,8 +12,8 @@ before:
 
 builds:
   - id: newspaper
-    main: ./cmd/news
-    binary: news
+    main: ./cmd/gnews
+    binary: gnews
     env:
       - CGO_ENABLED=0 # the SQLite driver is pure Go
     goos: [linux, darwin, windows]

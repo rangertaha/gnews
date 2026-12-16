@@ -81,7 +81,7 @@ func TestWatchesInCrawls(t *testing.T) {
 watches:
   - {name: harbor, keywords: [harbor cleanup]}
   - {name: quiet, keywords: [federal grant], notify: false}
-notify: {desktop: false, max_per_hour: 1}
+notify: {enabled: true, desktop: false, max_per_hour: 1}
 `)
 	s, st := newTestService(t, cfg)
 	var mu sync.Mutex

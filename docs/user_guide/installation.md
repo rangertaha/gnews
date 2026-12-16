@@ -18,7 +18,7 @@ The command-line tool:
 
 ```console
 $ go install github.com/rangertaha/newspaper/cmd/news@latest
-$ news version
+$ gnews version
 ```
 
 The library, in your module:
@@ -52,8 +52,8 @@ environment for it.
 ## Usage
 
 ```console
-$ news --url https://example.com/some/article -of pretty
-$ news help
+$ gnews --url https://example.com/some/article -of pretty
+$ gnews help
 ```
 
 Continue with the [Quickstart](quickstart.md) for the library or the

@@ -14,10 +14,10 @@ import (
 // setting at its default, commented, and no jobs, so the service starts and
 // serves clients until jobs are added.
 const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by the environment
-# variable. Check it with: news serve --check
+# variable. Check it with: gnews server --check
 # Every setting below is at its default; uncomment to change it.
 
-# Local clients (news tui, news mcp) connect to this Unix socket
+# Local clients (gnews tui, gnews mcp) connect to this Unix socket
 # with gRPC. Every user on the machine may connect. "off" for none.
 # socket: /run/newspaper/newspaper.sock
 
@@ -71,7 +71,6 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   activate_after: 1      # articles a source needs before it is crawled; 0: approve by hand
 #   exclude: []            # domains never made sources
 
-# Notifications of watch matches (watches are added with news watches add).
 # load: back off when the machine runs short (changes apply live). Under
 # the memory floor, or over the load limit, fewer crawls and downloads run at
 # once; under half the floor new work pauses until memory recovers.
@@ -79,8 +78,10 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   max_load_per_core: 1.5    # 1-minute load average per core; -1 off
 #   max_scale: 4              # with room to spare and work waiting, grow up to 4x the configured numbers
 
+# Notifications of watch matches (watches are added with gnews watches add).
+# Off by default; matches are recorded either way.
 # notify:
-#   enabled: true          # false: send none; matches are still recorded
+#   enabled: false         # true: send a notification for each watch match
 #   desktop: true          # default: when a desktop session is reachable
 #   max_per_hour: 30
 
@@ -93,7 +94,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   check_head: true       # stop a link's download at </head> when og:type says it is not an article
 
 # Feeds: the RSS, Atom and JSON feeds and news sitemaps crawls find (and
-# those added with news feeds add), each checked on its own schedule:
+# those added with gnews feeds add), each checked on its own schedule:
 # about twice as often as it publishes, within these bounds.
 # feeds:
 #   check: 1m             # how often due feeds are looked for; "off" stops feed checks

@@ -1,14 +1,14 @@
 # Terminal reader
 
-`news tui` is a reader for saved articles in the terminal. The articles
+`gnews tui` is a reader for saved articles in the terminal. The articles
 are a table that keeps loading as you scroll; selecting a row slides a reading
 pane in from the right, with the text, summary, keywords and named entities.
 Star articles, mark them read, and add new ones without leaving the shell.
 
 ```console
-$ news tui                      # the first server in client.yaml
-$ news tui --server home         # a server named in client.yaml
-$ news tui --server '*'          # every server, as one list
+$ gnews tui                      # the first server in client.yaml
+$ gnews tui --server home         # a server named in client.yaml
+$ gnews tui --server '*'          # every server, as one list
 ```
 
 ![The article table](../_static/tui-table.svg)
@@ -18,7 +18,7 @@ $ news tui --server '*'          # every server, as one list
 The reader reads from the servers listed in `client.yaml` in your config
 directory (`~/.config/newspaper/client.yaml`), through the
 [Go client](service.md#go-client). The file is created on first run with one
-server, `local`: the [`news serve`](service.md) on this machine, over
+server, `local`: the [`gnews server`](service.md) on this machine, over
 its socket. Add others, on other machines, by URL:
 
 ```yaml
@@ -33,7 +33,7 @@ The first server is the default; `--server NAME` (or `$NEWSPAPER_SERVER`)
 picks another, and also takes a URL or `unix:PATH`. When the default server
 does not answer, the reader moves to the first one that does and says so; when
 none answers it exits with each server's error. The reader always goes
-through a server: to read a database file, run `news serve --db FILE`.
+through a server: to read a database file, run `gnews server --db FILE`.
 The top right corner shows the server in use.
 
 ## Servers
@@ -54,7 +54,7 @@ selected one. The first row, **All servers**, reads them all as one list:
   words, is the one shown.
 - Starring, marking read and deleting act on every copy. An article is
   shown read, or starred, when any copy is.
-- Articles added with `a`, `:find` or `R` are saved on the first server in
+- Articles added with `a` or `R` are saved on the first server in
   `client.yaml`.
 - Totals are estimates (the servers' totals less the duplicates found so
   far) until the end of the list has loaded.
@@ -105,12 +105,11 @@ filter.
 | Key | Action |
 |---|---|
 | `a` | download an article by URL, save it and open it |
-| `:find WORDS` | search the news here, with the provider in `client.yaml`, and send the first 30 results to the server to save |
 | `R` | build the current article's site (or, in Sites, the selected site) and save the articles not saved yet |
 
-The search runs in the reader; the server does the downloading, under its own
-rules: robots.txt, retries and the per-site rate limit. The sites of the
-articles added with `a` and `:find` become the server's news sources, which it
+The server does the downloading, under its own rules: retries and the
+per-site rate limit. The sites of the articles added with `a` become the
+server's news sources, which it
 then crawls on its schedule (see [News sources](service.md#news-sources)).
 
 ## Keys
@@ -160,7 +159,6 @@ The mouse wheel scrolls whichever side it is over.
 | `:q`, `:qa`, `:x` | quit |
 | `:42` | go to row 42 |
 | `:e URL`, `:open URL` | download an article, save it and open it |
-| `:find WORDS`, `:f WORDS` | search the news and save the first 30 results |
 | `:s WORDS`, `:search WORDS` | search, as `/` |
 | `:noh`, `:clear` | clear the search and filters |
 | `:unread`, `:starred` | only unread / only starred, toggled |

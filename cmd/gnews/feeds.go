@@ -22,7 +22,7 @@ func feedsCommand() *cli.Command {
 			Flags:     serverFlags(),
 			Action: func(ctx context.Context, cmd *cli.Command) error {
 				if cmd.NArg() == 0 {
-					return usagef("give the feeds' URLs or ids (see news feeds list)")
+					return usagef("give the feeds' URLs or ids (see gnews feeds list)")
 				}
 				c, server, err := connect(cmd)
 				if err != nil {
@@ -187,7 +187,7 @@ func listFeeds(ctx context.Context, cmd *cli.Command) error {
 		return nil
 	}
 	if len(feeds) == 0 {
-		_, err := fmt.Fprintf(w, "No feeds on %s yet: its crawls save the feeds they find, or add them with news feeds add.\n", server)
+		_, err := fmt.Fprintf(w, "No feeds on %s yet: its crawls save the feeds they find, or add them with gnews feeds add.\n", server)
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "%4s %-7s %-7s %-6s %6s %6s  %-14s %-11s %s\n", "ID", "KIND", "STATUS", "ORIGIN", "CHECKS", "ITEMS", "SCHEDULE", "NEXT", "URL"); err != nil {

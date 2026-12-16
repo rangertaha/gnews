@@ -1,12 +1,12 @@
 # Command Line Interface (CLI)
 
-`newspaper` accepts the same options as newspaper4k's `python -m newspaper`, so
-existing scripts keep working, and adds commands for crawling sites, searching
-Google News, topic modeling, storage and the MCP server.
+`gnews` accepts the same options as newspaper4k's `python -m newspaper`, so
+existing scripts keep working, and adds commands for crawling sites, topic
+modeling, storage, the service and the MCP server.
 
 ```text
-news [options] --url URL | --urls-from-file FILE | --urls-from-stdin
-news <command> [options] [arguments...]
+gnews [options] --url URL | --urls-from-file FILE | --urls-from-stdin
+gnews <command> [options] [arguments...]
 ```
 
 | Command     | Does                                                                 |
@@ -14,8 +14,6 @@ news <command> [options] [arguments...]
 | *(none)*    | extract articles (newspaper4k-compatible); same as `article`         |
 | `article`   | extract one or more articles; URLs may also be given as arguments    |
 | `build`     | discover a site's categories, feeds and article URLs                 |
-| `search`    | find articles by subject through a search provider                   |
-| `providers` | list the search providers                                            |
 | `sources`   | list and manage a server's news sources ([service](service.md#news-sources)) |
 | `feeds`     | list and manage a server's feeds, each checked on its own schedule ([service](service.md#feeds)) |
 | `watches`   | list a server's watches and their matches ([service](service.md#watches)) |
@@ -29,7 +27,7 @@ news <command> [options] [arguments...]
 | `cache`     | clear memoized URLs                                                  |
 | `version`   | print the version                                                    |
 
-`news help <command>` shows each command's options.
+`gnews help <command>` shows each command's options.
 
 ## Named Arguments
 
@@ -107,10 +105,10 @@ The JSON fields are: `url`, `read_more_link`, `language`, `title`, `top_image`,
 ### `build SITE_URL`
 
 ```console
-$ news build https://www.bbc.com                 # categories, feeds, article URLs
-$ news build https://www.bbc.com --feeds -of text
-$ news build https://www.bbc.com/sport --only-in-path -n 20 -of text
-$ news build https://www.bbc.com --download -of jsonl > bbc.jsonl
+$ gnews build https://www.bbc.com                 # categories, feeds, article URLs
+$ gnews build https://www.bbc.com --feeds -of text
+$ gnews build https://www.bbc.com/sport --only-in-path -n 20 -of text
+$ gnews build https://www.bbc.com --download -of jsonl > bbc.jsonl
 ```
 
 | Option | Description |
@@ -130,8 +128,8 @@ Without `--download`, `-of` is `pretty` (default), `json` or `text` (one URL per
 ### `backfill SITE_URL --since YYYY-MM-DD [--until YYYY-MM-DD]`
 
 ```console
-$ news backfill https://www.theguardian.com --since 2026-11-01 --until 2026-12-01 --db news.db
-$ news backfill https://www.dw.com/en --since 2026-12-01 -n 200 -of jsonl > dw.jsonl
+$ gnews backfill https://www.theguardian.com --since 2026-11-01 --until 2026-12-01 --db news.db
+$ gnews backfill https://www.dw.com/en --since 2026-12-01 -n 200 -of jsonl > dw.jsonl
 ```
 
 Downloads and extracts the stories a site published in a past period. It reads
@@ -139,70 +137,7 @@ the site's archive sitemaps (the monthly or daily ones a normal build skips as
 old) for the window and keeps only stories dated inside it, by their sitemap
 entry, feed item or URL; undated links are dropped. `--until` defaults to now.
 It takes the same options as `build --download`; with `--db` the stories are
-saved, so `news db list --since ...` shows them.
-
-### `search [WORDS...]`
-
-Finds news articles by subject, topic, place or publisher through a search
-provider, here on this machine: the one in the `search` section of
-`client.yaml`, else Google News, or another with `--provider` (see
-`providers`). `--save` sends the results to a newspaper server, which saves
-the articles and from then on crawls their sites as news sources.
-
-```console
-$ news search                                  # top stories
-$ news search heat pumps --period 7d
-$ news search --topic SCIENCE --country GB -l en -n 20
-$ news search --site reuters.com --start-date 2026-12-01 --end-date 2026-12-08
-$ news search election --download -of jsonl --db news.db
-$ news search offshore wind --period 30d --publishers   # who covers it
-$ news search heat pumps -p gdelt --period 7d
-$ news search heat pumps --period 7d --save -s home  # save on the home server
-```
-
-| Option | Description |
-|---|---|
-| `WORDS`, or `--keyword`, `-k`, `-q` | search terms |
-| `--provider`, `-p` | search provider (default: `client.yaml`'s, else `google-news`; or `$NEWSPAPER_PROVIDER`) |
-| `--topic` | one of the provider's topics; for Google News `WORLD`, `NATION`, `BUSINESS`, `TECHNOLOGY`, `ENTERTAINMENT`, `SPORTS`, `SCIENCE`, `HEALTH` |
-| `--location` | headlines for a place |
-| `--site` | one publisher |
-| `--country`, `--language` | edition (Google News: default `US`, `en`) |
-| `--period` | last `Nh`, `Nd`, `Nm`, `Ny` |
-| `--start-date`, `--end-date` | `YYYY-MM-DD`; override `--period` |
-| `--max-results`, `-n` | the provider's default when 0 (Google News 100, GDELT 100, at most 250) |
-| `--exclude DOMAIN` | repeatable |
-| `--keep-links` | keep the provider's links instead of resolving the publishers' URLs (faster) |
-| `--publishers` | list the publishers found, most stories first, instead of the stories |
-| `--save` | send the results to a server, which saves them and crawls their sites; prints what it did on stderr |
-| `--server`, `-s` | with `--save`, the server's name in `client.yaml` or its URL (default: the first) |
-| `--client-config FILE` | the client configuration (default `~/.config/newspaper/client.yaml`) |
-| `--download` and friends | as for `build` |
-
-A provider that does not support an option says so before searching. Options
-left empty take the provider's settings in `client.yaml`:
-
-```yaml
-search:
-  provider: google-news   # the default provider
-  providers:
-    google-news: {country: GB, language: en, period: 7d}
-    gdelt: {max_results: 100, exclude: [example.com]}
-    some-provider:
-      options: {api_key: "${SOME_PROVIDER_KEY}"}  # provider-specific, from the environment
-```
-
-`newspaper gnews` is the old name; it always uses Google News.
-
-### `providers`
-
-Lists the search providers, which query fields each supports, and their
-topics (`-of json` for scripts).
-
-| Provider | What it is |
-|---|---|
-| `google-news` | Google News's public RSS feeds: top stories, searches, topics, places and publishers, for any country and language edition. Free and without a key, but not an official API. |
-| `gdelt` | The [GDELT Project](https://www.gdeltproject.org)'s DOC 2.0 API: world news from the last three months, with each article's domain and country. Free and documented; it asks for at most one request every five seconds. Supports keyword, site, period (hours or days), dates and exclusions. |
+saved, so `gnews db list --since ...` shows them.
 
 ### `sources`
 
@@ -210,17 +145,17 @@ Lists and manages a server's news sources: the sites it crawls on its
 `sources` schedule (see [News sources](service.md#news-sources)).
 
 ```console
-$ news sources                           # list, on the default server
-$ news sources list --status candidate -s home
-$ news sources import deploy/news-sources.csv           # 14,344 news sites, as candidates
-$ news sources import deploy/news-sources.csv --country FR
-$ news sources approve heatpumpmonthly.example
-$ news sources pause example.com
-$ news sources reject spam.example
-$ news sources add https://www.bbc.co.uk/news --name BBC
-$ news sources add reuters.com --schedule "@every 30m"
-$ news sources schedule bbc.co.uk @hourly   # "" for the server's sources schedule
-$ news sources remove example.com      # its saved articles stay
+$ gnews sources                           # list, on the default server
+$ gnews sources list --status candidate -s home
+$ gnews sources import deploy/news-sources.csv           # 14,344 news sites, as candidates
+$ gnews sources import deploy/news-sources.csv --country FR
+$ gnews sources approve heatpumpmonthly.example
+$ gnews sources pause example.com
+$ gnews sources reject spam.example
+$ gnews sources add https://www.bbc.co.uk/news --name BBC
+$ gnews sources add reuters.com --schedule "@every 30m"
+$ gnews sources schedule bbc.co.uk @hourly   # "" for the server's sources schedule
+$ gnews sources remove example.com      # its saved articles stay
 ```
 
 `add --schedule` and `schedule` take a cron expression (minute hour day month
@@ -229,8 +164,8 @@ schedule is crawled by its own job. `list` takes `--status` and
 `-of table|json|text`; every subcommand takes `--server` and
 `--client-config`.
 
-`news sources import FILE` adds a list of sites as **candidates**: listed
-but not crawled until you approve them (`news sources approve DOMAIN...`),
+`gnews sources import FILE` adds a list of sites as **candidates**: listed
+but not crawled until you approve them (`gnews sources approve DOMAIN...`),
 so importing thousands of sites does not start thousands of crawls. FILE is
 a CSV whose header names a `domain` or `url` column (and optionally `title`
 or `name`, `country`, `enabled`), or a plain list of domains or URLs, one
@@ -249,14 +184,14 @@ sitemaps it checks for new articles, each on its own schedule (see
 [Feeds](service.md#feeds)). Its crawls save the feeds they find.
 
 ```console
-$ news feeds                              # list, on the default server
-$ news feeds list --site bbc.com --status active -of json
-$ news feeds add https://example.com/feed.xml --schedule "@every 10m"
-$ news feeds schedule 3 "@every 15m"      # "" for the adaptive schedule
-$ news feeds pause 3 7
-$ news feeds resume 3
-$ news feeds check                        # check the due feeds now
-$ news feeds remove 7                     # its saved articles stay
+$ gnews feeds                              # list, on the default server
+$ gnews feeds list --site bbc.com --status active -of json
+$ gnews feeds add https://example.com/feed.xml --schedule "@every 10m"
+$ gnews feeds schedule 3 "@every 15m"      # "" for the adaptive schedule
+$ gnews feeds pause 3 7
+$ gnews feeds resume 3
+$ gnews feeds check                        # check the due feeds now
+$ gnews feeds remove 7                     # its saved articles stay
 ```
 
 Feeds are given by URL or by the id `list` shows. `list` takes `--site`,
@@ -299,16 +234,16 @@ Self-explanatory; `cache clean` forgets the URLs remembered by `build --memoize`
 
 ```console
 # newspaper4k-style
-$ news --url=https://example.com/story --output-format=json --output-file=article.json
-$ news --urls-from-file=url_list.txt --output-format=csv --output-file=articles.csv
+$ gnews --url=https://example.com/story --output-format=json --output-file=article.json
+$ gnews --urls-from-file=url_list.txt --output-format=csv --output-file=articles.csv
 $ grep "cnn" list.txt | news --urls-from-stdin --output-format=csv
-$ news --url=file:///path/to/file.html --output-format=json
-$ news --url=https://lemonde.fr/... --language=fr --skip-nlp --output-format=text
+$ gnews --url=file:///path/to/file.html --output-format=json
+$ gnews --url=https://lemonde.fr/... --language=fr --skip-nlp --output-format=text
 
 # beyond newspaper4k
-$ news article -of jsonl -t 8 $(cat urls.txt) | jq -r .title
-$ news -u https://example.com/story -of pretty
+$ gnews article -of jsonl -t 8 $(cat urls.txt) | jq -r .title
+$ gnews -u https://example.com/story -of pretty
 $ curl -s https://example.com/story | newspaper -hf - -u https://example.com/story
-$ news build https://www.theguardian.com --download --db news.db -of text > /dev/null
-$ news db list --db news.db -q "climate" --since 2026-12-01
+$ gnews build https://www.theguardian.com --download --db news.db -of text > /dev/null
+$ gnews db list --db news.db -q "climate" --since 2026-12-01
 ```

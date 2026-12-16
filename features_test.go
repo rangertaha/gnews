@@ -3,7 +3,6 @@
 package newspaper
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -209,46 +208,6 @@ func TestFileURLDownload(t *testing.T) {
 	}
 	if a.Title != "City Council Approves New Transit Plan" {
 		t.Errorf("Title = %q", a.Title)
-	}
-}
-
-func TestGoogleNewsURLs(t *testing.T) {
-	g := NewGoogleNewsSource(nil)
-	g.Period = "7d"
-	g.ExcludeWebsites = []string{"spam.example"}
-	u, err := g.FeedURL(GoogleNewsQuery{Keyword: "solar power", Site: "bbc.com"})
-	if err != nil || !strings.Contains(u, "/search?") || !strings.Contains(u, "q=solar+power+site%3Abbc.com+-site%3Aspam.example+when%3A7d") {
-		t.Errorf("search URL = %s, %v", u, err)
-	}
-	g.StartDate = time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
-	u, _ = g.FeedURL(GoogleNewsQuery{Keyword: "x"})
-	if !strings.Contains(u, "after%3A2026-01-02") || strings.Contains(u, "when%3A") {
-		t.Errorf("dated URL = %s", u)
-	}
-	if u, _ := g.FeedURL(GoogleNewsQuery{Topic: "science"}); !strings.Contains(u, "/headlines/section/topic/SCIENCE?") {
-		t.Errorf("topic URL = %s", u)
-	}
-	if u, _ := g.FeedURL(GoogleNewsQuery{Location: "New York"}); !strings.Contains(u, "/headlines/section/geo/New%20York?") {
-		t.Errorf("location URL = %s", u)
-	}
-	if _, err := g.FeedURL(GoogleNewsQuery{Topic: "gossip"}); err == nil {
-		t.Error("unknown topic accepted")
-	}
-	if !g.excluded("https://www.spam.example/") || g.excluded("https://ham.example/") {
-		t.Error("excluded()")
-	}
-
-	// Old-style ids embed the URL.
-	id := base64.RawURLEncoding.EncodeToString(append([]byte{0x08, 0x13, 0x22, 0x20}, []byte("https://pub.example/story-1")...))
-	if got := decodeGNewsID(id); got != "https://pub.example/story-1" {
-		t.Errorf("decodeGNewsID = %q", got)
-	}
-	reply := ")]}'\n\n" + `[["wrb.fr","Fbv4je","[\"garturlres\",\"https://pub.example/story-2\",1]",null,null,null,"generic"]]`
-	if got, err := parseBatchExecute(reply); err != nil || got != "https://pub.example/story-2" {
-		t.Errorf("parseBatchExecute = %q, %v", got, err)
-	}
-	if _, err := DecodeGoogleNewsURL(nil, "https://example.com/not-google"); err == nil {
-		t.Error("non-Google URL accepted")
 	}
 }
 

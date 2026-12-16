@@ -27,7 +27,7 @@ func configCommand() *cli.Command {
 	}
 	showFlags := append([]cli.Flag{
 		&cli.BoolFlag{Name: "overrides", Usage: "show only the settings clients changed"},
-		&cli.BoolFlag{Name: "file", Usage: "show the configuration file as written (the defaults)"},
+		&cli.BoolFlag{Name: "file", Usage: "show the file as written (the defaults)"},
 		&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "yaml", Usage: "yaml or json"},
 	}, serverFlags()...)
 	return &cli.Command{

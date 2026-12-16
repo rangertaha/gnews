@@ -71,8 +71,7 @@
 //
 // Beyond single articles, newspaper3k can point at a news *site* and discover
 // its sections and article links. That lives in source.go (the Source type),
-// built on category detection and RSS/Atom feed parsing. GoogleNewsSource
-// (gnews.go) finds articles through Google News instead.
+// built on category detection and RSS/Atom feed parsing.
 //
 // # Convenience functions
 //
@@ -98,7 +97,7 @@
 //	internal/nlp/              keyword & summary algorithms
 //	internal/urls/             URL classification helpers (is this an article?)
 //	internal/topics/           LDA topic modeling
-//	cmd/news/             the CLI and MCP server
+//	cmd/gnews/             the CLI and MCP server
 //	e2e/compare/               side-by-side benchmark against newspaper4k
 //
 // The internal/ packages are pure and side-effect free where possible: they

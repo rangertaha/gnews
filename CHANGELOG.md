@@ -23,19 +23,19 @@
 - Site jobs back off while idle: after a run that found no new links a job skips its next scheduled run, then 3, then 7, up to `idle_backoff` times its interval (default 8); a run that finds something resets it
 - A link's download stops at the end of the page's `<head>` when its `og:type` says it is not an article (service `articles.check_head`, on by default; library `Config.SkipNonArticles`, `ErrNotArticleHead`; `Config.MaxArticleAge` does the same by publish date). On a 22-site snapshot it stopped a third of the non-article pages, saving 0.6 GB of 2.6 GB, and dropped 0.2% of the news articles
 - Payload sizes in the metrics: `newspaper_fetch_bytes` (fetched pages, by kind) and `newspaper_api_request_bytes`/`newspaper_api_response_bytes` (API messages on the wire, by procedure, codec and compression); `FetchEvent.Bytes` in the library
-- The public HTTP/JSON address gzips answers over 1 KiB for clients that accept it, and `news` clients gzip what they send; a 50-article list shrinks by about 70%
-- Settings change on a running server: `news config set PATH=VALUE`, `news config reset PATH`, `news config` to show them, the `GetConfig`/`UpdateConfig` API calls, and the MCP tools `get_config` and `update_config`. The configuration file keeps the defaults, and changes are stored in the server's database and applied on top of it, at once and at every start. A change is checked whole before it applies, and settings read only at start are listed as waiting for a restart
+- The public HTTP/JSON address gzips answers over 1 KiB for clients that accept it, and `gnews` clients gzip what they send; a 50-article list shrinks by about 70%
+- Settings change on a running server: `gnews config set PATH=VALUE`, `gnews config reset PATH`, `gnews config` to show them, the `GetConfig`/`UpdateConfig` API calls, and the MCP tools `get_config` and `update_config`. The configuration file keeps the defaults, and changes are stored in the server's database and applied on top of it, at once and at every start. A change is checked whole before it applies, and settings read only at start are listed as waiting for a restart
 - Engine metrics: requests by kind of page, status and cache use; wait and request times; article outcomes; discovery lag; new items per feed check; link-score calibration; missing fields; extraction drift per site
 - Tracing: one trace per article through discover, queue, throttle, fetch, extract, enrich, save and match, sampled (`tracing.sample`, failures always), written as JSON lines (`tracing.file`) and sent as OTLP/HTTP JSON (`tracing.endpoint`)
 - `Config.OnFetch` reports every page fetch (kind, status, cache use, wait and request time)
 - `notify.enabled: false` turns every notification off; watch matches are still recorded and listed
 - Saved articles expire after `articles.ttl` (default 90 days; "off" keeps them), except starred ones and those a watch matched (`keep_starred`, `keep_matched`)
-- Watches from clients: `news watches add/update/remove`, the `AddWatch`, `UpdateWatch` and `DeleteWatch` calls and the `add_watch`, `update_watch` and `remove_watch` MCP tools keep watches in the server's database, in force at once
+- Watches from clients: `gnews watches add/update/remove`, the `AddWatch`, `UpdateWatch` and `DeleteWatch` calls and the `add_watch`, `update_watch` and `remove_watch` MCP tools keep watches in the server's database, in force at once
 - Watches follow IPTC Media Topics (by label or code, narrower topics included) and named entities (`Name` or `TYPE:Name`) as well as keywords and regexes
 - News sources form one queue by due time kept in the database: each is crawled again after `max_interval / (1 + 4 × score)`, between `sources.min_interval` (15m) and `sources.max_interval` (24h); the sources job looks for due ones every 5 minutes
 - Sites that are down: three timeouts, connection errors, 5xx or 429 in a row pause a site for a minute (doubling per outage, up to 30 minutes), and its queued links wait without a request or a used retry; a site job whose start page fails runs again after 1, 2, 4, 8 and 16 minutes. Pages and feeds on a site that is down are kept and checked at least daily for `retry.give_up_after` (default 30 days) instead of being given up on after a few errors. `newspaper_site_outages_total` counts the pauses
 - Requests to one site are spaced by `politeness.delay` plus a random wait up to `politeness.delay_jitter` (default half the delay), so a site sees no fixed beat; library: `HostThrottle.Jitter`
-- News sources are ranked in the database: each crawl updates a site's running averages of saved articles, watch matches and crawls that worked, and its score; the sources job crawls the highest first, and `news sources list`, `ListSources` and the client show the ranking. Runs record `matched`, the saved articles a watch matched
+- News sources are ranked in the database: each crawl updates a site's running averages of saved articles, watch matches and crawls that worked, and its score; the sources job crawls the highest first, and `gnews sources list`, `ListSources` and the client show the ranking. Runs record `matched`, the saved articles a watch matched
 - Breaking news first: a link's freshness bonus is 0.7 when just listed and halves every three hours, instead of a flat bonus for anything from the last two days
 - News search providers, as plugins: `SearchProvider`, `RegisterSearchProvider`, `SearchNews`, `CheckSearchQuery` and `Publishers`. Google News is the default provider, `google-news`; GDELT (`gdelt`, the GDELT Project's free DOC 2.0 API) is the second
 - `newspaper search [WORDS]` with `--provider`, replacing `newspaper gnews` (kept as a hidden alias); `--publishers` lists the news sites the results come from, most stories first; `newspaper providers` lists the providers
@@ -59,7 +59,7 @@
 - Fixed: author boxes, comment forms and comment areas were kept as article text by the learned extractor (Dragnet learning set F1 0.875 → 0.886)
 - Fixed: entity counts and topic and embedding passes "since" a time compared stored times as text, so on machines not on UTC they dropped or added hours of articles; a re-saved article now refreshes its story's metrics; a story written over an existing one keeps its creation time and metrics; ties between stories go to the most recently active; `ListEntities` accepts lower-case types, rejects unknown ones and no longer doubles a `TYPE:` prefix; the HTTP cache is pruned daily in a long-running service, and a body over the size limit is passed through whole instead of cut
 - Fixed: a reader comment longer than the article could be taken for the article body; prose inside comment containers (`#comments`, `.commentlist`, `li#comment-123`, Disqus) no longer counts when choosing the body, unless comments are all the page has (Dragnet learning set F1 0.858 → 0.875)
-- Querying by named entity: `news db list --entity NAME` (a name, an alias or `TYPE:name`), `news db entities [TEXT]` to look one up; the API's `ListArticles` takes `entity`, and new `ListStories`, `GetStory` and `ListEntities` RPCs (on the local socket and the public HTTP API) return stories with their metrics, sources, IPTC topics and entities; the client library has `Stories`, `Story` and `Entities`; MCP gains `search_stories`, `get_story` and `find_entities`, and `search_saved_articles` takes `entity`
+- Querying by named entity: `gnews db list --entity NAME` (a name, an alias or `TYPE:name`), `gnews db entities [TEXT]` to look one up; the API's `ListArticles` takes `entity`, and new `ListStories`, `GetStory` and `ListEntities` RPCs (on the local socket and the public HTTP API) return stories with their metrics, sources, IPTC topics and entities; the client library has `Stories`, `Story` and `Entities`; MCP gains `search_stories`, `get_story` and `find_entities`, and `search_saved_articles` takes `entity`
 - One download queue for the whole service, the frontier: every running
   crawl hands it its ranked links, and `politeness.workers` downloaders
   (default 32) take the best link from any site that can take a request
@@ -108,7 +108,7 @@
   density heuristic finds under 150 characters, the learned extractor takes
   the element holding most of the page's prose. List items and table rows
   join the body only when under 30% of their words are links.
-- `news sources import FILE` (and the `ImportSources` API call) adds a list
+- `gnews sources import FILE` (and the `ImportSources` API call) adds a list
   of news sites to a server as candidates, listed but not crawled until
   approved. `deploy/news-sources.csv` ships 17,467 news sites (14,344
   enabled) from the gns spider catalogue.
@@ -122,14 +122,14 @@
 - Service crawls stop sending a site's links after `politeness.dry_streak`
   (default 12) in a row saved nothing, leaving the rest for the next run, so a
   site that yields nothing stops using requests.
-- Backfill: `news backfill SITE --since YYYY-MM-DD [--until ...]` (and
+- Backfill: `gnews backfill SITE --since YYYY-MM-DD [--until ...]` (and
   `build --since/--until`, `BuildOptions.Since/Until` in the library) reads a
   site's archive sitemaps for a past window and downloads only the stories
   dated inside it.
 - Named entities: entities found in saved articles are cleaned (leading sentence words and possessives stripped; placeholders, lower-case names and lone MISC words dropped) and kept in an `entities` table, linked to articles in `article_entities` with mention counts; `store.Query.Entity` lists the articles mentioning one. Each entity has a type, key, name, title, description, aliases (JSON) and meta (JSON), with times as RFC 3339 UTC text; keys drop dots and fold punctuation and spacing ("U.S." and "US" are one entity); queries take a name, an alias or `TYPE:name`. The schema is shared with newspaper-rs
 - Fixed: story first/last times were wrong outside UTC; two crawls saving the same event at once could create two stories (and notify twice); topic tagging could stall on old stories; a watch match only credited the first site to cover a story; the sitemap early stop counted links the build then dropped and skipped feed discovery on sites with none known; `ollama.every: off` crashed the service; deleting an article left its story, vectors and topics behind
 - HTTP cache: fetched pages are kept on disk (`~/.cache/newspaper/http`), served again while fresh (their `max-age`, capped at an hour) and revalidated with `If-None-Match`/`If-Modified-Since` once stale, so an unchanged page costs a 304; entries unused for a week are pruned. `http_cache:` in `service.yaml` and `Config.HTTPCache*` in the library control it
-- The CLI is now called `news` (`go install github.com/rangertaha/newspaper/cmd/news@latest`); the Go module, library, Docker image, data and config paths and `NEWSPAPER_*` variables keep their names
+- The CLI is now called `gnews` (`go install github.com/rangertaha/newspaper/cmd/news@latest`); the Go module, library, Docker image, data and config paths and `NEWSPAPER_*` variables keep their names
 - Stories: every saved article joins a story (one from the last two days whose title shares most of its words, else a new one), and each story keeps metrics recomputed as articles join: articles, sites, languages, words, first and last seen, articles per hour and watch matches. Watches still match the articles' text, but each watch notifies once per story, not once per article
 - Topics: with `ollama: {url: http://localhost:11434}` in `service.yaml`, the service embeds new articles with a local Ollama model (default `nomic-embed-text`) every 10 minutes and tags each with its closest [IPTC Media Topics](https://iptc.org/standards/media-topics/) (a top-level topic, and a narrower one when it scores at least `min_score`), stored in `article_topics`; each story is tagged with its `story_topics` (default 5) closest topics, ranked; the taxonomy (1,059 topics, labels in English, French, German and Spanish) is built in and embedded once
 - Stories: the store keeps AI-written summary stories in their own `stories` table, linked to the articles they summarise in `story_sources`, and article embeddings in `article_vectors` (little-endian float32 blobs, per model)
@@ -169,6 +169,16 @@
 
 ### Changed
 
+- Notifications of watch matches are off by default (`notify.enabled: true`
+  turns them on); matches are recorded either way.
+- News search is gone: `gnews search`, `gnews providers`, the reader's
+  `:find`, the MCP tool `search_news` with the `news_briefing` and
+  `compare_coverage` prompts, and the Google News and GDELT back ends. A
+  server finds sites by crawling, feeds, sitemaps and `gnews sources add`.
+- Help output fits in 80 columns.
+- The command is `gnews` (it was `news`), built from `cmd/gnews`; `gnews server`
+  runs the service (`serve` still works). Its subcommands and options are the
+  ones newspaper-rs's `rnews` has.
 - Database tables and columns have one-word names, shared with newspaper-rs
   (`mentions`, `names`, `topics`, `vectors`, `members`, `sites`, `runs`…;
   `created`, `updated`, `published`…). Article, story and entity topics share

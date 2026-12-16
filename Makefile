@@ -1,7 +1,7 @@
 # newspaper build and quality targets
 
-BINARY      := news
-PKG         := ./cmd/news
+BINARY      := gnews
+PKG         := ./cmd/gnews
 VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS     := -ldflags "-X github.com/rangertaha/newspaper.version=$(VERSION)"
 GOFILES     := $(shell find . -name '*.go' -not -path './vendor/*')
@@ -102,12 +102,13 @@ compare: $(COMPARE_PY)
 		go test -tags compare -count=1 -v ./e2e/compare
 	@echo "report: $(COMPARE_REPORT)"
 
-## compare-live: also benchmark live pages (URLS=file, default: fresh Google News picks)
+## compare-live: also benchmark live pages (URLS=file, default: fresh links from eight news sites)
 compare-live: $(COMPARE_PY) build
 	@urls="$(if $(URLS),$(abspath $(URLS)))"; if [ -z "$$urls" ]; then \
 		urls=$(CURDIR)/bin/compare-urls.txt; : > $$urls; \
-		for t in WORLD NATION BUSINESS TECHNOLOGY SCIENCE HEALTH SPORTS ENTERTAINMENT; do \
-			./bin/$(BINARY) gnews --topic $$t -n 4 -of text >> $$urls || true; \
+		for s in https://apnews.com https://www.bbc.com/news https://www.theguardian.com/international https://www.npr.org \
+			https://www.aljazeera.com https://www.dw.com/en https://www.france24.com/en https://www.cbc.ca/news; do \
+			./bin/$(BINARY) build $$s -n 4 -of text >> $$urls || true; \
 		done; sort -u -o $$urls $$urls; \
 	fi; \
 	NEWSPAPER4K_PYTHON=$(abspath $(COMPARE_PY)) NEWSPAPER_COMPARE_URLS=$$urls NEWSPAPER_COMPARE_REPORT=$(COMPARE_REPORT) NEWSPAPER_COMPARE_JSON=$(COMPARE_JSON) \

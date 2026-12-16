@@ -22,7 +22,7 @@ import (
 )
 
 // The mcp command serves the library as Model Context Protocol tools, so that
-// AI agents can read news articles, crawl sites and search Google News.
+// AI agents can read news articles, crawl sites and read what servers saved.
 
 func mcpCommand() *cli.Command {
 	flags := []cli.Flag{
@@ -243,7 +243,7 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store, pool 
 	srv := mcp.NewServer(&mcp.Implementation{Name: "newspaper", Title: "Newspaper", Version: newspaper.Version()}, &mcp.ServerOptions{
 		Instructions: "Tools for reading news on the web. extract_article returns an article's clean text and " +
 			"metadata without the page's navigation and ads. To find articles, use discover_source for a " +
-			"known site or, with newspaper servers, search_news for a subject, then extract_articles on the URLs you want.",
+			"known site, then extract_articles on the URLs you want; with newspaper servers, search_saved_articles finds what they have saved.",
 	})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(true)}
 	offline := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)}

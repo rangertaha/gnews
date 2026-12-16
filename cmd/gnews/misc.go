@@ -56,9 +56,9 @@ func topicsCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "topics",
 		Usage: "the IPTC topics of an article or a site (--url), or the latent topics (LDA) across several articles",
-		UsageText: "news topics -u URL         the IPTC Media Topics closest to one article\n" +
-			"news topics -u DOMAIN      crawl the site; its topics across its articles\n" +
-			"news topics URL URL...     latent topics (LDA) across the articles",
+		UsageText: "gnews topics -u URL         the IPTC Media Topics closest to one article\n" +
+			"gnews topics -u DOMAIN      crawl the site; its topics across its articles\n" +
+			"gnews topics URL URL...     latent topics (LDA) across the articles",
 		ArgsUsage: "URL...",
 		Flags:     append(flags, networkFlags()...),
 		Action: func(ctx context.Context, cmd *cli.Command) error {

@@ -90,7 +90,6 @@ const (
 	promptNone    promptKind = iota
 	promptFilter             // "/": search words and site:, lang:, since:
 	promptFetch              // "a": add an article by URL
-	promptFind               // ":find": search the news, save the results
 	promptCommand            // ":": a command line
 )
 
@@ -935,16 +934,6 @@ func (m *Model) submit(kind promptKind, value string) tea.Cmd {
 			a, err := m.b.Fetch(m.ctx, value)
 			return fetchedMsg{a, err}
 		}
-	case promptFind:
-		if value == "" {
-			return nil
-		}
-		what := "Find “" + value + "”"
-		m.busy = what + " …"
-		return func() tea.Msg {
-			run, n, err := m.b.Find(m.ctx, value)
-			return collectedMsg{what: what, run: run, newSources: n, err: err}
-		}
 	}
 	return nil
 }
@@ -968,11 +957,6 @@ func (m *Model) command(line string) tea.Cmd {
 			return m.startPrompt(promptFetch, "URL: ", "")
 		}
 		return m.submit(promptFetch, arg)
-	case "f", "find", "gnews", "news":
-		if arg == "" {
-			return m.startPrompt(promptFind, "Find news: ", "")
-		}
-		return m.submit(promptFind, arg)
 	case "s", "search", "filter":
 		return m.submit(promptFilter, arg)
 	case "noh", "nohlsearch", "clear":
@@ -1298,8 +1282,8 @@ func (m *Model) tableView(w int) string {
 		case m.filterActive():
 			return dim.Render("  No articles match. Press esc to clear the filters.")
 		default:
-			return dim.Render(wrapIndent("No articles yet. Type :e URL to add one, or :find WORDS to search the news; "+
-				"the server then crawls their sites too.", w-2, "  "))
+			return dim.Render(wrapIndent("No articles yet. Type :e URL to add one; "+
+				"the server then crawls its site too.", w-2, "  "))
 		}
 	}
 	c := m.columns(w)
@@ -1592,7 +1576,7 @@ var helpKeys = [][2]string{
 	{"", "Everywhere"},
 	{"1 2 3 gt gT", "articles / sites / servers; next / previous"},
 	{"/", "search: words, site:, lang:, since:YYYY-MM-DD"},
-	{":", "command line: :q, :e URL, :find WORDS, :server NAME"},
+	{":", "command line: :q, :e URL, :server NAME"},
 	{"a", "add an article by URL"},
 	{"z", "summary mode: summaries only"},
 	{"? F1", "this help"},

@@ -191,7 +191,7 @@ func dbCommand() *cli.Command {
 				ArgsUsage: "[TEXT]",
 				Description: "With TEXT, the entities whose name or an alias contains it (TYPE:text narrows the type, e.g.\n" +
 					"PERSON:thune); without, the most mentioned. Then list an entity's articles with\n" +
-					"news db list --entity NAME.",
+					"gnews db list --entity NAME.",
 				Flags: withDB(
 					&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Usage: "PERSON, ORG, LOCATION or MISC"},
 					&cli.StringFlag{Name: "since", Usage: "without TEXT: mentions saved on or after `YYYY-MM-DD` (default: a week ago)"},

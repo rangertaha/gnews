@@ -15,10 +15,10 @@ import (
 
 func newApp() *cli.Command {
 	app := &cli.Command{
-		Name:  "news",
+		Name:  "gnews",
 		Usage: "download news articles and extract their text, metadata and keywords",
-		UsageText: "news [options] --url URL | --urls-from-file FILE | --urls-from-stdin\n" +
-			"news <command> [options] [arguments...]",
+		UsageText: "gnews [options] --url URL | --urls-from-file FILE | --urls-from-stdin\n" +
+			"gnews <command> [options] [arguments...]",
 		Description: "Run with --url, --urls-from-file or --urls-from-stdin to extract articles\n" +
 			"(the same interface as newspaper4k's `python -m newspaper`), or use one of\n" +
 			"the commands below.",
@@ -31,9 +31,6 @@ func newApp() *cli.Command {
 			articleCommand(),
 			buildCommand(),
 			backfillCommand(),
-			searchCommand("search", false),
-			searchCommand("gnews", true),
-			providersCommand(),
 			sourcesCommand(),
 			feedsCommand(),
 			watchesCommand(),
@@ -68,7 +65,7 @@ func setUsageHandler(c *cli.Command) {
 func networkFlags() []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{Name: "browser-user-agent", Aliases: []string{"ua"}, Usage: "User-Agent: random (a current browser's, per site; default), legacy (an older browser's, from uagent), named (newspaper-go/<version>), or a string"},
-		&cli.StringFlag{Name: "proxy", Usage: "proxy URL, e.g. http://10.10.1.1:8080 or socks5://host:1080"},
+		&cli.StringFlag{Name: "proxy", Usage: "proxy URL (http://host:port or socks5://host:port)"},
 		&cli.IntFlag{Name: "request-timeout", Value: 20, Usage: "per-request timeout in `SECONDS`"},
 		&cli.StringFlag{Name: "cookies", Usage: "cookies to send: \"name=value; name2=value2\""},
 		&cli.StringSliceFlag{Name: "header", Aliases: []string{"H"}, Usage: "extra request header \"Name: value\" (repeatable)"},

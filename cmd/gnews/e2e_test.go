@@ -33,7 +33,7 @@ type result struct {
 func runCLI(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
 	var out, errb bytes.Buffer
-	code := run(context.Background(), append([]string{"news"}, args...), strings.NewReader(stdin), &out, &errb)
+	code := run(context.Background(), append([]string{"gnews"}, args...), strings.NewReader(stdin), &out, &errb)
 	return result{code, out.String(), errb.String()}
 }
 
@@ -436,55 +436,6 @@ func TestBuild(t *testing.T) {
 	})
 }
 
-func TestSearch(t *testing.T) {
-	t.Setenv("NEWSPAPER_CLIENT_CONFIG", filepath.Join(t.TempDir(), "client.yaml"))
-	feed := `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
-<item><title>Transit plan approved</title><link>https://news.google.com/rss/articles/a</link>
-<source url="https://www.citypaper.example">City Paper</source></item>
-<item><title>Transit fares frozen</title><link>https://news.google.com/rss/articles/b</link>
-<source url="https://citypaper.example">City Paper</source></item>
-<item><title>Bus lanes open</title><link>https://news.google.com/rss/articles/c</link>
-<source url="https://herald.example">Herald</source></item></channel></rss>`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(feed))
-	}))
-	t.Cleanup(srv.Close)
-	old := newspaper.GoogleNewsBaseURL
-	newspaper.GoogleNewsBaseURL = srv.URL + "/rss"
-	t.Cleanup(func() { newspaper.GoogleNewsBaseURL = old })
-
-	r := runCLI(t, "", "search", "transit", "--keep-links")
-	mustOK(t, r)
-	if !strings.Contains(r.stdout, "Transit plan approved\n  City Paper") {
-		t.Errorf("search = %q", r.stdout)
-	}
-	r = runCLI(t, "", "search", "transit", "--publishers")
-	mustOK(t, r)
-	if !strings.HasPrefix(r.stdout, "   2  citypaper.example") || !strings.Contains(r.stdout, "herald.example") {
-		t.Errorf("publishers = %q", r.stdout)
-	}
-	r = runCLI(t, "", "gnews", "--keyword", "transit", "--no-decode", "-of", "text") // the old name
-	mustOK(t, r)
-	if len(strings.Fields(r.stdout)) != 3 {
-		t.Errorf("gnews = %q", r.stdout)
-	}
-	for _, args := range [][]string{
-		{"search", "--start-date", "yesterday"},
-		{"search", "x", "--keyword", "y"},
-		{"search", "x", "--provider", "gdelt", "--topic", "SCIENCE"},
-		{"search", "--provider", "nope", "x"},
-	} {
-		if r := runCLI(t, "", args...); r.code != exitUsage {
-			t.Errorf("%v: exit %d, want %d (%s)", args, r.code, exitUsage, r.stderr)
-		}
-	}
-	r = runCLI(t, "", "providers")
-	mustOK(t, r)
-	if !strings.Contains(r.stdout, "google-news (default) — Google News") || !strings.Contains(r.stdout, "gdelt — GDELT") {
-		t.Errorf("providers = %q", r.stdout)
-	}
-}
-
 func TestOfflineCommands(t *testing.T) {
 	html, err := os.ReadFile("../../testdata/article.html")
 	if err != nil {
@@ -548,18 +499,7 @@ func TestTopics(t *testing.T) {
 	}
 }
 
-func TestSearchSaveAndSources(t *testing.T) {
-	base := site(t)
-	feed := `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>
-<item><title>Transit plan approved</title><link>` + base + testsite.TransitPath + `</link>
-<source url="https://www.citypaper.example">City Paper</source></item></channel></rss>`
-	rss := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(feed))
-	}))
-	t.Cleanup(rss.Close)
-	old := newspaper.GoogleNewsBaseURL
-	newspaper.GoogleNewsBaseURL = rss.URL + "/rss"
-	t.Cleanup(func() { newspaper.GoogleNewsBaseURL = old })
+func TestSourcesCommands(t *testing.T) {
 	url, _ := newsServer(t)
 	conf := filepath.Join(t.TempDir(), "client.yaml")
 	if err := os.WriteFile(conf, []byte("servers: [{name: home, url: '"+url+"'}]\n"), 0o600); err != nil {
@@ -567,21 +507,11 @@ func TestSearchSaveAndSources(t *testing.T) {
 	}
 	t.Setenv("NEWSPAPER_CLIENT_CONFIG", conf)
 
-	r := runCLI(t, "", "search", "transit", "--keep-links", "--save")
-	mustOK(t, r)
-	if !strings.Contains(r.stdout, "Transit plan approved") || !strings.Contains(r.stderr, "home: saved 1 of 1 articles") ||
-		!strings.Contains(r.stderr, "1 new, 1 crawled") {
-		t.Errorf("search --save: %q %q", r.stdout, r.stderr)
-	}
-	r = runCLI(t, "", "sources")
+	mustOK(t, runCLI(t, "", "sources", "add", "https://www.citypaper.example/"))
+	r := runCLI(t, "", "sources")
 	mustOK(t, r)
 	if !strings.Contains(r.stdout, "citypaper.example") || !strings.Contains(r.stdout, "jobs.example") {
 		t.Errorf("sources = %q", r.stdout)
-	}
-	r = runCLI(t, "", "watches")
-	mustOK(t, r)
-	if !strings.Contains(r.stdout, "transit") || !strings.Contains(r.stdout, "      1  ") {
-		t.Errorf("watches = %q", r.stdout)
 	}
 	mustOK(t, runCLI(t, "", "sources", "pause", "citypaper.example"))
 	r = runCLI(t, "", "sources", "list", "--status", "paused", "-of", "text")
@@ -618,7 +548,8 @@ func TestSearchSaveAndSources(t *testing.T) {
 		{"sources", "schedule", "wire.example"},
 		{"sources", "list", "--status", "asleep"},
 		{"sources", "list", "--server", "nope"},
-		{"search", "x", "--save", "--publishers"},
+		{"search", "x"},
+		{"providers"},
 	} {
 		if r := runCLI(t, "", args...); r.code == 0 {
 			t.Errorf("%v: want a failure", args)

@@ -58,19 +58,3 @@ func TestUTF8IsKeptWhenMislabelled(t *testing.T) {
 		t.Errorf("valid UTF-8 was re-decoded: %q", got)
 	}
 }
-
-func TestGoogleNewsPeriodValidated(t *testing.T) {
-	g := NewGoogleNewsSource(nil)
-	for _, p := range []string{"7x", "banana", "0d", "-1d", "7"} {
-		g.Period = p
-		if _, err := g.FeedURL(GoogleNewsQuery{Keyword: "x"}); err == nil {
-			t.Errorf("period %q accepted", p)
-		}
-	}
-	for _, p := range []string{"12h", "7d", "1m", "2y"} {
-		g.Period = p
-		if _, err := g.FeedURL(GoogleNewsQuery{Keyword: "x"}); err != nil {
-			t.Errorf("period %q: %v", p, err)
-		}
-	}
-}
