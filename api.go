@@ -80,7 +80,7 @@ func Hot(cfg *Config) ([]string, error) {
 	if cfg == nil {
 		cfg = DefaultConfig()
 	}
-	r, err := newFetcher(feedConfig(cfg)).fetch(TrendingURL)
+	r, err := newFetcherFor(feedConfig(cfg), "search").fetch(TrendingURL)
 	if err != nil {
 		return nil, err
 	}

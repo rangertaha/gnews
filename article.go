@@ -185,7 +185,7 @@ func (a *Article) fetch(rawURL string) (html, finalURL string, history []string,
 			cfg = cfg.Clone()
 			cfg.IgnoreRobotsTxt = true
 		}
-		r, err := newFetcher(cfg).fetch(rawURL)
+		r, err := newFetcherFor(cfg, "article").fetch(rawURL)
 		if err != nil {
 			return "", "", nil, err
 		}

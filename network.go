@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/gocolly/colly/v2"
 
@@ -57,15 +58,32 @@ type fetchResult struct {
 //
 // fetcher is the default Downloader. Callers can swap in their own by setting
 // Config.Downloader (e.g. a cache, a fixture loader, or a headless browser).
+// FetchEvent is one page fetch, as Config.OnFetch sees it.
+type FetchEvent struct {
+	URL      string
+	FinalURL string // after redirects
+	// Kind is what the page was fetched as: homepage, section, feed,
+	// sitemap, robots or article.
+	Kind   string
+	Status int    // HTTP status, 0 when none came back
+	Cache  string // "hit", "revalidated", or "" when fetched from the site
+	Start  time.Time
+	Wait   time.Duration // waiting for the site's turn (politeness)
+	Took   time.Duration // the request itself, after the wait
+	Err    error
+}
+
 type fetcher struct {
-	cfg *Config
+	cfg  *Config
+	kind string // what the page is fetched as, for Config.OnFetch
 	// fresh asks for the page itself, never a cached copy (Cache-Control:
 	// no-cache), as a browser reload does: a site's start page is fetched
 	// so, since a remembered 404 or a stale copy of it would hide the site.
 	fresh bool
 }
 
-func newFetcher(cfg *Config) *fetcher { return &fetcher{cfg: cfg} }
+// newFetcherFor returns a fetcher for a page of kind (see FetchEvent.Kind).
+func newFetcherFor(cfg *Config, kind string) *fetcher { return &fetcher{cfg: cfg, kind: kind} }
 
 // newCollector builds a Colly collector configured from cfg. A fresh collector
 // per fetch keeps per-request callbacks from colliding across concurrent
@@ -115,6 +133,40 @@ func (f *fetcher) Download(rawURL string) (html, finalURL string, err error) {
 }
 
 func (f *fetcher) fetch(rawURL string) (*fetchResult, error) {
+	if f.cfg.OnFetch == nil {
+		res, _, err := f.fetchPage(rawURL)
+		return res, err
+	}
+	ev := FetchEvent{URL: rawURL, Kind: f.kind, Start: time.Now()}
+	if ev.Kind == "" {
+		ev.Kind = "page"
+	}
+	res, t, err := f.fetchPage(rawURL)
+	ev.Wait, ev.Took, ev.Cache, ev.Err = t.wait, t.took, t.cache, err
+	if res != nil {
+		ev.FinalURL, ev.Status = res.FinalURL, res.StatusCode
+	}
+	var he *HTTPError
+	if errors.As(err, &he) {
+		ev.Status = he.StatusCode
+	}
+	f.cfg.OnFetch(ev)
+	return res, err
+}
+
+// fetchTimes is how a fetch went, for Config.OnFetch.
+type fetchTimes struct {
+	wait, took time.Duration
+	cache      string
+}
+
+func (f *fetcher) fetchPage(rawURL string) (*fetchResult, fetchTimes, error) {
+	var t fetchTimes
+	res, err := f.fetchInto(rawURL, &t)
+	return res, t, err
+}
+
+func (f *fetcher) fetchInto(rawURL string, t *fetchTimes) (*fetchResult, error) {
 	if err := checkFetchURL(rawURL); err != nil {
 		return nil, err
 	}
@@ -149,6 +201,7 @@ func (f *fetcher) fetch(rawURL string) (*fetchResult, error) {
 		res.HTML = string(r.Body)
 		res.FinalURL = r.Request.URL.String()
 		res.StatusCode = r.StatusCode
+		t.cache = strings.ToLower(r.Headers.Get("X-Newspaper-Cache"))
 		if !f.cfg.AllowBinaryContent && isBinary(r.Headers.Get("Content-Type"), r.Body) {
 			fetchErr = fmt.Errorf("fetch %s: %w (%s)", rawURL, ErrBinaryContent, r.Headers.Get("Content-Type"))
 		}
@@ -163,12 +216,19 @@ func (f *fetcher) fetch(rawURL string) (*fetchResult, error) {
 		fetchErr = e
 	})
 
+	waitFrom := time.Now()
 	release := f.cfg.Throttle.acquire(rawURL)
 	defer release()
-	if err := c.Visit(rawURL); err != nil {
+	t.wait = time.Since(waitFrom)
+	reqFrom := time.Now()
+	err := c.Visit(rawURL)
+	if err == nil {
+		c.Wait()
+	}
+	t.took = time.Since(reqFrom)
+	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", rawURL, err)
 	}
-	c.Wait()
 
 	if fetchErr != nil {
 		return nil, fetchErr
@@ -185,7 +245,7 @@ func (f *fetcher) fetch(rawURL string) (*fetchResult, error) {
 			if next != res.FinalURL && canFollow(res.FinalURL, next) {
 				cfg := f.cfg.Clone()
 				cfg.FollowMetaRefresh = false // follow at most one hop
-				nr, err := newFetcher(cfg).fetch(next)
+				nr, err := newFetcherFor(cfg, f.kind).fetch(next)
 				if err != nil {
 					return nil, err
 				}

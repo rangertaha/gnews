@@ -45,9 +45,26 @@ var ErrNotFeed = errors.New("newspaper: not a feed")
 // set, come from the previous FeedResult: the server can then answer 304,
 // and NotModified is set. It sends the User-Agent cfg chooses for the
 // feed's host, as page requests do.
-func FetchFeed(ctx context.Context, feedURL, etag, lastModified string, cfg *Config) (*FeedResult, error) {
+func FetchFeed(ctx context.Context, feedURL, etag, lastModified string, cfg *Config) (res *FeedResult, err error) {
 	if cfg == nil {
 		cfg = DefaultConfig()
+	}
+	ev := FetchEvent{URL: feedURL, FinalURL: feedURL, Kind: "feed", Start: time.Now()}
+	release := cfg.Throttle.acquire(feedURL)
+	defer release()
+	ev.Wait = time.Since(ev.Start)
+	if cfg.OnFetch != nil {
+		reqFrom := time.Now()
+		defer func() {
+			ev.Took, ev.Err = time.Since(reqFrom), err
+			if res != nil {
+				ev.Status = res.Status
+				if res.NotModified {
+					ev.Cache = "revalidated"
+				}
+			}
+			cfg.OnFetch(ev)
+		}()
 	}
 	if cfg.RequestTimeout > 0 {
 		var cancel context.CancelFunc
@@ -71,7 +88,7 @@ func FetchFeed(ctx context.Context, feedURL, etag, lastModified string, cfg *Con
 		return nil, fmt.Errorf("fetch %s: %w", feedURL, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	res := &FeedResult{Status: resp.StatusCode, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}
+	res = &FeedResult{Status: resp.StatusCode, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}
 	if resp.StatusCode == http.StatusNotModified {
 		res.NotModified = true
 		if res.ETag == "" {

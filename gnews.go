@@ -150,7 +150,7 @@ func (g *GoogleNewsSource) Build(q GoogleNewsQuery) error {
 	if err != nil {
 		return err
 	}
-	r, err := newFetcher(feedConfig(g.cfg)).fetch(feedURL)
+	r, err := newFetcherFor(feedConfig(g.cfg), "search").fetch(feedURL)
 	if err != nil {
 		return err
 	}

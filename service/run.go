@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/internal/learn"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -93,7 +94,9 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	if j.Language != "" {
 		cfg.Language = j.Language
 	}
+	discoverFrom := time.Now()
 	arts, err := s.discover(j, cfg)
+	discoverTo := time.Now()
 	if err != nil {
 		if c := cause(err); c == "blocked" {
 			s.blockHost(j.Site, err)
@@ -142,8 +145,12 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	}
 	now := s.now()
 	for _, a := range todo {
+		queued := time.Now()
 		s.frontier.submit(tasks, a.URL, s.priority(a, now), func() {
 			h := host(a.URL)
+			tr := s.tracer.start(a.URL, h, discoverFrom)
+			tr.span("discover", discoverFrom, discoverTo, nil)
+			tr.span("queue_wait", queued, time.Now(), nil)
 			mu.Lock()
 			skip := blocked[h] || stopped || ctx.Err() != nil
 			if skip {
@@ -153,7 +160,11 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			if skip {
 				return
 			}
+			score := s.links.Score(learn.LinkFeatures(a.URL, a.Listed, now))
 			saved, matched, err := s.fetchAndSave(ctx, j, a)
+			outcome := articleOutcome(saved, err)
+			s.metrics.engine.articleDone(outcome, score)
+			tr.finish(outcome, err != nil && outcome != "not_article" && outcome != "host_down")
 			if errors.Is(err, errHostDown) {
 				mu.Lock()
 				rec.Skipped++ // put off until the site is back
@@ -407,7 +418,10 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 	if err != nil {
 		return false, s.fail(j, a, err)
 	}
-	if err := a.Parse(); err != nil {
+	tr := s.tracer.lookup(a.URL)
+	var perr error
+	tr.step("extract", func() { perr = a.Parse() })
+	if err := perr; err != nil {
 		return false, s.fail(j, a, err)
 	}
 	if !a.IsValidBody() && !paywalledStory(a) {
@@ -417,16 +431,21 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 	s.keepForTraining(a, "sample")
 	s.autoLabel(a)
 	if *j.NLP {
-		if err := a.NLP(); err != nil {
-			return false, s.fail(j, a, err)
+		var nerr error
+		tr.step("enrich", func() { nerr = a.NLP() })
+		if nerr != nil {
+			return false, s.fail(j, a, nerr)
 		}
 	}
-	saved, err := s.store.SaveArticle(a)
-	if err != nil {
-		return false, fmt.Errorf("saving %s: %w", a.URL, err)
+	var saved *store.Article
+	var err2 error
+	tr.step("save", func() { saved, err2 = s.store.SaveArticle(a) })
+	if err2 != nil {
+		return false, fmt.Errorf("saving %s: %w", a.URL, err2)
 	}
-	*matched = s.matchSaved(a, saved)
+	tr.step("match", func() { *matched = s.matchSaved(a, saved) })
 	s.metrics.saved.WithLabelValues(j.Name).Inc()
+	s.metrics.engine.saved(a, host(a.URL), s.now())
 	if err := s.store.ClearFailure(a.URL); err != nil {
 		s.log.Warn("cannot clear failure", "url", a.URL, "err", err)
 	}
@@ -434,6 +453,34 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 }
 
 var errNotArticle = errors.New("page is not a full article")
+
+// articleOutcome names what an article fetch came to, for
+// article_outcomes_total: new, host_down, or the error's cause.
+func articleOutcome(saved bool, err error) string {
+	switch {
+	case saved:
+		return "new"
+	case errors.Is(err, errHostDown):
+		return "host_down"
+	case err != nil:
+		return cause(err)
+	}
+	return "not_saved"
+}
+
+// onFetch is every fetch's report (newspaper.Config.OnFetch).
+func (s *Service) onFetch(ev newspaper.FetchEvent) {
+	s.metrics.engine.fetched(ev)
+	if tr := s.tracer.lookup(ev.URL); tr != nil {
+		cache := ev.Cache
+		if cache == "" {
+			cache = "miss"
+		}
+		reqFrom := ev.Start.Add(ev.Wait)
+		tr.span("throttle_wait", ev.Start, reqFrom, map[string]string{"page_type": ev.Kind})
+		tr.span("fetch", reqFrom, reqFrom.Add(ev.Took), map[string]string{"page_type": ev.Kind, "cache": cache})
+	}
+}
 
 // fail records a failed URL and when to try it again, and returns err.
 func (s *Service) fail(j Job, a *newspaper.Article, err error) error {

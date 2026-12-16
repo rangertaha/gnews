@@ -44,6 +44,8 @@ type Config struct {
 	Defaults   JobOptions `yaml:"defaults"`
 	Sources    Sources    `yaml:"sources"`
 	Feeds      Feeds      `yaml:"feeds"`
+	Articles   Articles   `yaml:"articles"`
+	Tracing    Tracing    `yaml:"tracing"`
 	HTTPCache  HTTPCache  `yaml:"http_cache"`
 	Ollama     Ollama     `yaml:"ollama"`
 	Watches    []Watch    `yaml:"watches"`
@@ -149,6 +151,21 @@ type Job struct {
 
 // Feeds configures the feeds (RSS, Atom, JSON Feed) the service saves
 // from crawls or is given, each checked on its own schedule.
+// Articles sets how long saved articles are kept.
+type Articles struct {
+	// TTL removes an article this long after it was first saved, with its
+	// story links, topics, vectors and entity mentions (default 90d, about
+	// three months; "off" keeps them all).
+	TTL Duration `yaml:"ttl"`
+	// KeepStarred keeps starred articles past the TTL (default true).
+	KeepStarred *bool `yaml:"keep_starred"`
+	// KeepMatched keeps articles a watch matched past the TTL (default
+	// true).
+	KeepMatched *bool `yaml:"keep_matched"`
+	// Sweep is how often expired articles are looked for (default 1h).
+	Sweep Duration `yaml:"sweep"`
+}
+
 type Feeds struct {
 	// Check is how often the due feeds are looked for (default 1m; "off"
 	// stops checking feeds).
@@ -408,8 +425,30 @@ func (c *Config) setDefaults() {
 	if c.OverdueAtOnce == 0 {
 		c.OverdueAtOnce = 32
 	}
+	if c.Notify.Enabled == nil {
+		t := true
+		c.Notify.Enabled = &t
+	}
 	if c.Notify.MaxPerHour == 0 {
 		c.Notify.MaxPerHour = 30
+	}
+	if c.Tracing.Sample == 0 {
+		c.Tracing.Sample = 0.01
+	}
+	ar := &c.Articles
+	if ar.TTL == 0 {
+		ar.TTL = Duration(90 * 24 * time.Hour)
+	}
+	if ar.KeepStarred == nil {
+		t := true
+		ar.KeepStarred = &t
+	}
+	if ar.KeepMatched == nil {
+		t := true
+		ar.KeepMatched = &t
+	}
+	if ar.Sweep <= 0 {
+		ar.Sweep = Duration(time.Hour)
 	}
 	f := &c.Feeds
 	if f.Check == 0 {
@@ -481,6 +520,12 @@ func (c *Config) jobDefaults(j *Job) {
 }
 
 func (c *Config) validate() error {
+	if c.Tracing.Sample < 0 || c.Tracing.Sample > 1 {
+		return fmt.Errorf("tracing.sample: %v is not between 0 and 1", c.Tracing.Sample)
+	}
+	if ttl := c.Articles.TTL; ttl != DurationOff && ttl < Duration(time.Hour) {
+		return fmt.Errorf("articles.ttl: %s is under an hour; use \"off\" to keep articles", time.Duration(ttl))
+	}
 	if c.OverdueAtOnce < 0 {
 		return errors.New("overdue_at_once must not be negative")
 	}

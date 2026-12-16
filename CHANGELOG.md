@@ -3,6 +3,11 @@
 ## [1.0.0] - Unreleased
 
 ### Added
+- Engine metrics: requests by kind of page, status and cache use; wait and request times; article outcomes; discovery lag; new items per feed check; link-score calibration; missing fields; extraction drift per site
+- Tracing: one trace per article through discover, queue, throttle, fetch, extract, enrich, save and match, sampled (`tracing.sample`, failures always), written as JSON lines (`tracing.file`) and sent as OTLP/HTTP JSON (`tracing.endpoint`)
+- `Config.OnFetch` reports every page fetch (kind, status, cache use, wait and request time)
+- `notify.enabled: false` turns every notification off; watch matches are still recorded and listed
+- Saved articles expire after `articles.ttl` (default 90 days; "off" keeps them), except starred ones and those a watch matched (`keep_starred`, `keep_matched`)
 - Watches from clients: `news watches add/update/remove`, the `AddWatch`, `UpdateWatch` and `DeleteWatch` calls and the `add_watch`, `update_watch` and `remove_watch` MCP tools keep watches in the server's database, in force at once
 - Watches follow IPTC Media Topics (by label or code, narrower topics included) and named entities (`Name` or `TYPE:Name`) as well as keywords and regexes
 - News sources form one queue by due time kept in the database: each is crawled again after `max_interval / (1 + 4 × score)`, between `sources.min_interval` (15m) and `sources.max_interval` (24h); the sources job looks for due ones every 5 minutes
@@ -141,6 +146,7 @@
 - 14 more labelled comparison fixtures: Arc, Hearst and Next.js layouts, a paywalled teaser, a live blog, a ranked list, and Italian, Portuguese, Dutch, Polish, Russian, Japanese, Turkish and Swedish articles
 
 ### Fixed
+- Feed checks wait for the site's turn like every other request; they had skipped the per-site delay
 - A site's start page is fetched fresh, never from the page cache: a 404 remembered from a passing outage hid the whole site until it expired
 - The CLI now stops cleanly on SIGTERM as well as Ctrl-C
 - Article text dropped live blog posts and list entries that each carry a link

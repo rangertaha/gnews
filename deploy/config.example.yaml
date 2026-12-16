@@ -25,6 +25,11 @@ politeness:
 sources:
   at_once: 16       # sources crawled at the same time
 
+articles:
+  ttl: 90d          # saved articles are removed after this; "off" keeps them
+  keep_starred: true
+  keep_matched: true
+
 retry:
   attempts: 3
   max_attempts: 5

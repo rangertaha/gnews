@@ -35,6 +35,11 @@ type Config struct {
 	// per host for the default fetcher. Clones share it.
 	Throttle *HostThrottle
 
+	// OnFetch, when set, is called after every page fetch with what was
+	// fetched and how it went: for metrics and tracing. It is called from
+	// the fetching goroutine and must not block.
+	OnFetch func(FetchEvent)
+
 	// IgnoreRobotsTxt turns off robots.txt rules while crawling: Source
 	// builds and the articles they discover. It defaults to true: robots.txt
 	// is read only for the sitemaps it lists, which Source builds use to find

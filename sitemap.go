@@ -77,7 +77,7 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 	}
 	section := sitemapSection(s.URL)
 	queue := []string{}
-	if r, err := newFetcher(s.cfg).fetch(urls.Resolve(home, "/robots.txt")); err == nil && r.StatusCode < 400 {
+	if r, err := newFetcherFor(s.cfg, "robots").fetch(urls.Resolve(home, "/robots.txt")); err == nil && r.StatusCode < 400 {
 		for _, m := range sitemapLine.FindAllStringSubmatch(r.HTML, -1) {
 			queue = append(queue, m[1])
 		}
@@ -108,7 +108,7 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 		}
 		seen[u] = true
 		read++
-		r, err := newFetcher(s.cfg).fetch(u)
+		r, err := newFetcherFor(s.cfg, "sitemap").fetch(u)
 		if err != nil || r.StatusCode >= 400 {
 			continue
 		}

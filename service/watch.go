@@ -67,6 +67,10 @@ type watchEntity struct {
 
 // Notify configures the notifications of watch matches.
 type Notify struct {
+	// Enabled sends notifications at all (default true). false turns every
+	// one off, whatever the watches say: matches are still recorded and
+	// listed.
+	Enabled *bool `yaml:"enabled"`
 	// Desktop sends desktop notifications (default: when a desktop session
 	// can be reached: D-Bus or a display on Linux, always on macOS and
 	// Windows).
@@ -340,7 +344,7 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 	}
 	s.noteMu.Lock()
 	for _, m := range notify {
-		if w := s.watch(m.Watch); w != nil && *w.Notify {
+		if w := s.watch(m.Watch); w != nil && *w.Notify && *s.cfg.Notify.Enabled {
 			s.notes = append(s.notes, m)
 		}
 	}

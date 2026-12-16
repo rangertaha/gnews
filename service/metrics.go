@@ -16,6 +16,7 @@ type metrics struct {
 	failures      *prometheus.CounterVec
 	retries       *prometheus.CounterVec
 	outages       prometheus.Counter
+	expired       prometheus.Counter
 	runs          *prometheus.CounterVec
 	overlaps      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
@@ -29,6 +30,7 @@ type metrics struct {
 	bodyF1        prometheus.Gauge
 	feedChecks    *prometheus.CounterVec
 	feedsFound    prometheus.Counter
+	engine        *engineMetrics
 }
 
 func newMetrics() *metrics {
@@ -41,6 +43,9 @@ func newMetrics() *metrics {
 		failures: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: ns, Name: "article_failures_total", Help: "Articles that could not be saved, by cause.",
 		}, []string{"job", "cause"}),
+		expired: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: ns, Name: "articles_expired_total", Help: "Saved articles removed after articles.ttl.",
+		}),
 		outages: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: ns, Name: "site_outages_total", Help: "Times a site was paused after failing several times in a row.",
 		}),
@@ -88,8 +93,10 @@ func newMetrics() *metrics {
 	m.bodyF1 = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: ns, Name: "body_model_f1", Help: "The retrained body model's text F1 on held-out labelled pages (0 while the shipped model is used).",
 	})
-	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
-		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound,
-		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.expired, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
+		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound)
+	m.engine = newEngineMetrics()
+	m.reg.MustRegister(m.engine.collectors()...)
+	m.reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

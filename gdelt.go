@@ -95,7 +95,7 @@ func (g *gdeltProvider) Search(ctx context.Context, q SearchQuery) ([]SearchResu
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r, err := newFetcher(feedConfig(g.cfg)).fetch(gdeltURL(q))
+	r, err := newFetcherFor(feedConfig(g.cfg), "search").fetch(gdeltURL(q))
 	if err != nil {
 		return nil, err
 	}

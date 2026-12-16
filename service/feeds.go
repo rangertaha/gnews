@@ -97,6 +97,9 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 			defer func() { <-sem }()
 			res, ferr := newspaper.FetchFeed(ctx, f.URL, f.ETag, f.LastModified, cfg)
 			fresh := s.recordFeedCheck(f, res, ferr, s.now())
+			if ferr == nil {
+				s.metrics.engine.feedNew.Observe(float64(len(fresh)))
+			}
 			if err := s.store.SaveFeedCheck(f); err != nil {
 				s.log.Error("cannot save feed check", "feed", f.URL, "err", err)
 			}

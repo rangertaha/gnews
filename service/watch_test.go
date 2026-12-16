@@ -241,3 +241,25 @@ func TestRankUsesListedTitles(t *testing.T) {
 		t.Error("watchListed matched wrongly")
 	}
 }
+
+func TestNotificationsOff(t *testing.T) {
+	site := newFakeSite(t)
+	cfg := testConfig(t, fmt.Sprintf("  - {name: fake, site: %q, schedule: '@yearly', only_homepage: true}", site.URL)+`
+watches: [{name: harbor, keywords: [harbor cleanup]}]
+notify: {enabled: false}
+`)
+	s, st := newTestService(t, cfg)
+	var mu sync.Mutex
+	sent := 0
+	s.notifyHook = func(Notification) { mu.Lock(); sent++; mu.Unlock() }
+	s.run(context.Background(), cfg.Jobs[0], "test")
+	if stats, _ := st.WatchStats(); stats["harbor"].Matches == 0 {
+		t.Error("match not recorded")
+	}
+	s.flushNotes()
+	mu.Lock()
+	defer mu.Unlock()
+	if sent != 0 {
+		t.Errorf("%d notifications sent with notify.enabled false", sent)
+	}
+}

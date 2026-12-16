@@ -546,3 +546,19 @@ func site(rawURL string) string {
 	}
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }
+
+// ExpiredArticles returns up to limit IDs of articles first saved before
+// cutoff, oldest first: those an article TTL removes. keepStarred and
+// keepMatched leave out starred articles and those a watch matched.
+func (s *Store) ExpiredArticles(cutoff time.Time, keepStarred, keepMatched bool, limit int) ([]uint, error) {
+	q := s.db.Model(&Article{}).Where("created_at < ?", cutoff)
+	if keepStarred {
+		q = q.Where("starred = ?", false)
+	}
+	if keepMatched {
+		q = q.Where("id NOT IN (?)", s.db.Model(&WatchMatch{}).Select("article_id"))
+	}
+	var ids []uint
+	err := q.Order("created_at, id").Limit(limit).Pluck("id", &ids).Error
+	return ids, err
+}

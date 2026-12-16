@@ -71,6 +71,19 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   activate_after: 1      # articles a source needs before it is crawled; 0: approve by hand
 #   exclude: []            # domains never made sources
 
+# Notifications of watch matches (watches are added with news watches add).
+# notify:
+#   enabled: true          # false: send none; matches are still recorded
+#   desktop: true          # default: when a desktop session is reachable
+#   max_per_hour: 30
+
+# Articles: how long saved articles are kept.
+# articles:
+#   ttl: 90d               # removed this long after first saved; "off" keeps them all
+#   keep_starred: true     # starred articles stay past the ttl
+#   keep_matched: true     # articles a watch matched stay past the ttl
+#   sweep: 1h              # how often expired articles are looked for
+
 # Feeds: the RSS, Atom and JSON feeds and news sitemaps crawls find (and
 # those added with news feeds add), each checked on its own schedule:
 # about twice as often as it publishes, within these bounds.

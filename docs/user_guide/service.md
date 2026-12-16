@@ -171,6 +171,23 @@ $ news sources schedule bbc.co.uk @hourly
 $ news sources schedule bbc.co.uk ""                     # back to the shared one
 ```
 
+### How long articles are kept
+
+Saved articles are removed `ttl` after they were first saved, 90 days by
+default, with their story links, topics, vectors and entity mentions; a
+story left with no articles goes too. Starred articles and those a watch
+matched stay unless `keep_starred` or `keep_matched` is false. Expired
+articles are looked for every `sweep` (1 hour), and
+`newspaper_articles_expired_total` counts them.
+
+```yaml
+articles:
+  ttl: 90d            # "off" keeps every article
+  keep_starred: true
+  keep_matched: true
+  sweep: 1h
+```
+
 ### Feeds
 
 Every crawl saves the feeds it finds: those the pages declare
@@ -258,6 +275,7 @@ watches:
     notify: false                       # record, but do not notify
 
 notify:
+  enabled: true        # false: send no notifications at all (matches are still recorded)
   desktop: true        # default: when a desktop session is reachable
   command: [sh, -c, 'curl -s -d "$NEWSPAPER_BODY" ntfy.sh/my-news']
   max_per_hour: 30     # past it, matches are recorded but not notified
@@ -634,10 +652,45 @@ fmt.Println(v.Errors())                    // servers left out, if any
 | `newspaper_feed_checks_total` | counter | `outcome` (`ok`, `not_modified`, `not_feed`, `http_<status>`, `error`) |
 | `newspaper_feeds_found_total` | counter | |
 | `newspaper_job_last_success_timestamp_seconds` | gauge | `job` |
+| `newspaper_articles_expired_total` | counter | |
+
+These say where requests and time go and how good the crawl's choices are:
+
+| Metric | Type | Labels | Tells you |
+|---|---|---|---|
+| `newspaper_fetches_total` | counter | `kind` (`homepage`, `section`, `feed`, `sitemap`, `robots`, `article`, `search`), `status` (`2xx` … `5xx`, `error`), `cache` (`hit`, `revalidated`, `miss`) | where the request budget goes |
+| `newspaper_fetch_wait_seconds` | histogram | `kind` | time waiting for a site's turn (politeness) |
+| `newspaper_fetch_request_seconds` | histogram | `kind` | time the request itself took |
+| `newspaper_article_outcomes_total` | counter | `outcome` (`new`, `not_article`, `http_404`, `timeout`, `host_down`, …) | which article fetches were wasted, and why |
+| `newspaper_discovery_lag_seconds` | histogram | | saved minus published, for news under 48h old: how late breaking news is found |
+| `newspaper_feed_new_items` | histogram | | new items per feed check: 0 means checked too often, many means items may be missed |
+| `newspaper_link_calibration_total` | counter | `bucket` (link score `0.0` … `0.9`), `article` (`true`, `false`) | whether link scores mean what they say: the article share per bucket should rise with the score |
+| `newspaper_article_fields_missing_total` | counter | `field` (`title`, `authors`, `publish_date`, `image`) | extraction gaps |
+| `newspaper_extraction_drift_total` | counter | | sites whose body length or field fill rate fell by half against their own average: a changed layout (the site is logged) |
 
 plus the standard `go_*` and `process_*` metrics. A job that has stopped
 succeeding shows up as
 `time() - newspaper_job_last_success_timestamp_seconds > 3 * <interval>`.
+
+### Tracing
+
+Tracing follows single articles through the pipeline: one trace per article,
+a root span `article` and spans `discover`, `queue_wait` (in the frontier
+until a worker takes it), `throttle_wait` (the site's delay), `fetch`,
+`extract`, `enrich`, `save` and `match`, each with `site`, `page_type`,
+`outcome` and, for fetches, `cache`. A share of articles is kept, and every
+one that failed:
+
+```yaml
+tracing:
+  sample: 0.01                      # share of articles traced (failures always)
+  file: /var/lib/newspaper/spans.jsonl
+  endpoint: http://localhost:4318   # an OTLP/HTTP collector (Jaeger, Tempo, …)
+```
+
+`file` gets one JSON line per span (`trace_id`, `span_id`, `parent_id`,
+`name`, `start_unix_nano`, `end_unix_nano`, `attrs`); `endpoint` gets OTLP
+JSON at `/v1/traces`. With neither set, nothing is traced.
 
 ## Docker
 

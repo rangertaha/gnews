@@ -157,7 +157,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	html := opts.InputHTML
 	homeURL := s.URL
 	if html == "" {
-		f := newFetcher(s.cfg)
+		f := newFetcherFor(s.cfg, "homepage")
 		f.fresh = true
 		r, err := f.fetch(s.URL)
 		if err != nil {
@@ -270,7 +270,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			if worked.Load() == 0 && failed.Load() >= maxSectionFailures {
 				return
 			}
-			r, err := newFetcher(s.cfg).fetch(cat)
+			r, err := newFetcherFor(s.cfg, "section").fetch(cat)
 			if err != nil {
 				failed.Add(1)
 				return
@@ -469,7 +469,7 @@ type feedItem struct {
 
 // readFeed downloads and parses one RSS/Atom feed, returning its items.
 func (s *Source) readFeed(feedURL string) ([]feedItem, bool) {
-	r, err := newFetcher(s.cfg).fetch(feedURL)
+	r, err := newFetcherFor(s.cfg, "feed").fetch(feedURL)
 	if err != nil {
 		return nil, false
 	}

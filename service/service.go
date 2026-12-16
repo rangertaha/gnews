@@ -32,6 +32,7 @@ type Service struct {
 	// running crawl.
 	frontier *frontier
 	outages  outages // hosts that are down for now
+	tracer   *tracer // nil: no tracing
 
 	watchMu sync.RWMutex
 	watches []Watch // in force: the configuration file's and clients' (see watchList)
@@ -131,6 +132,13 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	for _, j := range cfg.Jobs {
 		s.jobs[j.Name] = &jobState{job: j}
 	}
+	// base is this service's own clone: every fetch reports to its metrics.
+	base.OnFetch = s.onFetch
+	if tr, err := newTracer(cfg.Tracing); err != nil {
+		s.log.Error("tracing off", "err", err)
+	} else {
+		s.tracer = tr
+	}
 	s.frontier.start(ctx, cfg.Politeness.Workers, &s.wg)
 	s.loadLinks()
 	s.loadBody()
@@ -143,7 +151,9 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	}
 	// Clients may add watches at any time, so notifications are set up
 	// whether or not the configuration file has any.
-	if cfg.Notify.Desktop != nil {
+	if !*cfg.Notify.Enabled {
+		s.desktop = false
+	} else if cfg.Notify.Desktop != nil {
 		s.desktop = *cfg.Notify.Desktop
 	} else {
 		s.desktop = desktopReachable()
@@ -179,6 +189,20 @@ func (s *Service) Start() error {
 		}
 	}
 	s.cron.Start()
+	if s.tracer != nil {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.tracer.loop(s.runCtx)
+		}()
+	}
+	if s.cfg.Articles.TTL != DurationOff {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.expireLoop(s.runCtx)
+		}()
+	}
 	if s.cfg.Feeds.Check != DurationOff {
 		s.wg.Add(1)
 		go func() {
@@ -269,6 +293,7 @@ func (s *Service) Stop(ctx context.Context) error {
 	go func() { s.wg.Wait(); close(done) }()
 	select {
 	case <-done:
+		s.tracer.close()
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
