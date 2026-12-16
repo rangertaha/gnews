@@ -20,7 +20,7 @@ const junkSelector = "script, style, noscript, nav, aside, footer, form, " +
 
 // bodyTextSelector matches the block elements we join into the final article
 // text. These rarely nest one another, which keeps text from being duplicated.
-const bodyTextSelector = "p, h2, h3, h4, blockquote, pre"
+const bodyTextSelector = "p, h2, h3, h4, blockquote, pre, li, tr"
 
 // cleanBody mutates sel in place, removing structural junk and link-dominated
 // children so the subsequent text emission sees only prose.
