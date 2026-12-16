@@ -426,7 +426,7 @@ func feedLinks(doc *goquery.Document, pageURL string) []string {
 	doc.Find(`link[rel="alternate"]`).Each(func(_ int, e *goquery.Selection) {
 		typ := strings.ToLower(e.AttrOr("type", ""))
 		if strings.Contains(typ, "rss") || strings.Contains(typ, "atom") || strings.Contains(typ, "xml") || strings.Contains(typ, "feed+json") {
-			if href := urls.Resolve(pageURL, e.AttrOr("href", "")); href != "" {
+			if href := urls.Resolve(pageURL, e.AttrOr("href", "")); href != "" && !mediaFeed(href, e.AttrOr("title", "")) {
 				out = append(out, href)
 			}
 		}
@@ -438,7 +438,7 @@ func feedLinks(doc *goquery.Document, pageURL string) []string {
 			return
 		}
 		href := urls.Resolve(pageURL, e.AttrOr("href", ""))
-		if href != "" && looksLikeFeed(href) {
+		if href != "" && looksLikeFeed(href) && !mediaFeed(href, e.Text()) {
 			out = append(out, urls.StripFragment(href))
 			n++
 		}
@@ -451,6 +451,21 @@ const maxFeedAnchors = 12
 
 // feedPathRe matches the paths feeds are usually served at.
 var feedPathRe = regexp.MustCompile(`(?i)(^|/)(rss|feeds?|atom)(/|\.xml$|\.rss$|$)|\.(rss|atom)$|/rss[^/]*\.xml$|[/_-](rss|feed|atom)\.xml$`)
+
+// mediaRe matches the words that name a feed (or sitemap) of media
+// rather than news stories: videos, podcasts, audio, photo galleries,
+// puzzles and games.
+var mediaRe = regexp.MustCompile(`(?i)(^|[^a-z])(videos?|podcasts?|audio|radio|galler(y|ies)|photos?|images?|pictures?|puzzles?|crosswords?|games?|quiz(zes)?|live-?tv)([^a-z]|$)`)
+
+// mediaFeed reports whether the feed at u, titled title, carries media
+// rather than news stories: its items would cost requests and give no
+// articles.
+func mediaFeed(u, title string) bool {
+	if p, err := url.Parse(u); err == nil {
+		u = p.Path + "?" + p.RawQuery
+	}
+	return mediaRe.MatchString(u) || mediaRe.MatchString(title)
+}
 
 // looksLikeFeed reports whether u's path looks like a feed's.
 func looksLikeFeed(u string) bool {

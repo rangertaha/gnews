@@ -135,3 +135,26 @@ func TestBuildWithKnownFeedsSkipsGuessing(t *testing.T) {
 		t.Errorf("guessed %d feed paths with none known, want 7", n)
 	}
 }
+
+func TestMediaFeed(t *testing.T) {
+	for u, want := range map[string]bool{
+		"https://x.com/world/rss":                   false,
+		"https://x.com/news/rss.xml":                false,
+		"https://x.com/video/rss":                   true,
+		"https://x.com/podcasts/the-daily/feed":     true,
+		"https://x.com/sitemaps/video-sitemap.xml":  true,
+		"https://x.com/crosswords/rss":              true,
+		"https://x.com/gallery/feed.xml":            true,
+		"https://x.com/feed?category=photos":        true,
+		"https://x.com/environment/climate/rss":     false,
+		"https://x.com/sport/rss":                   false,
+		"https://x.com/news/videogame-industry/rss": false,
+	} {
+		if got := mediaFeed(u, ""); got != want {
+			t.Errorf("%s: %v", u, got)
+		}
+	}
+	if !mediaFeed("https://x.com/feeds/123", "Podcast: Today in Focus") {
+		t.Error("a feed titled as a podcast is media")
+	}
+}

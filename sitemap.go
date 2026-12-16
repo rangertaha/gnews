@@ -151,6 +151,9 @@ func sitemapSection(siteURL string) string {
 func sitemapScore(u, section string) int {
 	low := strings.ToLower(u)
 	n := 0
+	if mediaFeed(u, "") {
+		return -3 // a video or image sitemap: read last
+	}
 	if strings.Contains(low, "news") {
 		n += 2
 	}
@@ -179,6 +182,8 @@ func pickSitemaps(doc sitemapDoc, cutoff time.Time, section string) []string {
 		mod := sitemapDate(sm.LastMod)
 		rank := 0
 		switch {
+		case mediaFeed(loc, ""):
+			continue // video and image sitemaps list no stories
 		case strings.Contains(low, "news"):
 			rank = 3
 		case !mod.IsZero() && !mod.Before(cutoff):

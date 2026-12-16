@@ -18,7 +18,7 @@ import (
 
 // firstInterval is a new feed's interval until its items show how often
 // it publishes.
-const firstInterval = 30 * time.Minute
+const firstInterval = 10 * time.Minute
 
 // maxSeen caps the item links kept per feed to tell new items from old.
 const maxSeen = 500
