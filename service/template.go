@@ -52,6 +52,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   limit: 50         # new articles per run
 #   nlp: true         # keywords, summary and entities
 #   jitter: 2m        # random delay before each scheduled run
+#   max_categories: 15  # section pages a crawl visits, the homepage's most prominent first; -1 for all
 
 # News sources: the sites of the articles clients send (a search's results,
 # an article added by URL), and those added by hand. Active ones are

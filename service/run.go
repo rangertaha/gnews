@@ -239,7 +239,7 @@ func (s *Service) discover(j Job, cfg *newspaper.Config) ([]*newspaper.Article, 
 			s.log.Error("cannot read feeds", "site", domain, "err", err)
 		}
 		err = src.BuildWith(newspaper.BuildOptions{OnlyHomepage: j.OnlyHomepage, OnlyInPath: j.OnlyInPath, Limit: 5000,
-			MaxAge: max(j.MaxAge.D(), 0), KnownFeeds: known})
+			MaxAge: max(j.MaxAge.D(), 0), KnownFeeds: known, MaxCategories: max(j.MaxCategories, 0)})
 		if err != nil {
 			return nil, err
 		}

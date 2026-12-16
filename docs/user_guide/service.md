@@ -256,6 +256,11 @@ Sources list their links freshest first: dated (by their feed item, else
 their URL, such as `/2026/12/15/`) in the last two days, newest first; then
 undated links, homepage first; then older dated links.
 
+A crawl visits at most `max_categories` section pages (default 15, `-1`
+for all), in the order the homepage links them, its most prominent first,
+so that the requests go to articles rather than to every section a site
+has.
+
 Links dated more than `max_age` ago (default `7d`) are skipped; set
 `max_age: off` in `defaults` or on a job to keep them. Articles sent by
 clients are always saved.

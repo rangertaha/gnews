@@ -83,6 +83,9 @@ type JobOptions struct {
 	// MaxAge skips links whose feed item or URL is dated longer ago
 	// (default 7d; "off" keeps them all). Undated links are kept.
 	MaxAge Duration `yaml:"max_age"`
+	// MaxCategories caps the section pages a crawl visits, the homepage's
+	// most prominent first (default 15; -1 for all).
+	MaxCategories int `yaml:"max_categories"`
 }
 
 // Job is one scheduled crawl of a news site.
@@ -294,6 +297,9 @@ func (c *Config) setDefaults() {
 	if c.Defaults.Limit <= 0 {
 		c.Defaults.Limit = 50
 	}
+	if c.Defaults.MaxCategories == 0 {
+		c.Defaults.MaxCategories = 15
+	}
 	if c.Defaults.NLP == nil {
 		t := true
 		c.Defaults.NLP = &t
@@ -375,6 +381,9 @@ func (c *Config) jobDefaults(j *Job) {
 	}
 	if j.MaxAge == 0 {
 		j.MaxAge = c.Defaults.MaxAge
+	}
+	if j.MaxCategories == 0 {
+		j.MaxCategories = c.Defaults.MaxCategories
 	}
 }
 

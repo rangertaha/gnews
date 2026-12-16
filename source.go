@@ -74,6 +74,10 @@ type BuildOptions struct {
 	// MaxAge drops the links dated, by their feed item or their URL, more
 	// than MaxAge ago; 0 keeps them all. Links with no date are kept.
 	MaxAge time.Duration
+	// MaxCategories caps the category pages visited, taking them in the
+	// order the homepage links them, its most prominent first; 0 visits
+	// them all.
+	MaxCategories int
 	// KnownFeeds are the site's feeds found before (by an earlier build,
 	// say). When given, they are read and the usual feed paths (/feed,
 	// /rss, ...) are not guessed; feeds the pages declare are still read.
@@ -145,6 +149,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	var (
 		mu    sync.Mutex
 		cats  = map[string]struct{}{}
+		order []string // the category links in the order the homepage gives them
 		feeds = map[string]struct{}{}
 		found = map[string]*listing{} // article URL → where and when it was listed
 	)
@@ -180,7 +185,10 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			case classifier.IsArticle(href):
 				add(href, pageURL, urls.Date(href))
 			case collectCats && urls.IsSection(href):
-				cats[href] = struct{}{}
+				if _, ok := cats[href]; !ok {
+					cats[href] = struct{}{}
+					order = append(order, href)
+				}
 			}
 		})
 	}
@@ -188,7 +196,11 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	s.Categories = sortedKeys(cats)
 
 	if !opts.OnlyHomepage {
-		parallel(s.cfg.MaxConcurrency, s.Categories, func(cat string) {
+		visit := order
+		if opts.MaxCategories > 0 && len(visit) > opts.MaxCategories {
+			visit = visit[:opts.MaxCategories] // the homepage's most prominent first
+		}
+		parallel(s.cfg.MaxConcurrency, visit, func(cat string) {
 			r, err := newFetcher(s.cfg).fetch(cat)
 			if err != nil {
 				return

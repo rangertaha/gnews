@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -111,5 +112,37 @@ func TestSitemapsNewsFirstAndSection(t *testing.T) {
 	}
 	if !slices.Contains(got, "/en/world/a-story-en") {
 		t.Errorf("articles = %q: the news index, listed last, was not read", got)
+	}
+}
+
+func TestMaxCategories(t *testing.T) {
+	var mu sync.Mutex
+	var visited []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			// Sections linked out of alphabetical order.
+			_, _ = w.Write([]byte(`<html><body><a href="/world">World</a><a href="/politics">Politics</a>` +
+				`<a href="/business">Business</a><a href="/arts">Arts</a><a href="/world">World again</a></body></html>`))
+			return
+		}
+		if strings.Count(r.URL.Path, "/") == 1 && !strings.Contains(r.URL.Path, ".") {
+			mu.Lock()
+			visited = append(visited, r.URL.Path)
+			mu.Unlock()
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	s := NewSource(srv.URL)
+	if err := s.BuildWith(BuildOptions{MaxCategories: 2, KnownFeeds: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(visited)
+	if !slices.Equal(visited, []string{"/politics", "/world"}) {
+		t.Errorf("visited %q, want the first two the homepage links", visited)
+	}
+	if len(s.Categories) != 4 {
+		t.Errorf("categories = %q, want all four listed", s.Categories)
 	}
 }
