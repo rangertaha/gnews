@@ -65,9 +65,12 @@ tool runs.
 | `fulltext` | `html`, `language?` | body text of HTML you already have; no network |
 | `find_topics` | `urls` (2–50), `topics?`, `words?` | LDA topics across the articles |
 | `list_languages` | | supported language codes |
-| `search_saved_articles` | `search?`, `site?`, `language?`, `since?`, `until?`, `unread_only?`, `starred_only?`, `watch?`, `limit?` (default 20), `server?` | saved articles, newest first, with read/starred state, the watches that matched each and the servers that have each; `servers_left_out` |
+| `search_saved_articles` | `search?`, `site?`, `language?`, `since?`, `until?`, `unread_only?`, `starred_only?`, `watch?`, `entity?` (a name, an alias or `TYPE:name`), `limit?` (default 20), `server?` | saved articles, newest first, with read/starred state, the watches that matched each and the servers that have each; `servers_left_out` |
 | `get_saved_article` | `url`, `max_chars?` | a saved article, without downloading it again |
 | `review_article` | `url`, `read?`, `starred?` | marks it read or unread and stars or unstars it, on every server that has it |
+| `search_stories` | `search?`, `entity?`, `topic?` (IPTC code; topics under it count), `watch?` (`*` for any), `since?`, `min_sources?`, `min_sites?`, `order?` (`recent`, `sources`, `rate`, `sites`), `limit?` (default 20), `server?` | stories (groups of articles about one event) with their metrics, IPTC topics and AI summary if written; `left_out` |
+| `get_story` | `id`, `server?` | one story with its source articles, topics and the entities its articles mention most |
+| `find_entities` | `search?` (part of a name or alias; `TYPE:part` narrows), `type?`, `since?`, `limit?` (default 20), `server?` | named entities with their type, title, description, aliases, meta and article and mention counts; pass one as `entity` to the two search tools |
 | `list_servers`† | | each server's name and URL, which is the default, and whether it answers |
 | `save_article`† | `url`, `skip_nlp?`, `max_chars?`, `server?` | the server downloads and saves the article and returns it |
 | `search_news`† | `provider?` (default: `client.yaml`'s), `keyword?`, `topic?`, `location?`, `site?`, `country?`, `language?`, `period?`, `start_date?`, `end_date?`, `max_results?` (default 20), `exclude_websites?`, `save?`, `server?` | searches here, with the provider's settings in `client.yaml`: titles, publishers, dates, article URLs. With `save`, sends them to the server, which saves the articles and crawls their sites from then on; returns the run and the sources |

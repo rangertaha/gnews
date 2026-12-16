@@ -187,7 +187,8 @@ func pageSize(n int32, def, maxSize int) (int, error) {
 
 func (g *rpcAPI) ListArticles(_ context.Context, req *pb.ListArticlesRequest) (*pb.ListArticlesResponse, error) {
 	q := store.Query{Site: req.GetSite(), Language: req.GetLanguage(), Search: req.GetSearch(),
-		Unread: req.GetUnreadOnly(), Starred: req.GetStarredOnly(), Watch: req.GetWatch()}
+		Unread: req.GetUnreadOnly(), Starred: req.GetStarredOnly(), Watch: req.GetWatch(),
+		Entity: req.GetEntity(), EntityType: req.GetEntityType()}
 	var err error
 	if q.Limit, err = pageSize(req.GetPageSize(), 50, 500); err != nil {
 		return nil, err

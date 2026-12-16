@@ -5,6 +5,7 @@ syntax = "proto3";
 package newspaper.v1;
 
 import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/rangertaha/newspaper/api/newspaper/v1;newspaperv1";
@@ -99,6 +100,17 @@ service NewspaperService {
   // new model is used only if it scores at least as well as the shipped and
   // the current one on the labelled pages it held out.
   rpc TrainBodyModel(TrainBodyModelRequest) returns (TrainBodyModelResponse);
+
+  // ListStories lists stories: groups of saved articles about the same
+  // event, with their metrics. Stories are what users read; articles are
+  // their sources.
+  rpc ListStories(ListStoriesRequest) returns (ListStoriesResponse);
+  // GetStory returns one story with its source articles, topics and
+  // entities.
+  rpc GetStory(GetStoryRequest) returns (GetStoryResponse);
+  // ListEntities lists the named entities (people, organisations, places)
+  // saved articles mention, most-mentioned first.
+  rpc ListEntities(ListEntitiesRequest) returns (ListEntitiesResponse);
 }
 
 // Article is a saved article.
@@ -175,6 +187,11 @@ message ListArticlesRequest {
   string page_token = 11;
   // Only articles this watch matched.
   string watch = 12;
+  // Only articles mentioning this named entity: a name, an alias or
+  // "TYPE:name", case ignored.
+  string entity = 13;
+  // Narrows entity to PERSON, ORG, LOCATION or MISC.
+  string entity_type = 14;
 }
 
 message ListArticlesResponse {
@@ -671,4 +688,144 @@ message TrainBodyModelResponse {
   double current_f1 = 6;
   bool accepted = 7;
   string reason = 8;
+}
+
+// Story is a group of saved articles about the same event. Its metrics are
+// recomputed whenever an article joins it.
+message Story {
+  uint64 id = 1;
+  string title = 2;
+  // The AI-written summary, if one was written yet.
+  string body = 3;
+  string language = 4;
+  // The model that wrote body.
+  string model = 5;
+  // Names and numbers in body that no source contains.
+  repeated string unsupported = 6;
+  bool flagged = 7;
+  // Articles in the story.
+  int32 sources = 8;
+  // Distinct sites covering it.
+  int32 sites = 9;
+  int32 languages = 10;
+  // Words over its articles.
+  int32 words = 11;
+  // Watch matches over its articles.
+  int32 matches = 12;
+  // Articles per hour from first to last seen (over at least an hour).
+  double rate = 13;
+  // The earliest and latest article's publish (or save) time.
+  google.protobuf.Timestamp first_seen = 14;
+  google.protobuf.Timestamp last_seen = 15;
+  google.protobuf.Timestamp updated_at = 16;
+  // Only in GetStory.
+  repeated StoryArticle articles = 17;
+  repeated StoryTopic topics = 18;
+  repeated NamedEntity entities = 19;
+}
+
+// StoryArticle is one of a story's source articles.
+message StoryArticle {
+  uint64 article_id = 1;
+  string url = 2;
+  string site = 3;
+  string title = 4;
+}
+
+// StoryTopic is an IPTC Media Topic a story is tagged with.
+message StoryTopic {
+  // IPTC code, e.g. "11000000"; the qcode is "medtop:" + code.
+  string code = 1;
+  // English label, e.g. "election".
+  string label = 2;
+  // Labels from the top-level topic down to this one.
+  repeated string path = 3;
+  // 1 is the closest.
+  int32 rank = 4;
+  float score = 5;
+}
+
+// NamedEntity is a named entity across saved articles.
+message NamedEntity {
+  uint64 id = 1;
+  string name = 2;
+  // PERSON, ORG, LOCATION or MISC.
+  string type = 3;
+  // Articles that mention it (in a story: of the story's articles).
+  int32 articles = 4;
+  int32 mentions = 5;
+  google.protobuf.Timestamp first_seen = 6;
+  google.protobuf.Timestamp last_seen = 7;
+  // Role or position, e.g. "Senate majority leader".
+  string title = 8;
+  string description = 9;
+  // Other names it goes by (as keys); queries match them too.
+  repeated string aliases = 10;
+  // Anything else, e.g. {"wikidata": "Q1340034"}.
+  google.protobuf.Struct meta = 11;
+}
+
+enum StoryOrder {
+  STORY_ORDER_UNSPECIFIED = 0;
+  // Most recent article first (the default).
+  STORY_ORDER_RECENT = 1;
+  // Most articles first.
+  STORY_ORDER_SOURCES = 2;
+  // Fastest-growing first (articles per hour).
+  STORY_ORDER_RATE = 3;
+  // Most sites first.
+  STORY_ORDER_SITES = 4;
+}
+
+message ListStoriesRequest {
+  // Words that must all appear in the story's title or its articles' titles.
+  string search = 1;
+  // Only stories whose articles mention this named entity: a name, an
+  // alias or "TYPE:name", case ignored.
+  string entity = 2;
+  // Only stories tagged with this IPTC topic or one under it, by code.
+  string topic = 3;
+  // Only stories a watch matched; this watch's name, or "*" for any.
+  string watch = 4;
+  // Only stories with an article at or after this time.
+  google.protobuf.Timestamp since = 5;
+  // At least this many articles (default 1).
+  int32 min_sources = 6;
+  // At least this many sites.
+  int32 min_sites = 7;
+  StoryOrder order = 8;
+  // 1 to 500; default 50.
+  int32 page_size = 9;
+  string page_token = 10;
+}
+
+message ListStoriesResponse {
+  repeated Story stories = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
+
+message GetStoryRequest {
+  uint64 id = 1;
+}
+
+message GetStoryResponse {
+  Story story = 1;
+}
+
+message ListEntitiesRequest {
+  // Part of the name or an alias, or "TYPE:part" (case ignored); empty
+  // for the most mentioned.
+  string search = 1;
+  // PERSON, ORG, LOCATION or MISC; empty for any.
+  string type = 2;
+  // Only mentions in articles saved at or after this time (without
+  // search).
+  google.protobuf.Timestamp since = 3;
+  // 1 to 500; default 50.
+  int32 page_size = 4;
+}
+
+message ListEntitiesResponse {
+  repeated NamedEntity entities = 1;
 }

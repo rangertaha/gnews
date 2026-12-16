@@ -62,7 +62,7 @@ type storeSaved struct{ st *store.Store }
 
 func (s storeSaved) search(_ context.Context, in searchSavedIn) (searchSavedOut, error) {
 	q := store.Query{Search: in.Search, Site: in.Site, Language: in.Language, Limit: searchLimit(in.Limit),
-		Unread: in.UnreadOnly, Starred: in.StarredOnly, Watch: in.Watch}
+		Unread: in.UnreadOnly, Starred: in.StarredOnly, Watch: in.Watch, Entity: in.Entity}
 	var err error
 	if q.Since, err = parseDay(in.Since); err != nil {
 		return searchSavedOut{}, err
@@ -156,7 +156,7 @@ func (s poolSaved) search(ctx context.Context, in searchSavedIn) (searchSavedOut
 		return searchSavedOut{}, err
 	}
 	o := client.ListOptions{Search: in.Search, Site: in.Site, Language: in.Language,
-		UnreadOnly: in.UnreadOnly, StarredOnly: in.StarredOnly, Watch: in.Watch}
+		UnreadOnly: in.UnreadOnly, StarredOnly: in.StarredOnly, Watch: in.Watch, Entity: in.Entity}
 	if o.Since, err = parseDay(in.Since); err != nil {
 		return searchSavedOut{}, err
 	}

@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/internal/testsite"
 	"github.com/rangertaha/newspaper/store"
 )
@@ -129,5 +131,86 @@ func TestMCPSavesAndSearches(t *testing.T) {
 	}
 	if res := callTool(t, cs, "get_saved_article", map[string]any{"url": base + "/never-saved"}, nil); !res.IsError {
 		t.Error("missing article did not error")
+	}
+}
+
+func TestDatabaseEntities(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "news.db")
+	st, err := store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	thune := []newspaper.Entity{{Text: "John Thune", Type: "PERSON", Count: 2}}
+	for _, a := range []*newspaper.Article{
+		{URL: "https://a.example/1", Title: "Senate passes the bill", Text: "x", Entities: thune},
+		{URL: "https://b.example/2", Title: "Thune speaks", Text: "x", Entities: thune},
+		{URL: "https://c.example/3", Title: "Storm on the coast", Text: "x"},
+	} {
+		if _, err := st.SaveArticle(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = st.Close()
+
+	r := runCLI(t, "", "db", "entities", "--db", db, "thun")
+	mustOK(t, r)
+	if !strings.Contains(r.stdout, "John Thune") || !strings.Contains(r.stdout, "PERSON") {
+		t.Errorf("entities:\n%s", r.stdout)
+	}
+	r = runCLI(t, "", "db", "list", "--db", db, "--entity", "PERSON:john thune", "-of", "json")
+	mustOK(t, r)
+	if arts := decodeArticles(t, r.stdout); len(arts) != 2 {
+		t.Errorf("articles mentioning John Thune: %v", arts)
+	}
+	r = runCLI(t, "", "db", "entities", "--db", db, "--type", "nope")
+	if r.code != exitUsage {
+		t.Errorf("bad type: exit %d", r.code)
+	}
+}
+
+func TestMCPStoriesAndEntities(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "mcp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	thune := []newspaper.Entity{{Text: "John Thune", Type: "PERSON", Count: 2}}
+	for _, a := range []*newspaper.Article{
+		{URL: "https://a.example/1", Title: "Senate passes the funding bill late Friday", Text: "x", Entities: thune},
+		{URL: "https://b.example/2", Title: "Senate passes the funding bill on Friday", Text: "x", Entities: thune},
+		{URL: "https://c.example/3", Title: "Storm closes schools across the coast", Text: "x"},
+	} {
+		rec, err := st.SaveArticle(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AssignStory(rec, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs := mcpSessionWith(t, st)
+
+	var ents findEntitiesOut
+	res := callTool(t, cs, "find_entities", map[string]any{"search": "thune"}, &ents)
+	if res.IsError || len(ents.Entities) != 1 || ents.Entities[0].Name != "John Thune" || ents.Entities[0].Articles != 2 {
+		t.Fatalf("find_entities = %+v %s", ents, errorText(res))
+	}
+	var arts searchSavedOut
+	res = callTool(t, cs, "search_saved_articles", map[string]any{"entity": "PERSON:John Thune"}, &arts)
+	if res.IsError || arts.Total != 2 {
+		t.Errorf("articles by entity = %+v %s", arts, errorText(res))
+	}
+	var stories searchStoriesOut
+	res = callTool(t, cs, "search_stories", map[string]any{"entity": "John Thune", "order": "sources"}, &stories)
+	if res.IsError || len(stories.Stories) != 1 || stories.Stories[0].Sources != 2 {
+		t.Fatalf("search_stories = %+v %s", stories, errorText(res))
+	}
+	var story storyOut
+	res = callTool(t, cs, "get_story", map[string]any{"id": stories.Stories[0].ID}, &story)
+	if res.IsError || len(story.Articles) != 2 || len(story.Entities) != 1 {
+		t.Errorf("get_story = %+v %s", story, errorText(res))
+	}
+	if res := callTool(t, cs, "find_entities", map[string]any{"type": "PLANET"}, nil); !res.IsError {
+		t.Error("a bad type did not error")
 	}
 }

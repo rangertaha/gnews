@@ -35,6 +35,9 @@ $ news db show https://example.com/2026/12/14/story
 $ news db show https://example.com/2026/12/14/story --html   # the article HTML
 $ news db stats                                  # counts by site and language, date range
 $ news db sources
+$ news db entities thune                         # entities whose name or alias contains "thune"
+$ news db entities --type ORG                    # the most mentioned organisations this week
+$ news db list --entity "PERSON:John Thune"      # articles mentioning him
 $ news db export -of csv -o articles.csv         # everything, newspaper4k CSV columns
 $ news db delete https://example.com/old-story
 ```
@@ -45,6 +48,7 @@ $ news db delete https://example.com/old-story
 | `-l CODE` | language |
 | `--since`, `--until` | publish date, `YYYY-MM-DD` |
 | `-q WORDS` | title or text contains every word (case-insensitive) |
+| `-e`, `--entity NAME` | mentions this named entity: a name, an alias, or `TYPE:name` (`PERSON`, `ORG`, `LOCATION`, `MISC`), case and punctuation ignored |
 | `-n`, `--offset` | page through results |
 | `--order` | `published` (default), `saved` or `title` |
 
@@ -61,6 +65,21 @@ $ news db delete https://example.com/old-story
 
 `sources`: `id`, `url` (unique), `domain`, `brand`, `description`, `favicon`,
 `logo_url`, `categories`, `feeds`, `article_count`, timestamps.
+
+`entities` (one row per distinct named entity, the same schema
+[newspaper-rs](https://github.com/rangertaha/newspaper-rs) uses): `id`, `type`
+(`PERSON`, `ORG`, `LOCATION`, `MISC`), `key`, `name`, `title` (role or
+position), `description`, `aliases` (JSON array), `meta` (JSON object),
+`articles`, `mentions`, `first_seen`, `last_seen`; unique on `(type, key)`.
+`key` is the name lower-cased with dots dropped and every run of other
+punctuation or spacing made one space, so `U.S.` and `US` are one entity and
+`Jean-Luc Picard` is `jean luc picard`. Times are RFC 3339 UTC text, e.g.
+`2026-12-16T05:40:12Z`. Names are cleaned before saving: leading sentence
+words (`But`, `And`, `The`…) and possessive `'s` are stripped; placeholders,
+lower-case names and lone `MISC` words are dropped.
+
+`article_entities`: `article_id`, `entity_id`, `mentions`; one row per
+entity an article mentions.
 
 List fields are stored as JSON text, so SQLite's JSON functions work on them:
 

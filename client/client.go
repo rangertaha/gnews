@@ -279,10 +279,14 @@ type ListOptions struct {
 	UnreadOnly  bool
 	StarredOnly bool
 	Watch       string // only articles this watch matched
-	Order       Order
-	Full        bool   // include the text
-	PageSize    int    // 1 to 500; 0 means 50
-	PageToken   string // from a previous Page
+	// Entity: only articles mentioning this named entity: a name, an alias
+	// or "TYPE:name" (PERSON, ORG, LOCATION, MISC), case ignored.
+	Entity     string
+	EntityType string // narrows Entity to PERSON, ORG, LOCATION or MISC
+	Order      Order
+	Full       bool   // include the text
+	PageSize   int    // 1 to 500; 0 means 50
+	PageToken  string // from a previous Page
 }
 
 // Page is one page of articles.
@@ -297,6 +301,7 @@ func (o ListOptions) request() *pb.ListArticlesRequest {
 		Site: o.Site, Language: o.Language, Search: o.Search, Since: toTimestamp(o.Since), Until: toTimestamp(o.Until),
 		UnreadOnly: o.UnreadOnly, StarredOnly: o.StarredOnly, PageSize: int32(min(max(o.PageSize, 0), 1<<20)),
 		PageToken: o.PageToken, Order: pb.ArticleOrder_ARTICLE_ORDER_PUBLISHED, Watch: o.Watch,
+		Entity: o.Entity, EntityType: o.EntityType,
 	}
 	switch o.Order {
 	case BySaved:

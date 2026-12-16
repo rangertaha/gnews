@@ -474,3 +474,19 @@ func (s *Store) FindStories(q StoryQuery) ([]Story, error) {
 	err := tx.Order("id DESC").Limit(limit).Offset(q.Offset).Find(&out).Error
 	return out, err
 }
+
+// StoryTopicsFor returns each story's topics, closest first, by story id.
+func (s *Store) StoryTopicsFor(ids []uint) (map[uint][]StoryTopic, error) {
+	out := map[uint][]StoryTopic{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []StoryTopic
+	if err := s.db.Where("story_id IN ?", ids).Order("story_id, rank").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.StoryID] = append(out[r.StoryID], r)
+	}
+	return out, nil
+}

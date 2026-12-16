@@ -191,6 +191,7 @@ type searchSavedIn struct {
 	Until       string `json:"until,omitempty" jsonschema:"published before YYYY-MM-DD"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"maximum results (default 20)"`
 	Watch       string `json:"watch,omitempty" jsonschema:"only articles this watch matched (see list_watches)"`
+	Entity      string `json:"entity,omitempty" jsonschema:"only articles mentioning this named entity: a name, an alias, or TYPE:name with TYPE one of PERSON, ORG, LOCATION, MISC (see find_entities)"`
 }
 
 type savedSummary struct {
@@ -290,6 +291,7 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store, pool 
 	})
 	if t.saved != nil {
 		t.addSavedTools(srv)
+		t.addStoryTools(srv)
 	}
 	if pool != nil {
 		t.addServerTools(srv)

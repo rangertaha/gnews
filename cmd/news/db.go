@@ -64,6 +64,7 @@ func dbCommand() *cli.Command {
 		&cli.StringFlag{Name: "since", Usage: "published on or after `YYYY-MM-DD`"},
 		&cli.StringFlag{Name: "until", Usage: "published before `YYYY-MM-DD`"},
 		&cli.StringFlag{Name: "search", Aliases: []string{"q"}, Usage: "only articles whose title or text contains all `WORDS`"},
+		&cli.StringFlag{Name: "entity", Aliases: []string{"e"}, Usage: "only articles mentioning the named entity `NAME` (a name, an alias, or TYPE:name, e.g. PERSON:John Thune)"},
 		&cli.IntFlag{Name: "limit", Aliases: []string{"n"}, Value: 50, Usage: "maximum articles (0 for all)"},
 		&cli.IntFlag{Name: "offset", Usage: "skip the first `N` matches"},
 		&cli.StringFlag{Name: "order", Value: "published", Usage: "published, saved, or title"},
@@ -185,6 +186,20 @@ func dbCommand() *cli.Command {
 				},
 			},
 			{
+				Name:      "entities",
+				Usage:     "list the named entities saved articles mention: people, organisations, places",
+				ArgsUsage: "[TEXT]",
+				Description: "With TEXT, the entities whose name or an alias contains it (TYPE:text narrows the type, e.g.\n" +
+					"PERSON:thune); without, the most mentioned. Then list an entity's articles with\n" +
+					"news db list --entity NAME.",
+				Flags: withDB(
+					&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Usage: "PERSON, ORG, LOCATION or MISC"},
+					&cli.StringFlag{Name: "since", Usage: "without TEXT: mentions saved on or after `YYYY-MM-DD` (default: a week ago)"},
+					&cli.IntFlag{Name: "limit", Aliases: []string{"n"}, Value: 30, Usage: "maximum entities"},
+					&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "pretty", Usage: "pretty or json"}),
+				Action: dbEntities,
+			},
+			{
 				Name:      "delete",
 				Usage:     "delete saved articles",
 				ArgsUsage: "URL...",
@@ -242,7 +257,7 @@ func requireStore(cmd *cli.Command) (*store.Store, error) {
 func dbList(_ context.Context, cmd *cli.Command) error {
 	q := store.Query{
 		Site: cmd.String("site"), Language: cmd.String("language"), Search: cmd.String("search"),
-		Limit: cmd.Int("limit"), Offset: cmd.Int("offset"), Order: cmd.String("order"),
+		Entity: cmd.String("entity"), Limit: cmd.Int("limit"), Offset: cmd.Int("offset"), Order: cmd.String("order"),
 	}
 	if q.Limit == 0 {
 		q.Limit = -1
@@ -346,4 +361,53 @@ func writeSaved(w io.Writer, format string, recs []store.Article) error {
 		}
 	}
 	return nil
+}
+
+func dbEntities(_ context.Context, cmd *cli.Command) error {
+	st, err := requireStore(cmd)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	typ := strings.ToUpper(cmd.String("type"))
+	switch typ {
+	case "", "PERSON", "ORG", "LOCATION", "MISC":
+	default:
+		return cli.Exit("--type: PERSON, ORG, LOCATION or MISC", exitUsage)
+	}
+	var list []store.Entity
+	if text := strings.Join(cmd.Args().Slice(), " "); text != "" {
+		if typ != "" && !strings.Contains(text, ":") {
+			text = typ + ":" + text
+		}
+		list, err = st.FindEntities(text, cmd.Int("limit"))
+	} else {
+		since := time.Now().AddDate(0, 0, -7)
+		if v := cmd.String("since"); v != "" {
+			if since, err = time.Parse(time.DateOnly, v); err != nil {
+				return cli.Exit("--since: want YYYY-MM-DD", exitUsage)
+			}
+		}
+		list, err = st.TopEntities(typ, since, cmd.Int("limit"))
+	}
+	if err != nil {
+		return cli.Exit(err.Error(), exitRuntime)
+	}
+	w := cmd.Root().Writer
+	if cmd.String("output-format") == "json" {
+		if list == nil {
+			list = []store.Entity{}
+		}
+		return writeJSON(w, list)
+	}
+	var b strings.Builder
+	for _, e := range list {
+		fmt.Fprintf(&b, "%6d  %-8s  %s", e.Articles, e.Type, e.Name)
+		if e.Title != "" {
+			fmt.Fprintf(&b, " (%s)", e.Title)
+		}
+		b.WriteByte('\n')
+	}
+	_, err = io.WriteString(w, b.String())
+	return err
 }

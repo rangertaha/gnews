@@ -120,6 +120,15 @@ const (
 	// NewspaperServiceTrainBodyModelProcedure is the fully-qualified name of the NewspaperService's
 	// TrainBodyModel RPC.
 	NewspaperServiceTrainBodyModelProcedure = "/newspaper.v1.NewspaperService/TrainBodyModel"
+	// NewspaperServiceListStoriesProcedure is the fully-qualified name of the NewspaperService's
+	// ListStories RPC.
+	NewspaperServiceListStoriesProcedure = "/newspaper.v1.NewspaperService/ListStories"
+	// NewspaperServiceGetStoryProcedure is the fully-qualified name of the NewspaperService's GetStory
+	// RPC.
+	NewspaperServiceGetStoryProcedure = "/newspaper.v1.NewspaperService/GetStory"
+	// NewspaperServiceListEntitiesProcedure is the fully-qualified name of the NewspaperService's
+	// ListEntities RPC.
+	NewspaperServiceListEntitiesProcedure = "/newspaper.v1.NewspaperService/ListEntities"
 )
 
 // NewspaperServiceClient is a client for the newspaper.v1.NewspaperService service.
@@ -203,6 +212,16 @@ type NewspaperServiceClient interface {
 	// new model is used only if it scores at least as well as the shipped and
 	// the current one on the labelled pages it held out.
 	TrainBodyModel(context.Context, *v1.TrainBodyModelRequest) (*v1.TrainBodyModelResponse, error)
+	// ListStories lists stories: groups of saved articles about the same
+	// event, with their metrics. Stories are what users read; articles are
+	// their sources.
+	ListStories(context.Context, *v1.ListStoriesRequest) (*v1.ListStoriesResponse, error)
+	// GetStory returns one story with its source articles, topics and
+	// entities.
+	GetStory(context.Context, *v1.GetStoryRequest) (*v1.GetStoryResponse, error)
+	// ListEntities lists the named entities (people, organisations, places)
+	// saved articles mention, most-mentioned first.
+	ListEntities(context.Context, *v1.ListEntitiesRequest) (*v1.ListEntitiesResponse, error)
 }
 
 // NewNewspaperServiceClient constructs a client for the newspaper.v1.NewspaperService service. By
@@ -390,6 +409,24 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("TrainBodyModel")),
 			connect.WithClientOptions(opts...),
 		),
+		listStories: connect.NewClient[v1.ListStoriesRequest, v1.ListStoriesResponse](
+			httpClient,
+			baseURL+NewspaperServiceListStoriesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("ListStories")),
+			connect.WithClientOptions(opts...),
+		),
+		getStory: connect.NewClient[v1.GetStoryRequest, v1.GetStoryResponse](
+			httpClient,
+			baseURL+NewspaperServiceGetStoryProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("GetStory")),
+			connect.WithClientOptions(opts...),
+		),
+		listEntities: connect.NewClient[v1.ListEntitiesRequest, v1.ListEntitiesResponse](
+			httpClient,
+			baseURL+NewspaperServiceListEntitiesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("ListEntities")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -424,6 +461,9 @@ type newspaperServiceClient struct {
 	getTrainingPage   *connect.Client[v1.GetTrainingPageRequest, v1.GetTrainingPageResponse]
 	labelTrainingPage *connect.Client[v1.LabelTrainingPageRequest, v1.LabelTrainingPageResponse]
 	trainBodyModel    *connect.Client[v1.TrainBodyModelRequest, v1.TrainBodyModelResponse]
+	listStories       *connect.Client[v1.ListStoriesRequest, v1.ListStoriesResponse]
+	getStory          *connect.Client[v1.GetStoryRequest, v1.GetStoryResponse]
+	listEntities      *connect.Client[v1.ListEntitiesRequest, v1.ListEntitiesResponse]
 }
 
 // ListArticles calls newspaper.v1.NewspaperService.ListArticles.
@@ -683,6 +723,33 @@ func (c *newspaperServiceClient) TrainBodyModel(ctx context.Context, req *v1.Tra
 	return nil, err
 }
 
+// ListStories calls newspaper.v1.NewspaperService.ListStories.
+func (c *newspaperServiceClient) ListStories(ctx context.Context, req *v1.ListStoriesRequest) (*v1.ListStoriesResponse, error) {
+	response, err := c.listStories.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetStory calls newspaper.v1.NewspaperService.GetStory.
+func (c *newspaperServiceClient) GetStory(ctx context.Context, req *v1.GetStoryRequest) (*v1.GetStoryResponse, error) {
+	response, err := c.getStory.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ListEntities calls newspaper.v1.NewspaperService.ListEntities.
+func (c *newspaperServiceClient) ListEntities(ctx context.Context, req *v1.ListEntitiesRequest) (*v1.ListEntitiesResponse, error) {
+	response, err := c.listEntities.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // NewspaperServiceHandler is an implementation of the newspaper.v1.NewspaperService service.
 type NewspaperServiceHandler interface {
 	// ListArticles lists saved articles, newest first by default, without
@@ -764,6 +831,16 @@ type NewspaperServiceHandler interface {
 	// new model is used only if it scores at least as well as the shipped and
 	// the current one on the labelled pages it held out.
 	TrainBodyModel(context.Context, *v1.TrainBodyModelRequest) (*v1.TrainBodyModelResponse, error)
+	// ListStories lists stories: groups of saved articles about the same
+	// event, with their metrics. Stories are what users read; articles are
+	// their sources.
+	ListStories(context.Context, *v1.ListStoriesRequest) (*v1.ListStoriesResponse, error)
+	// GetStory returns one story with its source articles, topics and
+	// entities.
+	GetStory(context.Context, *v1.GetStoryRequest) (*v1.GetStoryResponse, error)
+	// ListEntities lists the named entities (people, organisations, places)
+	// saved articles mention, most-mentioned first.
+	ListEntities(context.Context, *v1.ListEntitiesRequest) (*v1.ListEntitiesResponse, error)
 }
 
 // NewNewspaperServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -947,6 +1024,24 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("TrainBodyModel")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceListStoriesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceListStoriesProcedure,
+		svc.ListStories,
+		connect.WithSchema(newspaperServiceMethods.ByName("ListStories")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceGetStoryHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceGetStoryProcedure,
+		svc.GetStory,
+		connect.WithSchema(newspaperServiceMethods.ByName("GetStory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceListEntitiesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceListEntitiesProcedure,
+		svc.ListEntities,
+		connect.WithSchema(newspaperServiceMethods.ByName("ListEntities")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/newspaper.v1.NewspaperService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NewspaperServiceListArticlesProcedure:
@@ -1007,6 +1102,12 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceLabelTrainingPageHandler.ServeHTTP(w, r)
 		case NewspaperServiceTrainBodyModelProcedure:
 			newspaperServiceTrainBodyModelHandler.ServeHTTP(w, r)
+		case NewspaperServiceListStoriesProcedure:
+			newspaperServiceListStoriesHandler.ServeHTTP(w, r)
+		case NewspaperServiceGetStoryProcedure:
+			newspaperServiceGetStoryHandler.ServeHTTP(w, r)
+		case NewspaperServiceListEntitiesProcedure:
+			newspaperServiceListEntitiesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1130,4 +1231,16 @@ func (UnimplementedNewspaperServiceHandler) LabelTrainingPage(context.Context, *
 
 func (UnimplementedNewspaperServiceHandler) TrainBodyModel(context.Context, *v1.TrainBodyModelRequest) (*v1.TrainBodyModelResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.TrainBodyModel is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) ListStories(context.Context, *v1.ListStoriesRequest) (*v1.ListStoriesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListStories is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) GetStory(context.Context, *v1.GetStoryRequest) (*v1.GetStoryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.GetStory is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) ListEntities(context.Context, *v1.ListEntitiesRequest) (*v1.ListEntitiesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListEntities is not implemented"))
 }

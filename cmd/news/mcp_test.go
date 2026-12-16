@@ -195,8 +195,8 @@ func TestMCPToolSchemas(t *testing.T) {
 		_ = json.Unmarshal(b, &in)
 		tools[tool.Name] = in
 	}
-	if len(tools) != 9 {
-		t.Errorf("got %d tools with schemas, want 9", len(tools))
+	if len(tools) != 12 {
+		t.Errorf("got %d tools with schemas, want 12", len(tools))
 	}
 	if _, ok := tools["search_saved_articles"]["properties"].(map[string]any)["server"]; ok {
 		t.Error("search has a server argument without servers")
