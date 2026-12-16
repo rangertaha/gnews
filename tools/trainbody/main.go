@@ -39,6 +39,8 @@ type page struct {
 	feats  []learn.Features
 }
 
+var smooth = flag.Float64("smooth", 0, "weight of each neighbour's score in a block's (0 to 0.5)")
+
 var word = regexp.MustCompile(`[\p{L}\p{N}_]+`)
 
 func tokens(s string) []string { return word.FindAllString(strings.ToLower(s), -1) }
@@ -128,9 +130,14 @@ func main() {
 }
 
 func selectText(m *learn.Model, p *page, t float64) string {
-	var parts []string
+	probs := make([]float64, len(p.feats))
 	for i, f := range p.feats {
-		if m.Score(f) >= t {
+		probs[i] = m.Score(f)
+	}
+	probs = extractors.Smooth(probs, *smooth)
+	var parts []string
+	for i, pr := range probs {
+		if pr >= t {
 			parts = append(parts, p.ctx.Blocks[i].Text)
 		}
 	}
@@ -167,7 +174,7 @@ func load(path string) []*page {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	var pages []*page

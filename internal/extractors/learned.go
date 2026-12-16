@@ -212,6 +212,31 @@ func BlockFeatures(c BodyContext, i int) learn.Features {
 		}
 	}
 	add("depth:" + strconv.Itoa(depth))
+	// Inside the run of blocks the heuristic chose?
+	first, last := -1, -1
+	for j, in := range c.InText {
+		if in {
+			if first < 0 {
+				first = j
+			}
+			last = j
+		}
+	}
+	switch {
+	case first < 0:
+		add("span:none")
+	case i < first:
+		add("span:before", "spanbefore:"+bin(first-i))
+	case i > last:
+		add("span:after", "spanafter:"+bin(i-last))
+	default:
+		add("span:in")
+	}
+	for _, d := range []int{-2, 2} {
+		if j := i + d; j >= 0 && j < n {
+			add("ctx"+strconv.Itoa(d)+"intext:"+yn(c.InText[j]), "ctx"+strconv.Itoa(d)+"words:"+bin(c.Blocks[j].WordCount))
+		}
+	}
 	// Its neighbours: prose next to prose is prose.
 	for _, d := range []int{-1, 1} {
 		j := i + d
@@ -229,7 +254,7 @@ func BlockFeatures(c BodyContext, i int) learn.Features {
 }
 
 var cruftCues = []string{"©", "copyright", "all rights", "cookie", "subscribe", "newsletter", "sign up", "log in",
-	"advertis", "related", "read more", "share", "comment", "follow us", "click", "photo", "getty", "reuters",
+	"advert", "related", "read more", "share", "comment", "follow us", "click", "photo", "getty", "reuters",
 	"associated press", "updated", "published", "minute read", "min read"}
 
 func yn(b bool) string {
@@ -265,4 +290,25 @@ func Learned(doc *goquery.Document, set *stopwords.Set, m *learn.Model, threshol
 		return c.Density
 	}
 	return Result{Text: strings.Join(parts, "\n\n"), TopNode: c.Density.TopNode}
+}
+
+// Smooth mixes each block's score with its neighbours': w of each
+// neighbour's, the rest its own. Article text comes in runs, so a lone
+// block between two article blocks is likely article text too.
+func Smooth(p []float64, w float64) []float64 {
+	if w <= 0 || len(p) < 2 {
+		return p
+	}
+	out := make([]float64, len(p))
+	for i := range p {
+		prev, next := p[i], p[i]
+		if i > 0 {
+			prev = p[i-1]
+		}
+		if i < len(p)-1 {
+			next = p[i+1]
+		}
+		out[i] = (1-2*w)*p[i] + w*prev + w*next
+	}
+	return out
 }
