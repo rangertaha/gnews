@@ -94,15 +94,18 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 		backlog []string // items seen before, maybe never read
 		seen    = map[string]bool{}
 	)
-	sem := make(chan struct{}, s.conf().Politeness.Concurrency)
+	// Feed checks at once follow the load governor, like downloads.
+	slots := s.load.gateFor(func() int { return s.load.scale(s.conf().Politeness.Concurrency) })
 	var wg sync.WaitGroup
 	for i := range due {
 		f := &due[i]
+		if !slots.enter(ctx) {
+			break
+		}
 		wg.Add(1)
-		sem <- struct{}{}
 		go func() {
 			defer wg.Done()
-			defer func() { <-sem }()
+			defer slots.leave()
 			res, ferr := newspaper.FetchFeed(ctx, f.URL, f.ETag, f.LastModified, cfg)
 			fresh := s.recordFeedCheck(f, res, ferr, s.now())
 			current := inWindow(res, ferr, s.now().Add(-s.conf().Feeds.MaxAge.D()))

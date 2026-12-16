@@ -4,6 +4,10 @@
 
 ### Added
 
+- The load governor scales every concurrency limit, not only downloads and
+  sites: feed checks at once and requests per site at once follow it too
+  (per site only downwards, never past `per_host`).
+  `newspaper_concurrency_limit{kind}` shows the limits in force.
 - `gnews sources reject DOMAIN... [--reason TEXT] [--purge]` (the
   `RejectSource` RPC) marks sites not valid: kept with the reason, no longer
   crawled, their feeds and queued links dropped, and never added again by

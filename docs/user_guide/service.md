@@ -533,17 +533,21 @@ out of memory or CPU. Every 2 seconds it reads the available memory and the
 1-minute load average:
 
 - **Short of memory or CPU** (available memory under `min_free_memory_mb`, or
-  load over `max_load_per_core` × cores): it halves the number of downloads,
-  source crawls and overdue jobs it runs at once, down to one of each.
+  load over `max_load_per_core` × cores): it halves every concurrency
+  limit, down to one of each: requests in total (`politeness.workers`),
+  sites crawled at once (`sources.at_once`), feed checks at once
+  (`politeness.concurrency`), overdue jobs at once, and requests to one site
+  at once (`politeness.per_host`).
 - **Memory critically low** (under half the floor): it pauses. No new crawl
   or download starts, and scheduled runs are skipped, until memory is back
   above the floor.
 - **Otherwise** it grows back by a tenth of the configured numbers every
-  reading, up to `politeness.workers`, `sources.at_once` and
-  `overdue_at_once`. While work is waiting for a slot and the machine has room
-  to spare (twice the memory floor free, load under 3/4 of the limit), it
-  keeps growing past them, up to `max_scale` times; when the room goes it
-  drifts back down to the configured numbers.
+  reading, up to the configured numbers. While work is waiting for a slot
+  and the machine has room to spare (twice the memory floor free, load under
+  3/4 of the limit), it keeps growing past them, up to `max_scale` times;
+  when the room goes it drifts back down to the configured numbers. Requests
+  to one site never grow past `per_host`: a site's share does not depend on
+  the crawler's machine.
 
 Work already running always finishes. The settings apply live:
 
@@ -564,6 +568,8 @@ response time ÷ `per_host`; and healthy answers bring it back to
 So a server crawling all 14,000 catalogue sites can be left at the default
 concurrency: on a busy or small machine it slows itself down instead.
 `newspaper_load_share` shows the share in use (0 while paused),
+`newspaper_concurrency_limit{kind}` the limits in force now (`requests`,
+`sites`, `feeds`, `per_host`),
 `newspaper_load_pauses_total` counts pauses, and
 `newspaper_memory_available_bytes` is the last reading. Rust `newspaperd` has
 the same settings and defaults.

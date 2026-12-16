@@ -177,3 +177,43 @@ func TestGovernorOff(t *testing.T) {
 		t.Errorf("share 1.1: scale(1) = %d, want 1", got)
 	}
 }
+
+// Every concurrency limit follows the machine: requests in total, sites,
+// feed checks and requests per site shrink under pressure; the first three
+// grow past the configured numbers with room to spare, while a site's
+// requests at once never exceed per_host.
+func TestLoadStepScalesEveryLimit(t *testing.T) {
+	cfg := testConfig(t, "")
+	cfg.Load = LoadLimits{MinFreeMemoryMB: 1024, MaxLoadPerCore: 1.5, MaxScale: 2}
+	cfg.Politeness.Workers, cfg.Sources.AtOnce, cfg.Politeness.Concurrency, cfg.Politeness.PerHost = 32, 16, 8, 4
+	s, _ := newTestService(t, cfg)
+	cur := sysLoad{avail: 8 * gib, total: 16 * gib, load1: 1, cores: 4}
+	s.load.read = func() (sysLoad, bool) { return cur, true } // the loop runs only after Start
+	limits := func() (int, int, int, int) {
+		s.frontier.mu.Lock()
+		ph := s.frontier.perHost
+		s.frontier.mu.Unlock()
+		return s.load.scale(32), s.load.scale(16), s.load.scale(8), ph
+	}
+
+	s.loadStep()
+	if r, si, f, ph := limits(); r != 32 || si != 16 || f != 8 || ph != 4 {
+		t.Fatalf("healthy: %d %d %d %d, want 32 16 8 4", r, si, f, ph)
+	}
+	cur.load1 = 20 // busy: every limit halves each tick, to one
+	for range 3 {
+		s.loadStep()
+	}
+	if r, si, f, ph := limits(); r != 4 || si != 2 || f != 1 || ph != 1 {
+		t.Errorf("busy: %d %d %d %d, want 4 2 1 1", r, si, f, ph)
+	}
+	cur.load1 = 0.5 // room again, with work waiting: grow past the config
+	s.load.waiting.Add(1)
+	defer s.load.waiting.Add(-1)
+	for range 40 {
+		s.loadStep()
+	}
+	if r, si, f, ph := limits(); r != 64 || si != 32 || f != 16 || ph != 4 {
+		t.Errorf("room: %d %d %d %d, want 64 32 16 4 (per_host capped)", r, si, f, ph)
+	}
+}

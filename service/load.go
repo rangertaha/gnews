@@ -184,22 +184,38 @@ func (s *Service) loadLoop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		busy := s.load.waiting.Load() > 0 || s.frontier.saturated()
-		if s.load.step(s.conf().Load, busy) {
-			s.metrics.loadPauses.Inc()
-			_, _, l := s.load.state()
-			s.log.Warn("memory critically low: pausing new crawls and downloads",
-				"available_mb", l.avail>>20, "floor_mb", s.conf().Load.floor(l.total)>>20)
-			debug.FreeOSMemory()
-		}
-		share, paused, l := s.load.state()
-		s.metrics.loadShare.Set(share)
-		if paused {
-			s.metrics.loadShare.Set(0)
-		}
-		s.metrics.memAvailable.Set(float64(l.avail))
-		s.frontier.signal()
+		s.loadStep()
 	}
+}
+
+// loadStep reads the machine once and puts the governor's limits in force:
+// downloads, sites, feed checks and requests per site at once.
+func (s *Service) loadStep() {
+	busy := s.load.waiting.Load() > 0 || s.frontier.saturated()
+	if s.load.step(s.conf().Load, busy) {
+		s.metrics.loadPauses.Inc()
+		_, _, l := s.load.state()
+		s.log.Warn("memory critically low: pausing new crawls and downloads",
+			"available_mb", l.avail>>20, "floor_mb", s.conf().Load.floor(l.total)>>20)
+		debug.FreeOSMemory()
+	}
+	share, paused, l := s.load.state()
+	c := s.conf()
+	// A site's requests at once follow the share down, never above
+	// the configured number: politeness to the site does not grow
+	// with the machine's room.
+	perHost := max(min(c.Politeness.PerHost, s.load.scale(c.Politeness.PerHost)), 1)
+	s.frontier.setPerHost(perHost)
+	s.metrics.limits.WithLabelValues("requests").Set(float64(s.load.scale(c.Politeness.Workers)))
+	s.metrics.limits.WithLabelValues("sites").Set(float64(s.load.scale(c.Sources.AtOnce)))
+	s.metrics.limits.WithLabelValues("feeds").Set(float64(s.load.scale(c.Politeness.Concurrency)))
+	s.metrics.limits.WithLabelValues("per_host").Set(float64(perHost))
+	s.metrics.loadShare.Set(share)
+	if paused {
+		s.metrics.loadShare.Set(0)
+	}
+	s.metrics.memAvailable.Set(float64(l.avail))
+	s.frontier.signal()
 }
 
 // gate lets at most limit() holders in at once; limit may change at any
