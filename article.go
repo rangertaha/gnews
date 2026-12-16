@@ -73,6 +73,10 @@ type Article struct {
 	// Listed is when the Source's feed dated the article, else the date in
 	// its URL; zero if neither says.
 	Listed time.Time
+	// ListedTitle is the title the Source saw the link under before
+	// downloading it: the feed item's or news sitemap's title, else the
+	// link's text. Empty if none.
+	ListedTitle string
 	// ReadMoreLink is an XPath expression selecting a "read more" link. When
 	// set, Download follows the first match and parses that page instead.
 	// Use it for sites whose article URL shows only a teaser.

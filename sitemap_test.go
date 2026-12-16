@@ -292,3 +292,35 @@ func TestLanguageEdition(t *testing.T) {
 		}
 	}
 }
+
+// Articles carry the title they were listed under: the news sitemap's, else
+// the link's text.
+func TestBuildListedTitles(t *testing.T) {
+	fresh := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	var base string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprintf(w, `<html><body><a href="/world/2026/12/15/storm-hits-coast">  Storm hits
+				the coast </a> <a href="/world/2026/12/15/vote-delayed">Link text</a></body></html>`)
+		case "/robots.txt":
+			fmt.Fprintf(w, "Sitemap: %s/news.xml\n", base)
+		case "/news.xml":
+			fmt.Fprintf(w, `<urlset xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"><url><loc>%s/world/2026/12/15/vote-delayed</loc>
+				<news:news><news:publication_date>%s</news:publication_date><news:title>Vote delayed after bus lanes row</news:title></news:news></url></urlset>`, base, fresh)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+	s := NewSource(srv.URL)
+	if err := s.BuildWith(BuildOptions{OnlyHomepage: true}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, a := range s.Articles {
+		got[strings.TrimPrefix(a.URL, srv.URL)] = a.ListedTitle
+	}
+	if got["/world/2026/12/15/storm-hits-coast"] != "Storm hits the coast" || got["/world/2026/12/15/vote-delayed"] != "Vote delayed after bus lanes row" {
+		t.Errorf("listed titles %q", got)
+	}
+}

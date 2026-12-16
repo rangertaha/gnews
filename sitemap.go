@@ -130,7 +130,7 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 				// was touched.
 				continue
 			}
-			items = append(items, feedItem{link: link, date: date})
+			items = append(items, feedItem{link: link, date: date, title: strings.TrimSpace(e.News.Title)})
 		}
 		if newsFile {
 			s.NewsSitemaps = append(s.NewsSitemaps, u)

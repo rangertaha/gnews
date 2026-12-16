@@ -206,6 +206,23 @@ func (s *Service) watchURL(rawURL string) bool {
 	return false
 }
 
+// watchListed reports whether any watch's terms are in the title a link
+// was listed under (its feed item's, news sitemap's, or link text), before
+// it is downloaded: crawls fetch those first too.
+func (s *Service) watchListed(title string) bool {
+	if title == "" {
+		return false
+	}
+	for i := range s.cfg.Watches {
+		for _, re := range s.cfg.Watches[i].res {
+			if re.MatchString(title) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // matchSaved puts a saved article in its story, checks it against the
 // watches, records the new matches, credits its news source, and queues a
 // notification for each watch the story had not matched before.

@@ -16,6 +16,7 @@
 - Article topic tags no longer depend on map order when two topics score the same
 - Article text no longer repeats itself: a caption a page holds twice, or a paragraph inside a blockquote or list that was also kept whole, appears once (Dragnet learning set F1 0.896 → 0.912)
 - Article text keeps prose sitting directly in the article container outside any paragraph, such as a standfirst before the first `<p>` (Dragnet learning set F1 0.886 → 0.896)
+- Articles from a Source carry `ListedTitle`, the title they were listed under (a feed item's or news sitemap's headline, else the link text); the service ranks links whose listed title holds a watch's terms first, as it already did for terms in the URL
 - A root site URL that redirects to a language edition (lemonde.fr to `/en/`, chosen from the request's Accept-Language) now ranks the root edition's stories ahead of the edition's within each freshness tier
 - Sitemaps listed in robots.txt get the same name rules as index children (author, tag, section and earlier-month sitemaps are skipped), and a sitemap link whose URL names a day older than the cut-off is skipped even when its `lastmod` is recent
 - Sitemaps cost fewer requests: `/news-sitemap.xml` and `/sitemap.xml` are guessed only when robots.txt lists none; once a news sitemap is read only other news sitemaps follow; child sitemaps named for an earlier month or day, and author, section, tag and election sitemaps, are skipped (in arena round 11, 154 of Go's first 500 requests went to sitemaps and XML, 89 of them failed)

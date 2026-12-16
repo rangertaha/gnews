@@ -17,6 +17,7 @@ import (
 	"github.com/mmcdole/gofeed"
 	"golang.org/x/net/publicsuffix"
 
+	"github.com/rangertaha/newspaper/internal/extractors"
 	"github.com/rangertaha/newspaper/internal/urls"
 )
 
@@ -159,11 +160,16 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 		feeds = map[string]struct{}{}
 		found = map[string]*listing{} // article URL → where and when it was listed
 	)
-	add := func(link, page string, date time.Time) {
+	// fromFeed: a feed's or news sitemap's title, the story's headline, is
+	// kept over a link's text ("Read more", a teaser).
+	add := func(link, page string, date time.Time, title string, fromFeed bool) {
 		l, ok := found[link]
 		if !ok {
-			found[link] = &listing{page: page, date: date, seq: len(found)}
+			found[link] = &listing{page: page, date: date, seq: len(found), title: title, feedTitle: fromFeed && title != ""}
 			return
+		}
+		if title != "" && (l.title == "" || fromFeed && !l.feedTitle) {
+			l.title, l.feedTitle = title, fromFeed
 		}
 		if l.date.IsZero() {
 			l.date = date
@@ -189,7 +195,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			href = urls.StripFragment(href)
 			switch {
 			case classifier.IsArticle(href):
-				add(href, pageURL, urls.Date(href))
+				add(href, pageURL, urls.Date(href), extractors.NormalizeWS(e.Text()), false)
 			case collectCats && urls.IsSection(href):
 				if _, ok := cats[href]; !ok {
 					cats[href] = struct{}{}
@@ -206,7 +212,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	// opts.Enough fresh articles is not crawled further.
 	if opts.InputHTML == "" {
 		for _, it := range s.sitemapItems(homeURL, onSite, classifier.IsArticle, opts.MaxAge) {
-			add(urls.StripFragment(it.link), "sitemap", it.date)
+			add(urls.StripFragment(it.link), "sitemap", it.date, it.title, true)
 		}
 	}
 	// Enough fresh links (of those this build would return) make the
@@ -268,7 +274,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			if date.IsZero() {
 				date = urls.Date(it.link)
 			}
-			add(urls.StripFragment(it.link), f, date)
+			add(urls.StripFragment(it.link), f, date, it.title, true)
 		}
 	})
 	sort.Strings(good)
@@ -370,7 +376,7 @@ func (s *Source) finish(found map[string]*listing, opts BuildOptions, homeURL st
 	s.Articles = make([]*Article, len(list))
 	for i, u := range list {
 		a := NewArticleWithConfig(u, s.cfg)
-		a.SourceURL, a.Listed = found[u].page, found[u].date
+		a.SourceURL, a.Listed, a.ListedTitle = found[u].page, found[u].date, found[u].title
 		s.Articles[i] = a
 	}
 	return nil
@@ -396,14 +402,18 @@ var langSegment = regexp.MustCompile(`^[a-z]{2}(-[a-z]{2})?$`)
 
 // listing is where and when a Source found an article link.
 type listing struct {
-	page string    // the page or feed it was on
-	date time.Time // its feed item's date, else its URL's; zero if unknown
-	seq  int       // the order it was found in
+	page  string    // the page or feed it was on
+	date  time.Time // its feed item's date, else its URL's; zero if unknown
+	seq   int       // the order it was found in
+	title string    // the feed's, sitemap's or link's title for it
+	// feedTitle: title came from a feed or news sitemap, not link text.
+	feedTitle bool
 }
 
 type feedItem struct {
-	link string
-	date time.Time
+	link  string
+	date  time.Time
+	title string
 }
 
 // readFeed downloads and parses one RSS/Atom feed, returning its items.
@@ -419,7 +429,7 @@ func (s *Source) readFeed(feedURL string) ([]feedItem, bool) {
 	var items []feedItem
 	for _, item := range feed.Items {
 		if item.Link != "" && strings.HasPrefix(item.Link, "http") {
-			it := feedItem{link: item.Link}
+			it := feedItem{link: item.Link, title: strings.TrimSpace(item.Title)}
 			if item.PublishedParsed != nil {
 				it.date = *item.PublishedParsed
 			} else if item.UpdatedParsed != nil {

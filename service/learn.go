@@ -70,7 +70,7 @@ func (s *Service) rank(due []*newspaper.Article, limit int) []*newspaper.Article
 	list := make([]scored, len(due))
 	for i, a := range due {
 		sc := s.links.Score(learn.LinkFeatures(a.URL, a.Listed, now))
-		if s.watchURL(a.URL) {
+		if s.watchURL(a.URL) || s.watchListed(a.ListedTitle) {
 			sc += 1
 		}
 		switch {

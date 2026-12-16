@@ -220,3 +220,24 @@ func TestKeepsTrainingPages(t *testing.T) {
 		t.Errorf("kept %d pages: %v", unlabeled, err)
 	}
 }
+
+// A link listed under a title with a watch's terms is fetched before one
+// without, though neither URL holds them.
+func TestRankUsesListedTitles(t *testing.T) {
+	cfg := testConfig(t, "")
+	cfg.Watches = []Watch{{Name: "transit", Keywords: []string{"bus lanes"}}}
+	if err := cfg.Watches[0].compile(); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := newTestService(t, cfg)
+	now := time.Now()
+	plain := &newspaper.Article{URL: "https://x.example/news/a1", Listed: now, ListedTitle: "Harbor gets a new ferry"}
+	match := &newspaper.Article{URL: "https://x.example/news/a2", Listed: now, ListedTitle: "City adds Bus Lanes downtown"}
+	got := s.rank([]*newspaper.Article{plain, match}, 2)
+	if got[0] != match {
+		t.Errorf("ranked %s first", got[0].URL)
+	}
+	if !s.watchListed("New bus lanes") || s.watchListed("") || s.watchListed("rebus lanes") {
+		t.Error("watchListed matched wrongly")
+	}
+}
