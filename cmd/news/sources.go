@@ -14,6 +14,7 @@ import (
 	"github.com/urfave/cli/v3"
 
 	"github.com/rangertaha/newspaper/client"
+	"github.com/rangertaha/newspaper/internal/iptc"
 )
 
 // serverFlags choose the server a command talks to.
@@ -313,55 +314,173 @@ func scheduleText(schedule string) string {
 }
 
 func watchesCommand() *cli.Command {
-	return &cli.Command{
-		Name:  "watches",
-		Usage: "list a server's watches and how many saved articles each matched",
-		Description: "Watches are set in the server's service.yaml: keywords or a regular expression that\n" +
-			"saved articles are matched against. Matches are notified, and the server crawls the\n" +
-			"links and sources with matches first. news tui's :watch NAME lists a watch's articles.",
-		Flags: append([]cli.Flag{
-			&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "table", Usage: "table or json"},
-		}, serverFlags()...),
-		Action: func(ctx context.Context, cmd *cli.Command) error {
+	list := func(ctx context.Context, cmd *cli.Command) error {
+		c, server, err := connect(cmd)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = c.Close() }()
+		ws, err := c.Watches(ctx)
+		if err != nil {
+			return cli.Exit(fmt.Sprintf("server %s: %v", server, err), exitRuntime)
+		}
+		w := cmd.Root().Writer
+		if cmd.String("output-format") == "json" {
+			if ws == nil {
+				ws = []client.Watch{}
+			}
+			return writeJSON(w, ws)
+		}
+		if len(ws) == 0 {
+			_, err := fmt.Fprintf(w, "No watches on %s: add one with news watches add NAME --keyword WORDS.\n", server)
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "%-20s %-6s %7s  %-16s %s\n", "WATCH", "FROM", "MATCHES", "LAST MATCH", "FOLLOWS"); err != nil {
+			return err
+		}
+		for _, x := range ws {
+			last := "never"
+			if !x.LastMatch.IsZero() {
+				last = x.LastMatch.Local().Format("2006-01-02 15:04")
+			}
+			if _, err := fmt.Fprintf(w, "%-20s %-6s %7d  %-16s %s\n", truncateCell(x.Name, 20), x.Origin, x.Matches, last,
+				watchTerms(x)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	listFlags := append([]cli.Flag{
+		&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "table", Usage: "table or json"},
+	}, serverFlags()...)
+	termFlags := func() []cli.Flag {
+		return append([]cli.Flag{
+			&cli.StringSliceFlag{Name: "keyword", Aliases: []string{"k"}, Usage: "a word or phrase to follow (repeat for more)"},
+			&cli.StringFlag{Name: "regex", Usage: "a Go (RE2) regular expression, e.g. '(?i)heat[- ]pumps?'"},
+			&cli.StringSliceFlag{Name: "topic", Aliases: []string{"t"}, Usage: "an IPTC Media Topic, by label (\"election\") or code; narrower topics included"},
+			&cli.StringSliceFlag{Name: "entity", Aliases: []string{"e"}, Usage: "a named entity: \"Name\" or \"TYPE:Name\" (PERSON, ORG, LOCATION, MISC)"},
+			&cli.StringSliceFlag{Name: "in", Usage: "the parts searched: title, summary, keywords, text (default all)"},
+			&cli.StringSliceFlag{Name: "site", Usage: "only articles from this site (repeat for more)"},
+			&cli.BoolFlag{Name: "notify", Value: true, Usage: "notify its matches"},
+		}, serverFlags()...)
+	}
+	fromFlags := func(cmd *cli.Command, w client.Watch) client.Watch {
+		if cmd.IsSet("keyword") {
+			w.Keywords = cmd.StringSlice("keyword")
+		}
+		if cmd.IsSet("regex") {
+			w.Regex = cmd.String("regex")
+		}
+		if cmd.IsSet("topic") {
+			w.Topics = cmd.StringSlice("topic")
+		}
+		if cmd.IsSet("entity") {
+			w.Entities = cmd.StringSlice("entity")
+		}
+		if cmd.IsSet("in") {
+			w.In = cmd.StringSlice("in")
+		}
+		if cmd.IsSet("site") {
+			w.Sites = cmd.StringSlice("site")
+		}
+		if cmd.IsSet("notify") || w.Name == "" {
+			w.Notify = cmd.Bool("notify")
+		}
+		return w
+	}
+	save := func(update bool) cli.ActionFunc {
+		return func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Args().Len() != 1 {
+				return cli.Exit("give the watch's NAME", exitUsage)
+			}
+			name := cmd.Args().First()
 			c, server, err := connect(cmd)
 			if err != nil {
 				return err
 			}
 			defer func() { _ = c.Close() }()
-			ws, err := c.Watches(ctx)
+			var w client.Watch
+			if update {
+				var ws []client.Watch
+				if ws, err = c.Watches(ctx); err != nil {
+					return cli.Exit(fmt.Sprintf("server %s: %v", server, err), exitRuntime)
+				}
+				for _, x := range ws {
+					if x.Name == name {
+						w = x
+					}
+				}
+				if w.Name == "" {
+					return cli.Exit(fmt.Sprintf("server %s: no watch %q", server, name), exitRuntime)
+				}
+				w = fromFlags(cmd, w)
+				w, err = c.UpdateWatch(ctx, w)
+			} else {
+				w = fromFlags(cmd, client.Watch{})
+				w.Name = name
+				w, err = c.AddWatch(ctx, w)
+			}
 			if err != nil {
 				return cli.Exit(fmt.Sprintf("server %s: %v", server, err), exitRuntime)
 			}
-			w := cmd.Root().Writer
-			if cmd.String("output-format") == "json" {
-				if ws == nil {
-					ws = []client.Watch{}
-				}
-				return writeJSON(w, ws)
-			}
-			if len(ws) == 0 {
-				_, err := fmt.Fprintf(w, "No watches on %s: add them under watches: in its service.yaml.\n", server)
-				return err
-			}
-			if _, err := fmt.Fprintf(w, "%-20s %7s  %-16s %s\n", "WATCH", "MATCHES", "LAST MATCH", "TERMS"); err != nil {
-				return err
-			}
-			for _, x := range ws {
-				last := "never"
-				if !x.LastMatch.IsZero() {
-					last = x.LastMatch.Local().Format("2006-01-02 15:04")
-				}
-				terms := strings.Join(x.Keywords, ", ")
-				if x.Regex != "" {
-					terms = strings.TrimPrefix(terms+", /"+x.Regex+"/", ", ")
-				}
-				if _, err := fmt.Fprintf(w, "%-20s %7d  %-16s %s\n", truncateCell(x.Name, 20), x.Matches, last, terms); err != nil {
-					return err
-				}
-			}
-			return nil
+			_, err = fmt.Fprintf(cmd.Root().Writer, "%s on %s follows %s\n", w.Name, server, watchTerms(w))
+			return err
+		}
+	}
+	return &cli.Command{
+		Name:  "watches",
+		Usage: "what a server follows: keywords, regexes, IPTC topics and named entities",
+		Description: "A watch is what you want a server to follow: keywords, a regular expression, IPTC Media\n" +
+			"Topics (by label or code, narrower topics included) and named entities. The server\n" +
+			"matches its saved articles against it, notifies the matches, and crawls toward it:\n" +
+			"matching links first, and the sites with matches more often. Changes take effect at\n" +
+			"once. Watches in the server's service.yaml are listed too, but are changed there.\n" +
+			"news tui's :watch NAME lists a watch's articles.",
+		Flags:  listFlags,
+		Action: list,
+		Commands: []*cli.Command{
+			{Name: "list", Usage: "list the watches and how many saved articles each matched", Flags: listFlags, Action: list},
+			{Name: "add", Usage: "add a watch", ArgsUsage: "NAME", Flags: termFlags(), Action: save(false),
+				Description: "news watches add energy --topic \"renewable energy\" --keyword \"heat pump\" --entity ORG:Ørsted"},
+			{Name: "update", Usage: "change a watch: the options given replace its own", ArgsUsage: "NAME", Flags: termFlags(), Action: save(true)},
+			{Name: "remove", Usage: "remove a watch; its matches stay", ArgsUsage: "NAME", Flags: serverFlags(),
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					if cmd.Args().Len() != 1 {
+						return cli.Exit("give the watch's NAME", exitUsage)
+					}
+					c, server, err := connect(cmd)
+					if err != nil {
+						return err
+					}
+					defer func() { _ = c.Close() }()
+					if err := c.RemoveWatch(ctx, cmd.Args().First()); err != nil {
+						return cli.Exit(fmt.Sprintf("server %s: %v", server, err), exitRuntime)
+					}
+					return nil
+				}},
 		},
 	}
+}
+
+// watchTerms describes what a watch follows, for a table.
+func watchTerms(w client.Watch) string {
+	var parts []string
+	if len(w.Keywords) > 0 {
+		parts = append(parts, strings.Join(w.Keywords, ", "))
+	}
+	if w.Regex != "" {
+		parts = append(parts, "/"+w.Regex+"/")
+	}
+	for _, t := range w.Topics {
+		if tp, ok := iptc.Get(t); ok {
+			t = tp.Label["en"]
+		}
+		parts = append(parts, "topic "+t)
+	}
+	for _, e := range w.Entities {
+		parts = append(parts, "entity "+e)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // readSourceSeeds reads a CSV of sites (a header naming domain or url, and

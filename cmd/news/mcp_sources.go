@@ -15,6 +15,7 @@ import (
 
 	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/client"
+	"github.com/rangertaha/newspaper/internal/iptc"
 )
 
 type searchNewsIn struct {
@@ -104,11 +105,51 @@ type watchOut struct {
 	Name      string   `json:"name"`
 	Keywords  []string `json:"keywords,omitempty"`
 	Regex     string   `json:"regex,omitempty"`
+	Topics    []string `json:"topics,omitempty" jsonschema:"IPTC Media Topics, as code: label"`
+	Entities  []string `json:"entities,omitempty" jsonschema:"named entities: Name or TYPE:Name"`
 	In        []string `json:"in" jsonschema:"the parts searched: title, summary, keywords, text"`
 	Sites     []string `json:"sites,omitempty"`
 	Notify    bool     `json:"notify"`
+	Origin    string   `json:"origin" jsonschema:"config (the server's file; change it there) or client (added with add_watch)"`
 	Matches   int64    `json:"matches" jsonschema:"saved articles it matched"`
 	LastMatch string   `json:"last_match,omitempty"`
+}
+
+func watchToOut(w client.Watch) watchOut {
+	o := watchOut{Name: w.Name, Keywords: w.Keywords, Regex: w.Regex, Entities: w.Entities, In: w.In, Sites: w.Sites,
+		Notify: w.Notify, Origin: w.Origin, Matches: w.Matches}
+	for _, t := range w.Topics {
+		if tp, ok := iptc.Get(t); ok {
+			t += ": " + tp.Label["en"]
+		}
+		o.Topics = append(o.Topics, t)
+	}
+	if !w.LastMatch.IsZero() {
+		o.LastMatch = w.LastMatch.UTC().Format(time.RFC3339)
+	}
+	return o
+}
+
+type saveWatchIn struct {
+	Server   string   `json:"server,omitempty" jsonschema:"a server's name from list_servers; default: the default server"`
+	Name     string   `json:"name" jsonschema:"the watch's name: letters, digits, '.', '_' and '-'"`
+	Keywords []string `json:"keywords,omitempty" jsonschema:"words or phrases to follow, matched as whole words in any case"`
+	Regex    string   `json:"regex,omitempty" jsonschema:"a Go (RE2) regular expression, e.g. (?i)heat[- ]pumps?"`
+	Topics   []string `json:"topics,omitempty" jsonschema:"IPTC Media Topics by English label (election, renewable energy) or code; narrower topics are included"`
+	Entities []string `json:"entities,omitempty" jsonschema:"named entities to follow: Name, or TYPE:Name with TYPE one of PERSON, ORG, LOCATION, MISC"`
+	In       []string `json:"in,omitempty" jsonschema:"the parts searched: title, summary, keywords, text (default all)"`
+	Sites    []string `json:"sites,omitempty" jsonschema:"only articles from these sites"`
+	Notify   *bool    `json:"notify,omitempty" jsonschema:"notify its matches (default true)"`
+}
+
+type saveWatchOut struct {
+	Server string   `json:"server"`
+	Watch  watchOut `json:"watch"`
+}
+
+type removeWatchIn struct {
+	Server string `json:"server,omitempty" jsonschema:"a server's name from list_servers; default: the default server"`
+	Name   string `json:"name" jsonschema:"the watch's name"`
 }
 
 type listWatchesOut struct {
@@ -291,11 +332,7 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 		}
 		out := listWatchesOut{Server: name, Watches: []watchOut{}}
 		for _, w := range ws {
-			o := watchOut{Name: w.Name, Keywords: w.Keywords, Regex: w.Regex, In: w.In, Sites: w.Sites, Notify: w.Notify, Matches: w.Matches}
-			if !w.LastMatch.IsZero() {
-				o.LastMatch = w.LastMatch.UTC().Format(time.RFC3339)
-			}
-			out.Watches = append(out.Watches, o)
+			out.Watches = append(out.Watches, watchToOut(w))
 		}
 		return nil, out, nil
 	})
@@ -311,6 +348,59 @@ func (t *mcpTools) addSearchTools(srv *mcp.Server, serverSchema func(map[string]
 			return nil, sourceResultOut{}, err
 		}
 		if err := c.RemoveSource(ctx, in.Domain); err != nil {
+			return nil, sourceResultOut{}, err
+		}
+		return nil, sourceResultOut{Server: name}, nil
+	})
+	save := func(update bool) func(context.Context, *mcp.CallToolRequest, saveWatchIn) (*mcp.CallToolResult, saveWatchOut, error) {
+		return func(ctx context.Context, _ *mcp.CallToolRequest, in saveWatchIn) (*mcp.CallToolResult, saveWatchOut, error) {
+			c, name, err := t.server(in.Server)
+			if err != nil {
+				return nil, saveWatchOut{}, err
+			}
+			w := client.Watch{Name: in.Name, Keywords: in.Keywords, Regex: in.Regex, Topics: in.Topics,
+				Entities: in.Entities, In: in.In, Sites: in.Sites, Notify: in.Notify == nil || *in.Notify}
+			if update {
+				w, err = c.UpdateWatch(ctx, w)
+			} else {
+				w, err = c.AddWatch(ctx, w)
+			}
+			if err != nil {
+				return nil, saveWatchOut{}, err
+			}
+			return nil, saveWatchOut{Server: name, Watch: watchToOut(w)}, nil
+		}
+	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:  "add_watch",
+		Title: "Follow something on a server",
+		Description: "Add a watch: what the user wants a server to follow, as keywords, a regular expression, IPTC " +
+			"Media Topics (by label or code, narrower topics included) and named entities. It takes effect at once: " +
+			"saved articles that match are recorded and notified, and the server crawls toward it (matching links " +
+			"first, sites with matches more often). Give at least one of keywords, regex, topics or entities.",
+		Annotations: &mcp.ToolAnnotations{OpenWorldHint: ptr(false)},
+		InputSchema: schemaFor[saveWatchIn](serverSchema),
+	}, save(false))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:  "update_watch",
+		Title: "Change what a watch follows",
+		Description: "Replace a watch added with add_watch, as a whole: give every term it should keep. Watches " +
+			"from the server's configuration file (origin config) cannot be changed here.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, OpenWorldHint: ptr(false)},
+		InputSchema: schemaFor[saveWatchIn](serverSchema),
+	}, save(true))
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "remove_watch",
+		Title:       "Stop following a watch",
+		Description: "Remove a watch added with add_watch; the articles it matched stay saved and tagged.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)},
+		InputSchema: schemaFor[removeWatchIn](serverSchema),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in removeWatchIn) (*mcp.CallToolResult, sourceResultOut, error) {
+		c, name, err := t.server(in.Server)
+		if err != nil {
+			return nil, sourceResultOut{}, err
+		}
+		if err := c.RemoveWatch(ctx, in.Name); err != nil {
 			return nil, sourceResultOut{}, err
 		}
 		return nil, sourceResultOut{Server: name}, nil

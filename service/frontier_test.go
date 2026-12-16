@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -174,5 +175,82 @@ func TestSourcesCrawledAtOnce(t *testing.T) {
 		if atOnce == 1 && most != 1 || atOnce == 3 && most < 2 {
 			t.Errorf("at_once %d: up to %d sites fetched at the same time", atOnce, most)
 		}
+	}
+}
+
+// The sources job crawls only the sources that are due, best ranked first,
+// and sets each one's next crawl from its ranking.
+func TestSourcesQueue(t *testing.T) {
+	var urls []string
+	for _, ip := range []string{"127.0.0.1", "127.0.0.2", "127.0.0.3"} {
+		l, err := net.Listen("tcp", ip+":0")
+		if err != nil {
+			t.Skipf("no loopback address %s: %v", ip, err)
+		}
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`<html><body><p>Home</p></body></html>`))
+		}))
+		srv.Listener = l
+		srv.Start()
+		t.Cleanup(srv.Close)
+		urls = append(urls, srv.URL)
+	}
+	cfg := testConfig(t, "  []")
+	cfg.Sources.AtOnce, cfg.Sources.OnlyHomepage = 1, true
+	s, st := newTestService(t, cfg)
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	for _, u := range urls {
+		if _, err := st.AddNewsSource(u, "", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job := Job{Name: SourcesJob, sources: true}
+	rec := &store.JobRun{}
+	s.crawlSources(context.Background(), job, rec)
+	all, _ := st.ListNewsSources(store.SourceActive)
+	if len(all) != 3 {
+		t.Fatalf("sources %+v", all)
+	}
+	for _, src := range all {
+		// Crawled once, nothing saved: due again after max_interval.
+		if src.Crawls != 1 || src.NextCrawl == nil || !src.NextCrawl.Equal(now.Add(cfg.Sources.MaxInterval.D())) {
+			t.Errorf("after the first run %s: crawls %d, next %v", src.Domain, src.Crawls, src.NextCrawl)
+		}
+	}
+	// Nothing is due: a second run crawls nothing.
+	s.crawlSources(context.Background(), job, &store.JobRun{})
+	if again, _ := st.ListNewsSources(store.SourceActive); again[0].Crawls != 1 {
+		t.Errorf("crawled before due: %+v", again[0])
+	}
+	// One made due comes up alone.
+	d := all[1].Domain
+	if _, err := st.SetNewsSourceStatus(d, store.SourceActive); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := st.NextDueSource(now, nil); err != nil || next.Domain != d {
+		t.Fatalf("next due %v %v", next, err)
+	}
+	if _, err := st.NextDueSource(now, []string{d}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("busy source handed out again: %v", err)
+	}
+}
+
+func TestNextCrawlFollowsScore(t *testing.T) {
+	s, _ := newTestService(t, testConfig(t, "  []"))
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	wait := func(score float64) time.Duration { return s.nextCrawl(store.NewsSource{Score: score}).Sub(now) }
+	if w := wait(0); w != 24*time.Hour {
+		t.Errorf("score 0: %v", w)
+	}
+	if w := wait(5.5); w < 60*time.Minute || w > 65*time.Minute {
+		t.Errorf("score 5.5: %v", w)
+	}
+	if w := wait(100); w != 15*time.Minute {
+		t.Errorf("score 100: %v", w)
+	}
+	if !(wait(0.5) > wait(1) && wait(1) > wait(3)) {
+		t.Error("higher score should come round sooner")
 	}
 }

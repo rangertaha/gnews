@@ -97,8 +97,10 @@ func (g *rpcAPI) rpcError(err error) error {
 		return newError(connect.CodeInvalidArgument, err.Error())
 	case errors.Is(err, ErrNoSuchJob):
 		return newError(connect.CodeNotFound, err.Error())
-	case errors.Is(err, ErrJobRunning):
+	case errors.Is(err, ErrJobRunning), errors.Is(err, ErrWatchFromConfig):
 		return newError(connect.CodeFailedPrecondition, err.Error())
+	case errors.Is(err, ErrWatchExists):
+		return newError(connect.CodeAlreadyExists, err.Error())
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err // Connect maps these to canceled and deadline_exceeded
 	}
@@ -635,16 +637,49 @@ func (g *rpcAPI) ListWatches(context.Context, *pb.ListWatchesRequest) (*pb.ListW
 		return nil, g.rpcError(err)
 	}
 	out := &pb.ListWatchesResponse{Watches: []*pb.Watch{}}
-	for _, w := range g.s.cfg.Watches {
-		st := stats[w.Name]
-		pw := &pb.Watch{Name: w.Name, Keywords: w.Keywords, Regex: w.Regex, In: w.In, Sites: w.Sites,
-			Notify: *w.Notify, Matches: st.Matches}
-		if !st.LastMatch.IsZero() {
-			pw.LastMatchTime = ts(st.LastMatch)
-		}
-		out.Watches = append(out.Watches, pw)
+	for _, w := range g.s.watchList() {
+		out.Watches = append(out.Watches, watchProto(&w, stats[w.Name]))
 	}
 	return out, nil
+}
+
+func watchProto(w *Watch, st store.WatchStats) *pb.Watch {
+	pw := &pb.Watch{Name: w.Name, Keywords: w.Keywords, Regex: w.Regex, In: w.In, Sites: w.Sites,
+		Notify: *w.Notify, Matches: st.Matches, Topics: w.Topics, Entities: w.Entities, Origin: w.Origin}
+	if !st.LastMatch.IsZero() {
+		pw.LastMatchTime = ts(st.LastMatch)
+	}
+	return pw
+}
+
+func watchFromProto(pw *pb.Watch) Watch {
+	notify := pw.GetNotify()
+	return Watch{Name: pw.GetName(), Keywords: pw.GetKeywords(), Regex: pw.GetRegex(), Topics: pw.GetTopics(),
+		Entities: pw.GetEntities(), In: pw.GetIn(), Sites: pw.GetSites(), Notify: &notify}
+}
+
+func (g *rpcAPI) AddWatch(_ context.Context, req *pb.AddWatchRequest) (*pb.AddWatchResponse, error) {
+	w, err := g.s.AddWatch(watchFromProto(req.GetWatch()))
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.AddWatchResponse{Watch: watchProto(w, store.WatchStats{})}, nil
+}
+
+func (g *rpcAPI) UpdateWatch(_ context.Context, req *pb.UpdateWatchRequest) (*pb.UpdateWatchResponse, error) {
+	w, err := g.s.UpdateWatch(watchFromProto(req.GetWatch()))
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	stats, _ := g.s.store.WatchStats()
+	return &pb.UpdateWatchResponse{Watch: watchProto(w, stats[w.Name])}, nil
+}
+
+func (g *rpcAPI) DeleteWatch(_ context.Context, req *pb.DeleteWatchRequest) (*pb.DeleteWatchResponse, error) {
+	if err := g.s.DeleteWatch(req.GetName()); err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.DeleteWatchResponse{}, nil
 }
 
 func trainingPageProto(p *store.TrainingPage) *pb.TrainingPage {

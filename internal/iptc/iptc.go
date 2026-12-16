@@ -14,6 +14,7 @@ package iptc
 import (
 	_ "embed"
 	"encoding/json"
+	"strings"
 	"sync"
 )
 
@@ -93,4 +94,41 @@ func (t *Topic) Text() string {
 		s += ": " + t.Definition
 	}
 	return s
+}
+
+// Find resolves a topic from its code ("20000763"), qcode
+// ("medtop:20000763") or label in any language, case ignored ("election").
+func Find(s string) (*Topic, bool) {
+	s = strings.TrimSpace(s)
+	if t, ok := Get(strings.TrimPrefix(s, "medtop:")); ok {
+		return t, true
+	}
+	tx := load()
+	for i := range tx.Topics {
+		for _, l := range tx.Topics[i].Label {
+			if strings.EqualFold(l, s) {
+				return &tx.Topics[i], true
+			}
+		}
+	}
+	return nil, false
+}
+
+// Narrower returns code's topic and every topic under it.
+func Narrower(code string) []*Topic {
+	tx := load()
+	var out []*Topic
+	var walk func(string)
+	walk = func(c string) {
+		if t, ok := tx.byCode[c]; ok {
+			out = append(out, t)
+		}
+		for i := range tx.Topics {
+			if tx.Topics[i].Parent == c {
+				walk(tx.Topics[i].Code)
+			}
+		}
+	}
+	walk(code)
+	return out
 }

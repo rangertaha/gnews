@@ -3,6 +3,9 @@
 ## [1.0.0] - Unreleased
 
 ### Added
+- Watches from clients: `news watches add/update/remove`, the `AddWatch`, `UpdateWatch` and `DeleteWatch` calls and the `add_watch`, `update_watch` and `remove_watch` MCP tools keep watches in the server's database, in force at once
+- Watches follow IPTC Media Topics (by label or code, narrower topics included) and named entities (`Name` or `TYPE:Name`) as well as keywords and regexes
+- News sources form one queue by due time kept in the database: each is crawled again after `max_interval / (1 + 4 × score)`, between `sources.min_interval` (15m) and `sources.max_interval` (24h); the sources job looks for due ones every 5 minutes
 - Sites that are down: three timeouts, connection errors, 5xx or 429 in a row pause a site for a minute (doubling per outage, up to 30 minutes), and its queued links wait without a request or a used retry; a site job whose start page fails runs again after 1, 2, 4, 8 and 16 minutes. Pages and feeds on a site that is down are kept and checked at least daily for `retry.give_up_after` (default 30 days) instead of being given up on after a few errors. `newspaper_site_outages_total` counts the pauses
 - Requests to one site are spaced by `politeness.delay` plus a random wait up to `politeness.delay_jitter` (default half the delay), so a site sees no fixed beat; library: `HostThrottle.Jitter`
 - News sources are ranked in the database: each crawl updates a site's running averages of saved articles, watch matches and crawls that worked, and its score; the sources job crawls the highest first, and `news sources list`, `ListSources` and the client show the ranking. Runs record `matched`, the saved articles a watch matched

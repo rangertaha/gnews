@@ -32,9 +32,12 @@ type Service struct {
 	// running crawl.
 	frontier *frontier
 	outages  outages // hosts that are down for now
-	cfg      *Config
-	store    *store.Store
-	links    *learn.LinkModel // which links give wanted articles, learned from crawls
+
+	watchMu sync.RWMutex
+	watches []Watch // in force: the configuration file's and clients' (see watchList)
+	cfg     *Config
+	store   *store.Store
+	links   *learn.LinkModel // which links give wanted articles, learned from crawls
 
 	bodyMu   sync.Mutex
 	body     *learn.Model // the body model the service trained; nil for the shipped one
@@ -131,12 +134,19 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	s.frontier.start(ctx, cfg.Politeness.Workers, &s.wg)
 	s.loadLinks()
 	s.loadBody()
-	if len(cfg.Watches) > 0 {
-		if cfg.Notify.Desktop != nil {
-			s.desktop = *cfg.Notify.Desktop
-		} else {
-			s.desktop = desktopReachable()
+	if err := s.loadWatches(); err != nil {
+		s.log.Error("cannot load watches", "err", err)
+		for _, w := range cfg.Watches {
+			w.Origin = "config"
+			s.watches = append(s.watches, w)
 		}
+	}
+	// Clients may add watches at any time, so notifications are set up
+	// whether or not the configuration file has any.
+	if cfg.Notify.Desktop != nil {
+		s.desktop = *cfg.Notify.Desktop
+	} else {
+		s.desktop = desktopReachable()
 	}
 	if cfg.Sources.Schedule != Off {
 		sj := Job{Name: SourcesJob, Schedule: cfg.Sources.Schedule, sources: true}

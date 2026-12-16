@@ -19,12 +19,16 @@ import (
 	"github.com/gen2brain/beeep"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/internal/iptc"
 	"github.com/rangertaha/newspaper/store"
 )
 
-// Watch matches saved articles by keywords or a regular expression. Its
-// matches are recorded, notified, and steer crawling: links that match are
-// fetched first, and sources with matches are crawled first.
+// Watch is what a user wants followed: keywords, a regular expression,
+// IPTC Media Topics and named entities. Saved articles that match are
+// recorded and notified, and it steers crawling: links whose titles or
+// paths match are fetched first, the link model learns from its matches,
+// and the sites with matches rank first. Watches come from the
+// configuration file or from clients (AddWatch), kept in the database.
 type Watch struct {
 	Name string `yaml:"name"`
 	// Keywords match as whole words or phrases, in any case: "heat pump"
@@ -32,6 +36,14 @@ type Watch struct {
 	Keywords []string `yaml:"keywords"`
 	// Regex is a Go (RE2) regular expression, e.g. "(?i)heat[- ]pumps?".
 	Regex string `yaml:"regex"`
+	// Topics are IPTC Media Topics, by code ("20000763", "medtop:20000763")
+	// or label ("election"); each matches its label and every narrower
+	// topic's ("presidential election", "local election", …).
+	Topics []string `yaml:"topics"`
+	// Entities are named entities, "Name" or "TYPE:Name" with TYPE one of
+	// PERSON, ORG, LOCATION, MISC: an article matches when its entities
+	// include one, or its title names it.
+	Entities []string `yaml:"entities"`
 	// In lists the parts searched: title, summary, keywords, text (default
 	// all of them).
 	In []string `yaml:"in"`
@@ -40,7 +52,17 @@ type Watch struct {
 	// Notify sends a notification for its matches (default true).
 	Notify *bool `yaml:"notify"`
 
-	res []*regexp.Regexp
+	// Origin is "config" for a watch in the configuration file, "client"
+	// for one a client added.
+	Origin string `yaml:"-"`
+
+	res      []*regexp.Regexp
+	entities []watchEntity
+}
+
+// watchEntity is one of a watch's named entities.
+type watchEntity struct {
+	typ, name string // typ is "" for any type
 }
 
 // Notify configures the notifications of watch matches.
@@ -66,12 +88,39 @@ func (w *Watch) compile() error {
 	if !jobNameRe.MatchString(w.Name) {
 		return fmt.Errorf("name %q: use letters, digits, '.', '_' and '-'", w.Name)
 	}
-	if len(w.Keywords) == 0 && w.Regex == "" {
-		return errors.New("set keywords or regex")
+	if len(w.Keywords) == 0 && w.Regex == "" && len(w.Topics) == 0 && len(w.Entities) == 0 {
+		return errors.New("set keywords, regex, topics or entities")
 	}
-	w.res = nil
+	w.res, w.entities = nil, nil
+	terms := slices.Clone(w.Keywords)
+	for i, tp := range w.Topics {
+		t, ok := iptc.Find(tp)
+		if !ok {
+			return fmt.Errorf("topics: %q is not an IPTC Media Topic code or label", tp)
+		}
+		w.Topics[i] = t.Code
+		for _, n := range iptc.Narrower(t.Code) {
+			for _, l := range n.Label {
+				terms = append(terms, l)
+			}
+		}
+	}
+	for _, e := range w.Entities {
+		typ, name, ok := strings.Cut(e, ":")
+		if !ok || !slices.Contains(entityTypes, strings.ToUpper(strings.TrimSpace(typ))) {
+			typ, name = "", e
+		}
+		name = strings.Join(strings.Fields(name), " ")
+		if name == "" {
+			return errors.New("entities: an empty name")
+		}
+		w.entities = append(w.entities, watchEntity{strings.ToUpper(strings.TrimSpace(typ)), name})
+		terms = append(terms, name)
+	}
+	slices.Sort(terms)
+	terms = slices.Compact(terms)
 	var alts []string
-	for _, k := range w.Keywords {
+	for _, k := range terms {
 		words := strings.Fields(k)
 		if len(words) == 0 {
 			return errors.New("an empty keyword")
@@ -118,6 +167,9 @@ func (w *Watch) compile() error {
 	return nil
 }
 
+// entityTypes are the types a watch's entity may name.
+var entityTypes = []string{"PERSON", "ORG", "LOCATION", "MISC"}
+
 // match reports whether w matches the article, with the matching text in
 // context.
 func (w *Watch) match(a *newspaper.Article) (string, bool) {
@@ -125,6 +177,13 @@ func (w *Watch) match(a *newspaper.Article) (string, bool) {
 		d, err := store.SiteDomain(a.URL)
 		if err != nil || !slices.ContainsFunc(w.Sites, func(s string) bool { return d == s || strings.HasSuffix(d, "."+s) }) {
 			return "", false
+		}
+	}
+	for _, we := range w.entities {
+		for _, e := range a.Entities {
+			if strings.EqualFold(e.Text, we.name) && (we.typ == "" || strings.EqualFold(e.Type, we.typ)) {
+				return e.Type + ": " + e.Text, true
+			}
 		}
 	}
 	for _, f := range w.In {
@@ -198,8 +257,9 @@ func snippet(text string, start, end int) string {
 // watchURL reports whether any watch's terms are in a link: crawls fetch
 // those first.
 func (s *Service) watchURL(rawURL string) bool {
-	for i := range s.cfg.Watches {
-		if s.cfg.Watches[i].matchURL(rawURL) {
+	ws := s.watchList()
+	for i := range ws {
+		if ws[i].matchURL(rawURL) {
 			return true
 		}
 	}
@@ -213,8 +273,9 @@ func (s *Service) watchListed(title string) bool {
 	if title == "" {
 		return false
 	}
-	for i := range s.cfg.Watches {
-		for _, re := range s.cfg.Watches[i].res {
+	ws := s.watchList()
+	for i := range ws {
+		for _, re := range ws[i].res {
 			if re.MatchString(title) {
 				return true
 			}
@@ -236,12 +297,13 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 	} else {
 		storyID = st.ID
 	}
-	if len(s.cfg.Watches) == 0 {
+	ws := s.watchList()
+	if len(ws) == 0 {
 		return false
 	}
 	var found []store.Match
-	for i := range s.cfg.Watches {
-		w := &s.cfg.Watches[i]
+	for i := range ws {
+		w := &ws[i]
 		if snip, ok := w.match(a); ok {
 			found = append(found, store.Match{Watch: w.Name, Snippet: snip})
 		}
@@ -287,9 +349,10 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 }
 
 func (s *Service) watch(name string) *Watch {
-	for i := range s.cfg.Watches {
-		if s.cfg.Watches[i].Name == name {
-			return &s.cfg.Watches[i]
+	ws := s.watchList()
+	for i := range ws {
+		if ws[i].Name == name {
+			return &ws[i]
 		}
 	}
 	return nil

@@ -57,13 +57,15 @@ type NewsSource struct {
 	// The site's ranking, updated after each crawl (see RecordSourceCrawl):
 	// running averages of what its crawls brought, each new crawl counting
 	// sourceAlpha, and the score they add up to.
-	Crawls      int       `json:"crawls"`
-	SavedAvg    float64   `json:"saved_avg"`   // articles saved per crawl
-	MatchedAvg  float64   `json:"matched_avg"` // watch matches per crawl
-	Reliability float64   `json:"reliability"` // share of crawls that worked
-	Score       float64   `gorm:"index" json:"score"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Crawls      int     `json:"crawls"`
+	SavedAvg    float64 `json:"saved_avg"`   // articles saved per crawl
+	MatchedAvg  float64 `json:"matched_avg"` // watch matches per crawl
+	Reliability float64 `json:"reliability"` // share of crawls that worked
+	Score       float64 `gorm:"index" json:"score"`
+	// NextCrawl is when the shared sources job crawls it next; nil: now.
+	NextCrawl *time.Time `gorm:"index" json:"next_crawl,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // SourceHit is one article a client sent from a news source, so that an
@@ -249,7 +251,8 @@ func (s *Store) SetNewsSourceStatus(domainOrURL, status string) (*NewsSource, er
 		return nil, err
 	}
 	site.Status = status
-	return site, s.db.Model(site).Update("status", status).Error
+	// A site made active is due at once.
+	return site, s.db.Model(site).Updates(map[string]any{"status": status, "next_crawl": nil}).Error
 }
 
 // SetNewsSourceSchedule sets a site's own crawl schedule; "" for the shared
@@ -279,7 +282,24 @@ func (s *Store) DeleteNewsSource(domainOrURL string) error {
 
 // MarkSourceCrawled records a crawl of a site and its error, if any.
 func (s *Store) MarkSourceCrawled(domain string, at time.Time, crawlErr string) error {
-	return s.RecordSourceCrawl(domain, at, crawlErr, 0, 0)
+	return s.RecordSourceCrawl(domain, at, crawlErr, 0, 0, nil)
+}
+
+// NextDueSource returns the best ranked active site on the shared sources
+// schedule whose next crawl is due at now, leaving out the domains in
+// skip (those being crawled); ErrNotFound if none is due. The sites table
+// is the queue: due ones only, highest score first, longest due first.
+func (s *Store) NextDueSource(now time.Time, skip []string) (*NewsSource, error) {
+	tx := s.db.Where("status = ? AND schedule = '' AND (next_crawl IS NULL OR next_crawl <= ?)", SourceActive, now)
+	if len(skip) > 0 {
+		tx = tx.Where("domain NOT IN ?", skip)
+	}
+	var src NewsSource
+	err := tx.Order("score DESC").Order("next_crawl IS NOT NULL").Order("next_crawl").Order("domain").First(&src).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrNotFound
+	}
+	return &src, err
 }
 
 // sourceAlpha is how much one crawl counts in a site's running averages:
@@ -292,8 +312,9 @@ const sourceAlpha = 0.3
 const unrankedScore = 0.5
 
 // RecordSourceCrawl records a crawl of a site (its error, if any, and the
-// articles it saved and watches matched) and re-ranks the site.
-func (s *Store) RecordSourceCrawl(domain string, at time.Time, crawlErr string, saved, matched int) error {
+// articles it saved and watches matched) and re-ranks the site. next, if
+// not nil, sets when it is crawled next from its updated ranking.
+func (s *Store) RecordSourceCrawl(domain string, at time.Time, crawlErr string, saved, matched int, next func(NewsSource) time.Time) error {
 	var src NewsSource
 	if err := s.db.Where("domain = ?", domain).First(&src).Error; err != nil {
 		return err
@@ -310,10 +331,15 @@ func (s *Store) RecordSourceCrawl(domain string, at time.Time, crawlErr string, 
 		src.Reliability += sourceAlpha * (ok - src.Reliability)
 	}
 	src.Crawls++
-	return s.db.Model(&NewsSource{}).Where("id = ?", src.ID).Updates(map[string]any{
+	src.Score = SourceScore(src)
+	set := map[string]any{
 		"last_crawl": at, "last_error": crawlErr, "crawls": src.Crawls, "saved_avg": src.SavedAvg,
-		"matched_avg": src.MatchedAvg, "reliability": src.Reliability, "score": SourceScore(src),
-	}).Error
+		"matched_avg": src.MatchedAvg, "reliability": src.Reliability, "score": src.Score,
+	}
+	if next != nil {
+		set["next_crawl"] = next(src)
+	}
+	return s.db.Model(&NewsSource{}).Where("id = ?", src.ID).Updates(set).Error
 }
 
 // SourceScore ranks a site: how many watch matches and saved articles its

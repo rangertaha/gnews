@@ -815,17 +815,63 @@ func (c *Client) RemoveSource(ctx context.Context, domain string) error {
 	return nil
 }
 
-// Watch is a server's watch: keywords or a regular expression its saved
-// articles are matched against.
+// Watch is what a user wants a server to follow: keywords, a regular
+// expression, IPTC Media Topics and named entities. The server matches its
+// saved articles against it, notifies the matches, and crawls toward it.
 type Watch struct {
-	Name      string
-	Keywords  []string
-	Regex     string
+	Name     string
+	Keywords []string
+	Regex    string
+	// Topics are IPTC Media Topic codes or labels ("election"); each
+	// matches its narrower topics too.
+	Topics []string
+	// Entities are named entities: "Name" or "TYPE:Name" (PERSON, ORG,
+	// LOCATION, MISC).
+	Entities  []string
 	In        []string // title, summary, keywords, text
 	Sites     []string
 	Notify    bool
+	Origin    string // "config" (the server's file, read-only) or "client"
 	Matches   int64
 	LastMatch time.Time
+}
+
+func watchProto(w Watch) *pb.Watch {
+	return &pb.Watch{Name: w.Name, Keywords: w.Keywords, Regex: w.Regex, Topics: w.Topics, Entities: w.Entities,
+		In: w.In, Sites: w.Sites, Notify: w.Notify}
+}
+
+func fromWatch(w *pb.Watch) Watch {
+	return Watch{Name: w.GetName(), Keywords: w.GetKeywords(), Regex: w.GetRegex(), Topics: w.GetTopics(),
+		Entities: w.GetEntities(), In: w.GetIn(), Sites: w.GetSites(), Notify: w.GetNotify(), Origin: w.GetOrigin(),
+		Matches: w.GetMatches(), LastMatch: toTime(w.GetLastMatchTime())}
+}
+
+// AddWatch adds a watch to the server; it takes effect at once. ErrConflict
+// if the name is taken.
+func (c *Client) AddWatch(ctx context.Context, w Watch) (Watch, error) {
+	r, err := c.rpc.AddWatch(ctx, &pb.AddWatchRequest{Watch: watchProto(w)})
+	if err != nil {
+		return Watch{}, convert(err)
+	}
+	return fromWatch(r.GetWatch()), nil
+}
+
+// UpdateWatch replaces a watch added from a client.
+func (c *Client) UpdateWatch(ctx context.Context, w Watch) (Watch, error) {
+	r, err := c.rpc.UpdateWatch(ctx, &pb.UpdateWatchRequest{Watch: watchProto(w)})
+	if err != nil {
+		return Watch{}, convert(err)
+	}
+	return fromWatch(r.GetWatch()), nil
+}
+
+// RemoveWatch removes a watch added from a client; its matches stay.
+func (c *Client) RemoveWatch(ctx context.Context, name string) error {
+	if _, err := c.rpc.DeleteWatch(ctx, &pb.DeleteWatchRequest{Name: name}); err != nil {
+		return convert(err)
+	}
+	return nil
 }
 
 // Watches returns the server's watches and how many articles each matched.
@@ -836,8 +882,7 @@ func (c *Client) Watches(ctx context.Context) ([]Watch, error) {
 	}
 	out := make([]Watch, len(r.GetWatches()))
 	for i, w := range r.GetWatches() {
-		out[i] = Watch{Name: w.GetName(), Keywords: w.GetKeywords(), Regex: w.GetRegex(), In: w.GetIn(), Sites: w.GetSites(),
-			Notify: w.GetNotify(), Matches: w.GetMatches(), LastMatch: toTime(w.GetLastMatchTime())}
+		out[i] = fromWatch(w)
 	}
 	return out, nil
 }

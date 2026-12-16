@@ -179,9 +179,13 @@ const SourcesJob = "sources"
 // Sources configures the news sources: the sites of the articles clients
 // send, and those added by hand.
 type Sources struct {
-	// Schedule crawls the active sources (default "@every 6h"; "off" for
-	// never).
-	Schedule string `yaml:"schedule"`
+	// Schedule is how often the sources job looks for sources that are due
+	// (default "@every 5m"; "off" for never). Each source is due on its own
+	// time, set after each crawl from its ranking: between MinInterval and
+	// MaxInterval, sooner the higher it ranks.
+	Schedule    string   `yaml:"schedule"`
+	MinInterval Duration `yaml:"min_interval"` // default 15m
+	MaxInterval Duration `yaml:"max_interval"` // default 24h
 	// Limit is the new articles saved per source per crawl (default 20).
 	Limit int `yaml:"limit"`
 	// OnlyHomepage takes links from each source's homepage only (faster).
@@ -431,7 +435,16 @@ func (c *Config) setDefaults() {
 	}
 	st := &c.Sources
 	if st.Schedule == "" {
-		st.Schedule = "@every 6h"
+		st.Schedule = "@every 5m"
+	}
+	if st.MinInterval <= 0 {
+		st.MinInterval = Duration(15 * time.Minute)
+	}
+	if st.MaxInterval <= 0 {
+		st.MaxInterval = Duration(24 * time.Hour)
+	}
+	if st.MaxInterval < st.MinInterval {
+		st.MaxInterval = st.MinInterval
 	}
 	if st.Limit <= 0 {
 		st.Limit = 20

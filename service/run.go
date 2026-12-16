@@ -3,13 +3,11 @@
 package service
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -204,43 +202,18 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	return nil
 }
 
-// crawlSources crawls the active news sources, AtOnce at a time. One
+// crawlSources crawls the news sources on the shared schedule that are
+// due, AtOnce at a time: whenever a slot is free it takes the best ranked
+// due source (the sites table is the queue), until none is due. One
 // failing does not stop the others; the run fails only if every one does.
 func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
-	all, err := s.store.ListNewsSources(store.SourceActive)
-	if err != nil {
-		rec.Error = err.Error()
-		return
-	}
-	var sites []store.NewsSource
-	for _, src := range all {
-		if src.Schedule == "" { // the others have their own job
-			sites = append(sites, src)
-		}
-	}
-	// Highest ranked first (see store.SourceScore), then the longest since a
-	// crawl.
-	slices.SortStableFunc(sites, func(a, b store.NewsSource) int {
-		if c := cmp.Compare(b.Score, a.Score); c != 0 {
-			return c
-		}
-		switch {
-		case a.LastCrawl == nil && b.LastCrawl != nil:
-			return -1
-		case b.LastCrawl == nil && a.LastCrawl != nil:
-			return 1
-		case a.LastCrawl != nil && b.LastCrawl != nil:
-			return a.LastCrawl.Compare(*b.LastCrawl)
-		}
-		return 0
-	})
-	// Up to AtOnce sources at a time, in that order: their links share the
-	// frontier, so the best of them download first.
 	var mu sync.Mutex
 	var failed []string
+	busy := map[string]bool{} // being crawled by this run
+	crawled := 0
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, s.cfg.Sources.AtOnce)
-	for _, site := range sites {
+	for ctx.Err() == nil {
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
@@ -248,13 +221,32 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 		if ctx.Err() != nil {
 			break
 		}
+		mu.Lock()
+		skip := make([]string, 0, len(busy))
+		for d := range busy {
+			skip = append(skip, d)
+		}
+		mu.Unlock()
+		site, err := s.store.NextDueSource(s.now(), skip)
+		if err != nil {
+			<-slots
+			if !errors.Is(err, store.ErrNotFound) {
+				rec.Error = err.Error()
+			}
+			break
+		}
+		mu.Lock()
+		busy[site.Domain] = true
+		crawled++
+		mu.Unlock()
 		wg.Go(func() {
 			defer func() { <-slots }()
 			// Each source counts into its own record, added to the run's.
 			own := &store.JobRun{}
-			err := s.crawlSource(ctx, j, site, own)
+			err := s.crawlSource(ctx, j, *site, own)
 			mu.Lock()
 			defer mu.Unlock()
+			delete(busy, site.Domain)
 			rec.Found += own.Found
 			rec.New += own.New
 			rec.Saved += own.Saved
@@ -270,9 +262,19 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 	if ctx.Err() != nil {
 		return
 	}
-	if len(sites) > 0 && len(failed) == len(sites) {
-		rec.Error = fmt.Sprintf("all %d sources failed: %s", len(sites), strings.Join(failed, "; "))
+	if crawled > 0 && len(failed) == crawled {
+		rec.Error = fmt.Sprintf("all %d sources failed: %s", crawled, strings.Join(failed, "; "))
 	}
+}
+
+// nextCrawl is when a source on the shared schedule is crawled next:
+// MaxInterval / (1 + 4 × score), within MinInterval and MaxInterval. A
+// site averaging 3 watch matches and 10 saved articles a crawl comes round
+// about hourly; one that brings nothing waits MaxInterval.
+func (s *Service) nextCrawl(src store.NewsSource) time.Time {
+	lo, hi := s.cfg.Sources.MinInterval.D(), s.cfg.Sources.MaxInterval.D()
+	wait := time.Duration(float64(hi) / (1 + 4*max(src.Score, 0)))
+	return s.now().Add(min(max(wait, lo), hi))
 }
 
 // crawlSource crawls one news source and records the crawl.
@@ -287,7 +289,11 @@ func (s *Service) crawlSource(ctx context.Context, j Job, site store.NewsSource,
 		msg = crawlErr.Error()
 		s.log.Warn("source crawl failed", "source", site.Domain, "err", crawlErr)
 	}
-	if err := s.store.RecordSourceCrawl(site.Domain, s.now(), msg, rec.Saved, rec.Matched); err != nil {
+	var next func(store.NewsSource) time.Time
+	if site.Schedule == "" { // a source with its own schedule has its own job
+		next = s.nextCrawl
+	}
+	if err := s.store.RecordSourceCrawl(site.Domain, s.now(), msg, rec.Saved, rec.Matched, next); err != nil {
 		s.log.Error("cannot record crawl", "source", site.Domain, "err", err)
 	}
 	return crawlErr

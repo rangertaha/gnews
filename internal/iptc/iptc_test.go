@@ -41,3 +41,31 @@ func TestTaxonomy(t *testing.T) {
 		t.Errorf("text %q", txt)
 	}
 }
+
+func TestFindAndNarrower(t *testing.T) {
+	el, ok := Find("election")
+	if !ok {
+		t.Fatal("election not found by label")
+	}
+	if byCode, ok := Find("medtop:" + el.Code); !ok || byCode != el {
+		t.Error("not found by qcode")
+	}
+	if _, ok := Find("no such topic"); ok {
+		t.Error("found a topic that does not exist")
+	}
+	under := Narrower(el.Code)
+	if len(under) < 2 || under[0] != el {
+		t.Fatalf("narrower than election: %d topics", len(under))
+	}
+	for _, u := range under[1:] {
+		found := false
+		for _, p := range Path(u.Code) {
+			if p.Code == el.Code {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s (%s) is not under election", u.Label["en"], u.Code)
+		}
+	}
+}

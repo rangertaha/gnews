@@ -127,13 +127,13 @@ func TestSourceRanking(t *testing.T) {
 	}
 	for i := range 4 {
 		at := now.Add(time.Duration(i) * time.Hour)
-		_ = st.RecordSourceCrawl("busy.example", at, "", 10, 3)
-		_ = st.RecordSourceCrawl("quiet.example", at, "", 1, 0)
+		_ = st.RecordSourceCrawl("busy.example", at, "", 10, 3, nil)
+		_ = st.RecordSourceCrawl("quiet.example", at, "", 1, 0, nil)
 		flakyErr := ""
 		if i%2 == 0 {
 			flakyErr = "timeout"
 		}
-		_ = st.RecordSourceCrawl("flaky.example", at, flakyErr, 10, 3)
+		_ = st.RecordSourceCrawl("flaky.example", at, flakyErr, 10, 3, nil)
 	}
 	list, err := st.ListNewsSources("")
 	if err != nil {
@@ -152,7 +152,7 @@ func TestSourceRanking(t *testing.T) {
 	}
 	// A site that stops working drops quickly.
 	for range 3 {
-		_ = st.RecordSourceCrawl("busy.example", now, "status 503", 0, 0)
+		_ = st.RecordSourceCrawl("busy.example", now, "status 503", 0, 0, nil)
 	}
 	if b, _ := st.GetNewsSource("busy.example"); b.Score >= unrankedScore*2 || b.Reliability > 0.4 {
 		t.Errorf("busy after failures %+v", b)

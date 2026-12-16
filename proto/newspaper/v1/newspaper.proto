@@ -35,6 +35,14 @@ service NewspaperService {
   // ListWatches returns the watches in the configuration, with how many
   // saved articles each matched.
   rpc ListWatches(ListWatchesRequest) returns (ListWatchesResponse);
+  // AddWatch adds what a user wants followed: keywords, a regex, IPTC
+  // topics and named entities. It takes effect at once: matching,
+  // notifications and crawl priority.
+  rpc AddWatch(AddWatchRequest) returns (AddWatchResponse);
+  // UpdateWatch replaces a watch a client added.
+  rpc UpdateWatch(UpdateWatchRequest) returns (UpdateWatchResponse);
+  // DeleteWatch removes a watch a client added; its matches stay.
+  rpc DeleteWatch(DeleteWatchRequest) returns (DeleteWatchResponse);
   // ListJobs returns the configured jobs with their schedule, next run and
   // last run.
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse);
@@ -628,9 +636,42 @@ message Watch {
   // Saved articles it matched, and the last time it did.
   int64 matches = 7;
   google.protobuf.Timestamp last_match_time = 8;
+  // IPTC Media Topic codes, e.g. "20000763"; a label ("election") is
+  // accepted when adding. Each matches its narrower topics too.
+  repeated string topics = 9;
+  // Named entities: "Name", "TYPE:Name" (PERSON, ORG, LOCATION, MISC).
+  repeated string entities = 10;
+  // "config" for a watch in the server's configuration file (read-only
+  // here), "client" for one a client added.
+  string origin = 11;
 }
 
 message ListWatchesRequest {}
+
+message AddWatchRequest {
+  // name and at least one of keywords, regex, topics or entities; notify
+  // defaults to false when unset, so set it to be notified.
+  Watch watch = 1;
+}
+
+message AddWatchResponse {
+  Watch watch = 1;
+}
+
+message UpdateWatchRequest {
+  // The watch named watch.name, replaced as a whole.
+  Watch watch = 1;
+}
+
+message UpdateWatchResponse {
+  Watch watch = 1;
+}
+
+message DeleteWatchRequest {
+  string name = 1;
+}
+
+message DeleteWatchResponse {}
 
 message ListWatchesResponse {
   repeated Watch watches = 1;

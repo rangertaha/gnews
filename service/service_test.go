@@ -104,6 +104,10 @@ func newTestService(t *testing.T, cfg *Config) (*Service, *store.Store) {
 	// The fixture article is short: lower the full-article thresholds.
 	base := newspaper.DefaultConfig()
 	base.MinBodyWords, base.MinBodySentences = 50, 3
+	if cfg.Notify.Desktop == nil { // never pop up real notifications from tests
+		off := false
+		cfg.Notify.Desktop = &off
+	}
 	s := New(cfg, st, base, nil)
 	t.Cleanup(func() { _ = s.Stop(context.Background()) })
 	return s, st

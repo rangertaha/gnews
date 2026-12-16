@@ -98,7 +98,9 @@ jobs:
     limit: 100
 
 sources:
-  schedule: "@every 6h"  # crawl the active news sources; "off" for never
+  schedule: "@every 5m"  # how often due sources are looked for; "off" for never
+  min_interval: 15m      # the best sources are crawled this often
+  max_interval: 24h      # the quietest this often
   limit: 20              # new articles per source per crawl
   activate_after: 1      # articles a new source needs before it is crawled
   exclude: [example.com] # domains never made sources
@@ -129,6 +131,15 @@ been sent (1 by default: at once; 0 to approve each by hand) and is then
 crawled on the `sources` schedule like a job, homepage first, `limit` new
 articles at a time, `at_once` sources (default 16) at the same time. Until
 then it is a **candidate**.
+
+Each active source without a `schedule` of its own has its own next crawl
+time, kept in the database (`next_crawl`), so the sources form one queue by
+due time that survives restarts. Every `schedule` tick crawls the due
+sources, best score first, `at_once` at a time, until none is due. After a
+crawl the next one is set by its score: `max_interval / (1 + 4 × score)`,
+between `min_interval` and `max_interval`. A site that brings matches and
+new articles comes round every 15 minutes, a quiet one once a day, and with
+thousands of sources the low-ranked ones still get their turn.
 
 | Status | Crawled | How it gets there |
 |---|---|---|
@@ -203,14 +214,33 @@ $ news feeds check                               # check the due ones now
 
 ### Watches
 
-Watches match saved articles by keywords or a regular expression. Every
-article saved is checked; a match is recorded once per article, notified, and
-steers crawling:
+A watch is what you want followed: keywords, a regular expression, IPTC
+Media Topics and named entities. Add them from a client, where they are kept
+in the server's database and take effect at once:
+
+```console
+$ news watches add energy --topic "renewable energy" --keyword "heat pump" --entity ORG:Ørsted
+$ news watches update energy --keyword "heat pump" --keyword "heat pumps"
+$ news watches                # list, with matches; FROM is client or config
+$ news watches remove energy  # its matches stay
+```
+
+The same is `AddWatch`, `UpdateWatch` and `DeleteWatch` in the API and
+`add_watch`, `update_watch` and `remove_watch` in `news mcp`. A topic is
+given by English label or code (`20000763`, `medtop:20000763`) and matches
+the labels of its narrower topics too (election: presidential election,
+local election, …). An entity is `Name` or `TYPE:Name` (PERSON, ORG,
+LOCATION, MISC); an article matches when its named entities include it, of
+that type, or its text names it.
+
+Watches can also be set in `service.yaml` (below); those are listed with
+the others but changed only in the file. Every article saved is checked; a
+match is recorded once per article, notified, and steers crawling:
 
 - links whose words match a watch are fetched first, so a run's `limit`
   keeps them;
-- sources with matching articles are crawled first, with up to twice the
-  `sources.limit`;
+- sources with matching articles score higher, so they are crawled first
+  and more often, with up to twice the `sources.limit`;
 - a candidate source with a match becomes active (unless `activate_after`
   is 0).
 
@@ -218,6 +248,9 @@ steers crawling:
 watches:
   - name: heat-pumps
     keywords: [heat pump, heat pumps]   # whole words or phrases, any case
+  - name: elections
+    topics: [election]                  # IPTC Media Topics, narrower ones included
+    entities: ["ORG:Electoral Commission"]
   - name: strikes
     regex: '(?i)\b(rail|port) strikes?\b'
     in: [title, summary]                # default: title, summary, keywords, text
@@ -278,8 +311,9 @@ score is
     reliability × (matches per crawl + 0.25 × saved per crawl) + 0.1 × ln(1 + articles clients sent)
 
 A site never crawled scores 0.5, about a site saving two articles a crawl,
-so new sites get their turn. The sources job crawls the highest score
-first, `at_once` at a time, and `news sources list` shows the score first
+so new sites get their turn. The sources job crawls the due sources highest
+score first, `at_once` at a time, the score sets how soon each comes round
+again (see [News sources](#news-sources)), and `news sources list` shows the score first
 (`ListSources` returns `score`, `crawls`, `saved_per_crawl`,
 `matched_per_crawl` and `reliability`).
 

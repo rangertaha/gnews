@@ -56,6 +56,15 @@ const (
 	// NewspaperServiceListWatchesProcedure is the fully-qualified name of the NewspaperService's
 	// ListWatches RPC.
 	NewspaperServiceListWatchesProcedure = "/newspaper.v1.NewspaperService/ListWatches"
+	// NewspaperServiceAddWatchProcedure is the fully-qualified name of the NewspaperService's AddWatch
+	// RPC.
+	NewspaperServiceAddWatchProcedure = "/newspaper.v1.NewspaperService/AddWatch"
+	// NewspaperServiceUpdateWatchProcedure is the fully-qualified name of the NewspaperService's
+	// UpdateWatch RPC.
+	NewspaperServiceUpdateWatchProcedure = "/newspaper.v1.NewspaperService/UpdateWatch"
+	// NewspaperServiceDeleteWatchProcedure is the fully-qualified name of the NewspaperService's
+	// DeleteWatch RPC.
+	NewspaperServiceDeleteWatchProcedure = "/newspaper.v1.NewspaperService/DeleteWatch"
 	// NewspaperServiceListJobsProcedure is the fully-qualified name of the NewspaperService's ListJobs
 	// RPC.
 	NewspaperServiceListJobsProcedure = "/newspaper.v1.NewspaperService/ListJobs"
@@ -153,6 +162,14 @@ type NewspaperServiceClient interface {
 	// ListWatches returns the watches in the configuration, with how many
 	// saved articles each matched.
 	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
+	// AddWatch adds what a user wants followed: keywords, a regex, IPTC
+	// topics and named entities. It takes effect at once: matching,
+	// notifications and crawl priority.
+	AddWatch(context.Context, *v1.AddWatchRequest) (*v1.AddWatchResponse, error)
+	// UpdateWatch replaces a watch a client added.
+	UpdateWatch(context.Context, *v1.UpdateWatchRequest) (*v1.UpdateWatchResponse, error)
+	// DeleteWatch removes a watch a client added; its matches stay.
+	DeleteWatch(context.Context, *v1.DeleteWatchRequest) (*v1.DeleteWatchResponse, error)
 	// ListJobs returns the configured jobs with their schedule, next run and
 	// last run.
 	ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error)
@@ -281,6 +298,24 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			httpClient,
 			baseURL+NewspaperServiceListWatchesProcedure,
 			connect.WithSchema(newspaperServiceMethods.ByName("ListWatches")),
+			connect.WithClientOptions(opts...),
+		),
+		addWatch: connect.NewClient[v1.AddWatchRequest, v1.AddWatchResponse](
+			httpClient,
+			baseURL+NewspaperServiceAddWatchProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("AddWatch")),
+			connect.WithClientOptions(opts...),
+		),
+		updateWatch: connect.NewClient[v1.UpdateWatchRequest, v1.UpdateWatchResponse](
+			httpClient,
+			baseURL+NewspaperServiceUpdateWatchProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("UpdateWatch")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteWatch: connect.NewClient[v1.DeleteWatchRequest, v1.DeleteWatchResponse](
+			httpClient,
+			baseURL+NewspaperServiceDeleteWatchProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("DeleteWatch")),
 			connect.WithClientOptions(opts...),
 		),
 		listJobs: connect.NewClient[v1.ListJobsRequest, v1.ListJobsResponse](
@@ -451,6 +486,9 @@ type newspaperServiceClient struct {
 	fetchArticle      *connect.Client[v1.FetchArticleRequest, v1.FetchArticleResponse]
 	listSites         *connect.Client[v1.ListSitesRequest, v1.ListSitesResponse]
 	listWatches       *connect.Client[v1.ListWatchesRequest, v1.ListWatchesResponse]
+	addWatch          *connect.Client[v1.AddWatchRequest, v1.AddWatchResponse]
+	updateWatch       *connect.Client[v1.UpdateWatchRequest, v1.UpdateWatchResponse]
+	deleteWatch       *connect.Client[v1.DeleteWatchRequest, v1.DeleteWatchResponse]
 	listJobs          *connect.Client[v1.ListJobsRequest, v1.ListJobsResponse]
 	runJob            *connect.Client[v1.RunJobRequest, v1.RunJobResponse]
 	listRuns          *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
@@ -536,6 +574,33 @@ func (c *newspaperServiceClient) ListSites(ctx context.Context, req *v1.ListSite
 // ListWatches calls newspaper.v1.NewspaperService.ListWatches.
 func (c *newspaperServiceClient) ListWatches(ctx context.Context, req *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error) {
 	response, err := c.listWatches.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// AddWatch calls newspaper.v1.NewspaperService.AddWatch.
+func (c *newspaperServiceClient) AddWatch(ctx context.Context, req *v1.AddWatchRequest) (*v1.AddWatchResponse, error) {
+	response, err := c.addWatch.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UpdateWatch calls newspaper.v1.NewspaperService.UpdateWatch.
+func (c *newspaperServiceClient) UpdateWatch(ctx context.Context, req *v1.UpdateWatchRequest) (*v1.UpdateWatchResponse, error) {
+	response, err := c.updateWatch.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteWatch calls newspaper.v1.NewspaperService.DeleteWatch.
+func (c *newspaperServiceClient) DeleteWatch(ctx context.Context, req *v1.DeleteWatchRequest) (*v1.DeleteWatchResponse, error) {
+	response, err := c.deleteWatch.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -791,6 +856,14 @@ type NewspaperServiceHandler interface {
 	// ListWatches returns the watches in the configuration, with how many
 	// saved articles each matched.
 	ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error)
+	// AddWatch adds what a user wants followed: keywords, a regex, IPTC
+	// topics and named entities. It takes effect at once: matching,
+	// notifications and crawl priority.
+	AddWatch(context.Context, *v1.AddWatchRequest) (*v1.AddWatchResponse, error)
+	// UpdateWatch replaces a watch a client added.
+	UpdateWatch(context.Context, *v1.UpdateWatchRequest) (*v1.UpdateWatchResponse, error)
+	// DeleteWatch removes a watch a client added; its matches stay.
+	DeleteWatch(context.Context, *v1.DeleteWatchRequest) (*v1.DeleteWatchResponse, error)
 	// ListJobs returns the configured jobs with their schedule, next run and
 	// last run.
 	ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error)
@@ -915,6 +988,24 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		NewspaperServiceListWatchesProcedure,
 		svc.ListWatches,
 		connect.WithSchema(newspaperServiceMethods.ByName("ListWatches")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceAddWatchHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceAddWatchProcedure,
+		svc.AddWatch,
+		connect.WithSchema(newspaperServiceMethods.ByName("AddWatch")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceUpdateWatchHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceUpdateWatchProcedure,
+		svc.UpdateWatch,
+		connect.WithSchema(newspaperServiceMethods.ByName("UpdateWatch")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceDeleteWatchHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceDeleteWatchProcedure,
+		svc.DeleteWatch,
+		connect.WithSchema(newspaperServiceMethods.ByName("DeleteWatch")),
 		connect.WithHandlerOptions(opts...),
 	)
 	newspaperServiceListJobsHandler := connect.NewUnaryHandlerSimple(
@@ -1089,6 +1180,12 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceListSitesHandler.ServeHTTP(w, r)
 		case NewspaperServiceListWatchesProcedure:
 			newspaperServiceListWatchesHandler.ServeHTTP(w, r)
+		case NewspaperServiceAddWatchProcedure:
+			newspaperServiceAddWatchHandler.ServeHTTP(w, r)
+		case NewspaperServiceUpdateWatchProcedure:
+			newspaperServiceUpdateWatchHandler.ServeHTTP(w, r)
+		case NewspaperServiceDeleteWatchProcedure:
+			newspaperServiceDeleteWatchHandler.ServeHTTP(w, r)
 		case NewspaperServiceListJobsProcedure:
 			newspaperServiceListJobsHandler.ServeHTTP(w, r)
 		case NewspaperServiceRunJobProcedure:
@@ -1176,6 +1273,18 @@ func (UnimplementedNewspaperServiceHandler) ListSites(context.Context, *v1.ListS
 
 func (UnimplementedNewspaperServiceHandler) ListWatches(context.Context, *v1.ListWatchesRequest) (*v1.ListWatchesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListWatches is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) AddWatch(context.Context, *v1.AddWatchRequest) (*v1.AddWatchResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.AddWatch is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) UpdateWatch(context.Context, *v1.UpdateWatchRequest) (*v1.UpdateWatchResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.UpdateWatch is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) DeleteWatch(context.Context, *v1.DeleteWatchRequest) (*v1.DeleteWatchResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteWatch is not implemented"))
 }
 
 func (UnimplementedNewspaperServiceHandler) ListJobs(context.Context, *v1.ListJobsRequest) (*v1.ListJobsResponse, error) {

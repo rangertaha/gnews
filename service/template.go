@@ -62,7 +62,9 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 # an article added by URL), and those added by hand. Active ones are
 # crawled on this schedule.
 # sources:
-#   schedule: "@every 6h"  # "off" for never
+#   schedule: "@every 5m"  # how often due sources are looked for; "off" for never
+#   min_interval: 15m      # the best sources come round this often
+#   max_interval: 24h      # the quietest this often
 #   limit: 20              # new articles per source per crawl
 #   at_once: 16            # sources crawled at the same time
 #   only_homepage: false   # links from the homepage only (faster)

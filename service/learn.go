@@ -147,7 +147,7 @@ type runLearning struct {
 // article that matched a watch (any saved article when there are no
 // watches) and was published within the job's max_age.
 func (s *Service) learnLink(j Job, a *newspaper.Article, saved, matched bool, stats *runLearning) {
-	hit := saved && (matched || len(s.cfg.Watches) == 0)
+	hit := saved && (matched || len(s.watchList()) == 0)
 	if hit {
 		maxAge := j.MaxAge.D()
 		if maxAge <= 0 {
