@@ -16,7 +16,10 @@ const junkSelector = "script, style, noscript, nav, aside, footer, form, " +
 	"figure, figcaption, button, iframe, .ad, .ads, .advert, .social, " +
 	".share, .related, .newsletter, .comments, .comment, #comments, .comment-form, #respond, .comments-template, " +
 	`[class*="author-box"], [class*="authorbox"], [class*="author-bio"], [class*="about-author"], ` +
-	`[class*="newsletter"], [class*="signup"], [class*="sign-up"], [class*="disclaimer"]`
+	`[class*="newsletter"], [class*="signup"], [class*="sign-up"], [class*="disclaimer"], ` +
+	// CAPTCHAs, comment sections with a prefixed id (TypePad's
+	// #atp-comments), and text a reader never sees.
+	`[id$="-comments"], [id$="_comments"], ` + unseenSelector
 
 // bodyTextSelector matches the block elements we join into the final article
 // text. These rarely nest one another, which keeps text from being duplicated.

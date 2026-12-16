@@ -206,3 +206,24 @@ func TestLearnedReadsPageWithoutParagraphs(t *testing.T) {
 		t.Errorf("text = %q", res.Text)
 	}
 }
+
+// A comment form's CAPTCHA help (in hidden boxes under a prefixed comments
+// id, as TypePad blogs have) is never taken for the article.
+func TestCaptchaIsNotTheArticle(t *testing.T) {
+	var post strings.Builder
+	for i := range 5 {
+		fmt.Fprintf(&post, `Item %d: the storage gateway is now generally available, and it supports cached volumes for all of our users.<br /><br />`, i)
+	}
+	html := `<html><body><div class="entry-body">` + post.String() + `</div>
+		<div id="atp-comments"><div id="comment-captcha" class="hiddenBox">
+		<p>The letters and numbers you entered did not match the image. Please try again and then post it.</p>
+		<p>As a final step before posting your comment, enter the letters and numbers you see in the image below.</p></div></div></body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := Learned(doc, stopwords.For("en"), learn.BodyModel(), AddThreshold, Options{MinWordCount: 10, MinSentenceLength: 3})
+	if strings.Contains(res.Text, "letters and numbers") || !strings.Contains(res.Text, "Item 0: the storage gateway") {
+		t.Errorf("text = %q", res.Text)
+	}
+}

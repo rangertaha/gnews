@@ -111,7 +111,7 @@ func Density(doc *goquery.Document, set *stopwords.Set, opts Options) Result {
 func proseParagraphs(doc *goquery.Document, set *stopwords.Set) []*goquery.Selection {
 	var all, own []*goquery.Selection
 	doc.Find("p, pre, td").Each(func(_ int, s *goquery.Selection) {
-		if set.Stats(s.Text()).StopwordCount > 2 && !highLinkDensity(s, set) {
+		if set.Stats(s.Text()).StopwordCount > 2 && !highLinkDensity(s, set) && s.Closest(unseenSelector).Length() == 0 {
 			all = append(all, s)
 			if !inComments(s) {
 				own = append(own, s)
@@ -128,7 +128,11 @@ func proseParagraphs(doc *goquery.Document, set *stopwords.Set) []*goquery.Selec
 // WordPress's #comments, .commentlist, li#comment-123, Disqus's
 // #disqus_thread, and the like. Words that merely mention comments
 // ("comments-open", "comment-count") don't match.
-var commentToken = regexp.MustCompile(`^(comments?|commentlist|comment[-_]?(list|body|content|entry|text|thread|wrap|wrapper|area|section|item|container)|comments[-_](list|area|section|wrap|wrapper|container|block|template)|comment[-_]?(form|footer|respond|reply)|commentform|div-comment-\d+|comment-\d+|disqus_thread|respond|replies)$`)
+var commentToken = regexp.MustCompile(`^([a-z0-9]+[-_]comments|comments?|commentlist|comment[-_]?(list|body|content|entry|text|thread|wrap|wrapper|area|section|item|container)|comments[-_](list|area|section|wrap|wrapper|container|block|template)|comment[-_]?(form|footer|respond|reply)|commentform|div-comment-\d+|comment-\d+|disqus_thread|respond|replies)$`)
+
+// unseenSelector matches text a reader never sees as the article: CAPTCHA
+// prompts and hidden boxes.
+const unseenSelector = `[id*="captcha"], [class*="captcha"], .hiddenBox, [style*="display:none"], [style*="display: none"]`
 
 // authorBoxWords are in the class and id words of author boxes: the
 // "about the author" panel under an article.
