@@ -277,3 +277,18 @@ func TestURLDate(t *testing.T) {
 		}
 	}
 }
+
+func TestLanguageEdition(t *testing.T) {
+	for _, c := range []struct{ site, final, want string }{
+		{"https://www.lemonde.fr", "https://www.lemonde.fr/en/", "/en/"},
+		{"https://www.lemonde.fr/", "https://www.lemonde.fr/pt-br/", "/pt-br/"},
+		{"https://www.lemonde.fr", "https://www.lemonde.fr/", ""},
+		{"https://www.theguardian.com", "https://www.theguardian.com/international", ""},
+		{"https://www.dw.com/en", "https://www.dw.com/en/", ""},  // not a root: the edition was asked for
+		{"https://example.com", "https://other.example/en/", ""}, // another host
+	} {
+		if got := languageEdition(c.site, c.final); got != c.want {
+			t.Errorf("languageEdition(%s, %s) = %q, want %q", c.site, c.final, got, c.want)
+		}
+	}
+}

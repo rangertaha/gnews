@@ -219,7 +219,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			feeds[f] = struct{}{}
 		}
 		s.Feeds = sortedKeys(feeds)
-		return s.finish(found, opts)
+		return s.finish(found, opts, homeURL)
 	}
 
 	if !opts.OnlyHomepage && !early {
@@ -273,7 +273,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	})
 	sort.Strings(good)
 	s.Feeds = good
-	return s.finish(found, opts)
+	return s.finish(found, opts, homeURL)
 }
 
 // freshCount is the number of links dated in the last two days that
@@ -303,7 +303,7 @@ func later(a, b time.Time) time.Time {
 }
 
 // finish turns the links found into the Source's Articles, freshest first.
-func (s *Source) finish(found map[string]*listing, opts BuildOptions) error {
+func (s *Source) finish(found map[string]*listing, opts BuildOptions, homeURL string) error {
 	list := make([]string, 0, len(found))
 	cut := time.Time{}
 	if opts.MaxAge > 0 {
@@ -332,10 +332,24 @@ func (s *Source) finish(found map[string]*listing, opts BuildOptions) error {
 		}
 		return 2
 	}
+	// A root URL redirected to a language edition (lemonde.fr to /en/,
+	// for our Accept-Language): the root's own edition is what was asked
+	// for, so its links come before the edition's within a tier.
+	edition := languageEdition(s.URL, homeURL)
+	other := func(u string) bool {
+		if edition == "" {
+			return false
+		}
+		p, err := url.Parse(u)
+		return err == nil && strings.HasPrefix(strings.ToLower(p.Path), edition)
+	}
 	sort.Slice(list, func(i, j int) bool {
 		a, b := found[list[i]], found[list[j]]
 		if ta, tb := tier(a), tier(b); ta != tb {
 			return ta < tb
+		}
+		if oa, ob := other(list[i]), other(list[j]); oa != ob {
+			return ob
 		}
 		if !a.date.Equal(b.date) {
 			return a.date.After(b.date)
@@ -361,6 +375,24 @@ func (s *Source) finish(found map[string]*listing, opts BuildOptions) error {
 	}
 	return nil
 }
+
+// languageEdition returns the language path ("/en/") a root site URL was
+// redirected to, or "" when the URL is not a root or the redirect went
+// elsewhere.
+func languageEdition(siteURL, finalURL string) string {
+	a, err1 := url.Parse(siteURL)
+	b, err2 := url.Parse(finalURL)
+	if err1 != nil || err2 != nil || strings.Trim(a.Path, "/") != "" || !strings.EqualFold(urls.Host(a.String()), urls.Host(b.String())) {
+		return ""
+	}
+	seg, _, _ := strings.Cut(strings.Trim(strings.ToLower(b.Path), "/"), "/")
+	if langSegment.MatchString(seg) {
+		return "/" + seg + "/"
+	}
+	return ""
+}
+
+var langSegment = regexp.MustCompile(`^[a-z]{2}(-[a-z]{2})?$`)
 
 // listing is where and when a Source found an article link.
 type listing struct {
