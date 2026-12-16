@@ -204,6 +204,22 @@
 
 ### Fixed
 
+- Bodies no longer carry page furniture: menu and section labels and a
+  kicker before the text; date and byline lines ("Publisert: …", "Av …",
+  "بقلم …") at the top; tags, "read also" lists ("Les også", "Lire aussi",
+  "Antes de que te vayas", …), paywall prompts and follow-us lines at the
+  end. On 300 Dragnet pages precision rose from 0.944 to 0.946 with F1
+  unchanged (0.911): the text dropped is bylines and promos.
+- A publish time written without a zone takes the zone of a modified time
+  that is the same moment (same minutes and seconds, whole quarter-hours
+  apart): Grupo Animal's times were 6 hours off.
+- " | Site" endings are dropped from og:title when they name the site;
+  the site's own name and a page section are no longer authors; names
+  escaped twice (`&amp;amp;`) are decoded before splitting, and "A & B"
+  splits.
+- Links lose tracking parameters (utm_*, at_*, fbclid, …), fragments and
+  default ports before they are fetched, so one page is one article.
+
 - Feed items a check round left unread (over `feeds.limit`, or a run stopped
   early) are offered again by later checks while the feed still lists them,
   instead of being lost once seen.

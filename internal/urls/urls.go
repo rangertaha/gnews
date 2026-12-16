@@ -219,6 +219,55 @@ func StripFragment(rawURL string) string {
 	return u.String()
 }
 
+// Clean gives a link the form an article is stored under, so the same
+// page reached by different links is fetched once: no #fragment, a
+// lowercase host without its default port, and no tracking parameters
+// (utm_*, at_*, fbclid, ...). Other parameters stay: they may name the
+// page.
+func Clean(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return StripFragment(rawURL)
+	}
+	u.Fragment, u.RawFragment = "", ""
+	u.Host = strings.ToLower(u.Host)
+	if p := u.Port(); p == "443" && u.Scheme == "https" || p == "80" && u.Scheme == "http" {
+		u.Host = u.Hostname()
+	}
+	if u.RawQuery != "" {
+		q := u.Query()
+		changed := false
+		for k := range q {
+			if trackingParam(k) {
+				q.Del(k)
+				changed = true
+			}
+		}
+		if changed {
+			u.RawQuery = q.Encode()
+		}
+	}
+	return u.String()
+}
+
+// trackingParam reports whether a query parameter only tracks the visit.
+func trackingParam(k string) bool {
+	k = strings.ToLower(k)
+	for _, p := range []string{"utm_", "at_", "itm_", "mc_", "pk_", "ns_", "hsa_", "_hs", "ga_", "oly_"} {
+		if strings.HasPrefix(k, p) {
+			return true
+		}
+	}
+	switch k {
+	case "fbclid", "gclid", "dclid", "msclkid", "yclid", "twclid", "igshid", "mkt_tok", "_ga", "_gl",
+		"ocid", "cmpid", "xtor", "ref_src", "ref_url", "smid", "smtyp", "sr_share",
+		"traffic_source", "ito", "int_source", "int_medium", "int_campaign", "intcmp",
+		"wt.mc_id", "s_cid", "s_kwcid", "mbid", "spm":
+		return true
+	}
+	return false
+}
+
 func isNumericID(s string) bool {
 	s = strings.TrimSuffix(s, ".html")
 	if len(s) < 5 {

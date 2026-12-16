@@ -3,6 +3,8 @@
 package extractors
 
 import (
+	"html"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -56,6 +58,13 @@ func ExtractMetadata(doc *goquery.Document, pageURL string) Meta {
 		Type:         strings.ToLower(firstMeta(doc, "og:type")),
 		Data:         allMeta(doc),
 	}
+	m.Title = unescapeAll(m.Title)
+	for i, a := range m.Authors {
+		m.Authors[i] = unescapeAll(a)
+	}
+	brands := siteBrands(pageURL, m.SiteName, ld.Publisher)
+	m.Title = dropSiteSuffix(m.Title, brands)
+	m.Authors = dropBrandAuthors(m.Authors, brands, pageURL)
 	// A page declaring itself an article: og:type article, or a schema.org
 	// Article (NewsArticle, BlogPosting, ...) in its JSON-LD.
 	m.Typed = m.Type == "article" || isLD
@@ -93,6 +102,91 @@ func extractTitle(doc *goquery.Document, ld ldArticle) string {
 	return NormalizeWS(doc.Find("h1").First().Text())
 }
 
+// unescapeAll undoes HTML escaping applied more than once: a feed or CMS
+// that escaped "&" twice leaves "&amp;amp;" in the page, which parsing
+// turns into "&amp;".
+func unescapeAll(s string) string {
+	for range 3 {
+		if !strings.Contains(s, "&") {
+			break
+		}
+		u := html.UnescapeString(s)
+		if u == s {
+			break
+		}
+		s = u
+	}
+	return s
+}
+
+// siteBrands are the normalised names a site goes by: its og:site_name,
+// its publisher and its domain's name ("grupoanimal" for grupoanimal.mx).
+func siteBrands(pageURL string, names ...string) map[string]bool {
+	out := map[string]bool{}
+	for _, n := range names {
+		if k := brandKey(n); k != "" {
+			out[k] = true
+		}
+	}
+	if u, err := url.Parse(pageURL); err == nil {
+		labels := strings.Split(strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."), ".")
+		if len(labels) >= 2 {
+			out[brandKey(labels[0])] = true
+		}
+	}
+	delete(out, "")
+	return out
+}
+
+// brandKey lowercases a name and keeps only its letters and digits, so
+// "Grupo Animal", "grupoanimal" and "GRUPO-ANIMAL" match.
+func brandKey(s string) string {
+	s = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(s)), "the ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			return r
+		}
+		return -1
+	}, s)
+}
+
+// dropSiteSuffix drops a "| Site" (or "Site - ") half from a title when it
+// names the site; og:title carries it on many sites.
+func dropSiteSuffix(title string, brands map[string]bool) string {
+	for _, sep := range titleSeparators {
+		if i := strings.LastIndex(title, sep); i > 0 && brands[brandKey(title[i+len(sep):])] {
+			return strings.TrimSpace(title[:i])
+		}
+		if i := strings.Index(title, sep); i > 0 && brands[brandKey(title[:i])] {
+			return strings.TrimSpace(title[i+len(sep):])
+		}
+	}
+	return title
+}
+
+// dropBrandAuthors drops authors that are the site itself (its name, its
+// publisher) or one of the page's sections ("Nekrolog" on
+// /nekrolog/...): the page's byline field holding no person.
+func dropBrandAuthors(authors []string, brands map[string]bool, pageURL string) []string {
+	sections := map[string]bool{}
+	if u, err := url.Parse(pageURL); err == nil {
+		for _, seg := range strings.Split(u.Path, "/") {
+			if k := brandKey(seg); k != "" {
+				sections[k] = true
+			}
+		}
+	}
+	out := authors[:0]
+	for _, a := range authors {
+		k := brandKey(a)
+		if brands[k] || (sections[k] && !strings.Contains(strings.TrimSpace(a), " ")) {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 // titleSeparators split a "<headline> <sep> <site>" page title.
 var titleSeparators = []string{" | ", " - ", " — ", " – ", " :: ", " » ", " • "}
 
@@ -121,7 +215,7 @@ func extractAuthors(doc *goquery.Document, ld ldArticle) []string {
 	seen := map[string]struct{}{}
 	var authors []string
 	add := func(name string, strict bool) {
-		for _, a := range splitAuthors(name) {
+		for _, a := range splitAuthors(unescapeAll(name)) {
 			if strict {
 				// Byline text: drop trailing role/date words, which
 				// declared author fields never carry.
@@ -200,7 +294,7 @@ func splitAuthors(s string) []string {
 	})
 	var out []string
 	for _, f := range fields {
-		for _, part := range strings.Split(f, " and ") {
+		for _, part := range strings.Split(strings.ReplaceAll(f, " & ", " and "), " and ") {
 			part = strings.TrimSpace(part)
 			// Reject obviously non-name noise (too long, digits).
 			if part == "" || len(part) > 60 || strings.ContainsAny(part, "0123456789@") {
@@ -232,10 +326,36 @@ func extractDate(doc *goquery.Document, pageURL string, ld ldArticle) time.Time 
 		attrOf(doc, `[itemprop="datePublished"]`, "content"),
 		doc.Find(`[itemprop="datePublished"]`).First().Text(),
 	}
+	var naive time.Time // the first date found, written without a zone
 	for _, c := range candidates {
-		if t, ok := parseTime(c); ok {
-			return t
+		t, ok := parseTime(c)
+		if !ok {
+			continue
 		}
+		if hasZone(c) {
+			// A zoned date of the same moment, give or take the zone,
+			// beats an earlier one written without: "14:45:12" next to
+			// "14:45:12-06:00".
+			if naive.IsZero() || sameClock(naive, t) {
+				return t
+			}
+			continue
+		}
+		if naive.IsZero() {
+			naive = t
+		}
+	}
+	if !naive.IsZero() {
+		// Without a zone the time is read as UTC, hours off for most of
+		// the world. A zoned modified time with the same minutes and
+		// seconds a whole number of quarter-hours away is the same moment
+		// (published and not changed since): it gives the zone.
+		for _, c := range []string{firstMeta(doc, "article:modified_time", "og:updated_time", "dateModified"), ld.DateModified} {
+			if t, ok := parseTime(c); ok && hasZone(c) && sameClock(naive, t) {
+				return t
+			}
+		}
+		return naive
 	}
 	// A date embedded in the URL path.
 	if t, ok := parseTime(dateFromURL(pageURL)); ok {
@@ -251,6 +371,24 @@ func extractDate(doc *goquery.Document, pageURL string, ld ldArticle) time.Time 
 		return true
 	})
 	return found
+}
+
+// zoneRe matches the zone at the end of a date: Z, +02:00, -0600, UTC, GMT.
+var zoneRe = regexp.MustCompile(`(?i)(?:\dZ|[+-]\d{2}:?\d{2}|\b(?:UTC|GMT))\s*$`)
+
+// hasZone reports whether a written date carries its time zone. A bare day
+// has no time to be off.
+func hasZone(s string) bool {
+	s = strings.TrimSpace(s)
+	return zoneRe.MatchString(s) || isDigits(s) || len(s) <= len("2006-01-02")
+}
+
+// sameClock reports whether a time read without its zone (as UTC) and a
+// zoned time can be the same moment: at most 14 hours apart, by whole
+// quarter-hours (every zone is), to the second.
+func sameClock(naive, zoned time.Time) bool {
+	d := zoned.Sub(naive)
+	return d.Abs() <= 14*time.Hour && d%(15*time.Minute) == 0
 }
 
 // datelineSelector matches the elements that usually carry a visible date.

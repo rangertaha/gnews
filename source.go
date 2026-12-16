@@ -219,7 +219,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			if collectCats {
 				siteLinks++
 			}
-			href = urls.StripFragment(href)
+			href = urls.Clean(href)
 			switch {
 			case classifier.IsArticle(href):
 				add(href, pageURL, urls.Date(href), extractors.NormalizeWS(e.Text()), false)
@@ -242,7 +242,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	// opts.Enough fresh articles is not crawled further.
 	if opts.InputHTML == "" {
 		for _, it := range s.sitemapItems(homeURL, onSite, classifier.IsArticle, opts) {
-			add(urls.StripFragment(it.link), "sitemap", it.date, it.title, true)
+			add(urls.Clean(it.link), "sitemap", it.date, it.title, true)
 		}
 	}
 	// Enough fresh links (of those this build would return) make the
@@ -330,7 +330,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			if date.IsZero() {
 				date = urls.Date(it.link)
 			}
-			add(urls.StripFragment(it.link), f, date, it.title, true)
+			add(urls.Clean(it.link), f, date, it.title, true)
 		}
 	}
 	parallel(s.cfg.MaxConcurrency, sortedKeys(feeds), read)
@@ -608,7 +608,7 @@ func feedLinks(doc *goquery.Document, pageURL string) []string {
 		}
 		href := urls.Resolve(pageURL, e.AttrOr("href", ""))
 		if href != "" && looksLikeFeed(href) && !mediaFeed(href, e.Text()) {
-			out = append(out, urls.StripFragment(href))
+			out = append(out, urls.Clean(href))
 			n++
 		}
 	})

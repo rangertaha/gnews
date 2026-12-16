@@ -87,3 +87,17 @@ func TestDate(t *testing.T) {
 		}
 	}
 }
+
+func TestClean(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://www.20minutes.fr/societe/4270549-x?at_medium=display&at_campaign=149": "https://www.20minutes.fr/societe/4270549-x",
+		"https://Example.COM:443/a/b?utm_source=x&id=7#top":                            "https://example.com/a/b?id=7",
+		"http://example.com:80/a?fbclid=abc":                                           "http://example.com/a",
+		"https://example.com:8443/a?page=2":                                            "https://example.com:8443/a?page=2",
+		"/relative#frag":                                                               "/relative",
+	} {
+		if got := Clean(in); got != want {
+			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

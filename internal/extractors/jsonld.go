@@ -14,6 +14,7 @@ import (
 type ldArticle struct {
 	Headline      string
 	DatePublished string
+	DateModified  string
 	Authors       []string
 	Image         string
 	Description   string
@@ -95,6 +96,7 @@ func toLDArticle(m map[string]any) ldArticle {
 		Description:   ldString(m["description"]),
 		Image:         ldURL(m["image"]),
 		Body:          ldString(m["articleBody"]),
+		DateModified:  ldString(m["dateModified"]),
 	}
 	if a.Headline == "" {
 		a.Headline = ldString(m["name"])

@@ -290,7 +290,7 @@ func (a *Article) Parse() error {
 	if err != nil {
 		return fmt.Errorf("newspaper: extract content: %w", err)
 	}
-	a.Text = truncate(trimHeadMatter(content.Text, a.Title, a.Authors), a.cfg.MaxText)
+	a.Text = truncate(trimTailMatter(trimHeadMatter(content.Text, a.Title, a.Authors)), a.cfg.MaxText)
 	a.topNode = content.TopNode
 	if a.topNode != nil && a.topNode.Length() > 0 {
 		a.ArticleHTML = extractors.ArticleHTML(a.topNode, pageURL, a.cfg.CleanArticleHTML)
@@ -554,19 +554,169 @@ func trimHeadMatter(text, title string, authors []string) string {
 	paras := strings.Split(text, "\n\n")
 	normTitle := normText(title)
 	drop := 0
-	for drop < len(paras) && drop < 3 {
+	for drop < len(paras)-1 && drop < 10 {
 		p := strings.TrimSpace(paras[drop])
 		np := normText(p)
 		switch {
 		case np == "":
 		case normTitle != "" && np == normTitle:
+		// A kicker before the headline: "Nekrolog: <title>".
+		case normTitle != "" && strings.HasSuffix(np, " "+normTitle) && len(strings.Fields(np))-len(strings.Fields(normTitle)) <= 3:
 		case len(strings.Fields(p)) <= 12 && mentionsAll(np, authors):
+		case isLabel(p): // a menu or section name: "Sport", "Mjøndalen IF"
+		case isDateline(p):
 		default:
-			return strings.Join(paras[drop:], "\n\n")
+			return strings.Join(keepBody(paras[drop:], 4), "\n\n")
 		}
 		drop++
 	}
-	return strings.Join(paras[drop:], "\n\n")
+	return strings.Join(keepBody(paras[drop:], 4), "\n\n")
+}
+
+// keepBody drops dateline and byline paragraphs among the first n:
+// "Publisert: 16.12.2026 19:30", "Av Odd Inge Skjævesland".
+func keepBody(paras []string, n int) []string {
+	out := paras[:0:0]
+	for i, p := range paras {
+		if i > 0 && i < n && isDateline(p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// isLabel reports whether a paragraph is a bare label: at most three words
+// and no sentence punctuation, as menus, section names and tags are.
+func isLabel(p string) bool {
+	p = strings.TrimSpace(p)
+	words := strings.Fields(p)
+	if len(words) == 0 || len(words) > 3 || len([]rune(p)) > 40 {
+		return false
+	}
+	return !strings.ContainsAny(p, ".!?:;,\"“”«»…")
+}
+
+// datelinePrefixes open the date and byline lines a body extraction can
+// keep, in the languages the library knows.
+var datelinePrefixes = []string{
+	"published", "updated", "posted", "last updated", "by ",
+	"publisert", "oppdatert", "av ", "publicerad", "uppdaterad", "publiceret", "opdateret", "af ",
+	"publié", "mis à jour", "modifié", "par ",
+	"publicado", "actualizado", "por ",
+	"veröffentlicht", "aktualisiert", "von ",
+	"pubblicato", "aggiornato", "di ",
+	"gepubliceerd", "bijgewerkt", "door ",
+	"objavljeno", "ažurirano",
+	"بقلم", "نشر في", "تاريخ النشر",
+}
+
+// isDateline reports whether a short paragraph is a date or byline line.
+func isDateline(p string) bool {
+	p = strings.TrimSpace(p)
+	if len(strings.Fields(p)) > 10 {
+		return false
+	}
+	lp := strings.ToLower(p)
+	for _, pre := range datelinePrefixes {
+		if strings.HasPrefix(lp, pre) {
+			if strings.HasSuffix(pre, " ") { // "By Jane Doe": a name follows
+				rest := strings.Fields(p[len(pre):])
+				return len(rest) >= 1 && len(rest) <= 5 && !strings.ContainsAny(p, ".!?")
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// relatedMarkers open the "read also" lists and paywall prompts that
+// follow an article's last paragraph; the body ends before them.
+var relatedMarkers = []string{
+	"read more", "read also", "related", "more from", "you may also like", "recommended",
+	"les også", "les hele saken", "les mer", "les flere", "läs också", "läs mer", "læs også", "læs mere",
+	"lire aussi", "à lire aussi", "a lire aussi", "lire la suite", "voir aussi",
+	"antes de que te vayas", "lee también", "leer más", "te puede interesar", "también te puede interesar", "ver también",
+	"leia também", "leia mais", "veja também",
+	"mehr zum thema", "auch interessant", "das könnte sie auch interessieren", "lesen sie auch", "weiterlesen",
+	"leggi anche", "potrebbe interessarti",
+	"lees ook", "lees meer",
+	"pročitajte i", "pročitajte još", "vezane vijesti",
+}
+
+// promoPhrases mark a single paragraph that sells something other than the
+// article: follow us, subscribe, add us as a source.
+var promoPhrases = []string{
+	"preferred source on google", "follow us on", "sign up for our", "subscribe to our",
+	"sur les réseaux sociaux", "suivez-nous", "abonnez-vous", "personnalisez votre actualité",
+	"síguenos en", "suscríbete", "folgen sie uns", "abonnieren sie", "følg oss", "seguici su",
+	"more action network content",
+}
+
+// trimTailMatter drops what follows an article's last paragraph: tags (a
+// run of bare labels), a "read also" list and promotion lines; and promotion
+// lines at the top.
+func trimTailMatter(text string) string {
+	paras := strings.Split(text, "\n\n")
+	if len(paras) < 3 {
+		return text
+	}
+	// A "read also" marker in the last third ends the body; so do tags (a
+	// run of labels) and a paywall prompt left at the end, in any order.
+	for cut := true; cut && len(paras) > 1; {
+		cut = false
+		for i := max(1, len(paras)*2/3); i < len(paras); i++ {
+			if startsRelated(paras[i]) {
+				paras, cut = paras[:i], true
+				break
+			}
+		}
+		for len(paras) > 1 && isLabel(paras[len(paras)-1]) {
+			paras, cut = paras[:len(paras)-1], true
+		}
+	}
+	out := paras[:0:0]
+	for i, p := range paras {
+		if (i < 2 || i >= len(paras)-3) && isPromo(p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return text
+	}
+	return strings.Join(out, "\n\n")
+}
+
+// startsRelated reports whether a paragraph opens a "read also" list or a
+// paywall prompt: it starts with a marker and is short or continues after
+// a colon.
+func startsRelated(p string) bool {
+	lp := strings.ToLower(strings.TrimSpace(p))
+	for _, m := range relatedMarkers {
+		if !strings.HasPrefix(lp, m) {
+			continue
+		}
+		rest := strings.TrimSpace(lp[len(m):])
+		if rest == "" || strings.HasPrefix(rest, ":") || len(strings.Fields(rest)) <= 4 {
+			return true
+		}
+	}
+	return false
+}
+
+// isPromo reports whether a short paragraph promotes the site.
+func isPromo(p string) bool {
+	if len(strings.Fields(p)) > 40 {
+		return false
+	}
+	lp := strings.ToLower(p)
+	for _, ph := range promoPhrases {
+		if strings.Contains(lp, ph) {
+			return true
+		}
+	}
+	return false
 }
 
 // mentionsAll reports whether the normalised text names every author (and

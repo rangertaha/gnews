@@ -79,3 +79,30 @@ func TestHeadMatterTrimmed(t *testing.T) {
 		t.Errorf("trimmed a body paragraph: %q", got)
 	}
 }
+
+// Page furniture around the body, from an audit of saved articles.
+func TestBodyMatterTrimmed(t *testing.T) {
+	body := "The first paragraph of the story says what happened in the town today.\n\n" +
+		"The second paragraph gives the details that readers need to follow it."
+	for name, c := range map[string]struct{ in, title string }{
+		"menu and kicker": {"Sport\n\nEconomy\n\nMiscellaneous\n\nNekrolog: Storm in the town\n\n" + body, "Storm in the town"},
+		"section, title":  {"Fotball\n\nMjøndalen IF\n\nStorm in the town\n\n" + body, "Storm in the town"},
+		"dateline":        {"The first paragraph of the story says what happened in the town today.\n\nPublisert: 16.12.2026 19:30\n\nAv Odd Inge Skjævesland\n\nThe second paragraph gives the details that readers need to follow it.", "T"},
+		"arabic byline":   {"بقلم: عصام كاظم\n\n" + body, "T"},
+		"tags":            {body + "\n\nEuropean Union\n\nKaja Kallas\n\noccupied Jerusalem", "T"},
+		"read also":       {body + "\n\nLes hele saken med abonnement\n\nLes også\n\n60 personer forteller fra innsiden av norske topprestauranter.", "T"},
+		"before you go":   {body + "\n\nAntes de que te vayas: Paro en la UAS: trabajadores toman planteles en Sinaloa", "T"},
+		"promos": {"If you want more Action Network content, be sure to add us as a preferred source on Google.\n\n" + body +
+			"\n\nPersonnalisez votre actualité en ajoutant vos villes et médias en favori avec Mon Actu.", "T"},
+	} {
+		if got := trimTailMatter(trimHeadMatter(c.in, c.title, nil)); got != body {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+	// A body ending in a short line with punctuation, or naming "related"
+	// things in prose, is kept whole.
+	keep := body + "\n\nRelated companies in the region have filed similar complaints with the court this year.\n\nThank you."
+	if got := trimTailMatter(trimHeadMatter(keep, "T", nil)); got != keep {
+		t.Errorf("trimmed a real body: %q", got)
+	}
+}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/internal/learn"
+	"github.com/rangertaha/newspaper/internal/urls"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -348,6 +349,18 @@ func (s *Service) discover(j Job, cfg *newspaper.Config) ([]*newspaper.Article, 
 // those that were given up on and those on blocked hosts, and keeps at most
 // the job's limit of the rest.
 func (s *Service) pending(j Job, arts []*newspaper.Article, rec *store.JobRun) ([]*newspaper.Article, error) {
+	// One form per page: the same story linked with tracking parameters,
+	// a fragment or a :443 is one article.
+	uniq := arts[:0:0]
+	seen := map[string]bool{}
+	for _, a := range arts {
+		a.URL = urls.Clean(a.URL)
+		if !seen[a.URL] {
+			seen[a.URL] = true
+			uniq = append(uniq, a)
+		}
+	}
+	arts = uniq
 	list := make([]string, len(arts))
 	for i, a := range arts {
 		list[i] = a.URL
