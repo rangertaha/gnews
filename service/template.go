@@ -76,6 +76,16 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   max_age: 48h          # skip items dated earlier
 #   give_up_after: 8      # errors in a row before a feed is marked failed
 
+# Topics: with a local Ollama server, saved articles are embedded and tagged
+# with IPTC Media Topics, and each story with its closest topics. Off unless
+# url is set; never runs while crawling.
+# ollama:
+#   url: http://localhost:11434
+#   embed_model: nomic-embed-text
+#   every: 10m            # how often new articles are tagged
+#   min_score: 0.6        # similarity a narrower topic needs
+#   story_topics: 5       # topics per story
+
 # Start, when the service starts, the jobs that never ran or missed a run
 # while it was down, instead of waiting a whole interval.
 run_overdue: true

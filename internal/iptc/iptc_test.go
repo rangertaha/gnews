@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+
+package iptc
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestTaxonomy(t *testing.T) {
+	all := Topics()
+	if len(all) < 1000 {
+		t.Fatalf("%d topics", len(all))
+	}
+	top := 0
+	for _, tp := range all {
+		if tp.Level == 1 {
+			top++
+			if tp.Parent != "" {
+				t.Errorf("%s: top-level with a parent", tp.Code)
+			}
+		} else if _, ok := Get(tp.Parent); !ok {
+			t.Errorf("%s: parent %q missing", tp.Code, tp.Parent)
+		}
+		if tp.Label["en"] == "" {
+			t.Errorf("%s: no English label", tp.Code)
+		}
+	}
+	if top != 17 {
+		t.Errorf("%d top-level topics, want 17", top)
+	}
+	p := Path("20000007") // dance
+	if len(p) < 2 || p[0].Level != 1 || p[len(p)-1].Code != "20000007" {
+		t.Fatalf("path %v", p)
+	}
+	dance, _ := Get("20000007")
+	if dance.Name("de") != "Tanz" || dance.Name("xx") != "dance" {
+		t.Errorf("names %q %q", dance.Name("de"), dance.Name("xx"))
+	}
+	if txt := dance.Text(); !strings.HasPrefix(txt, "arts, culture, entertainment and media > ") || !strings.Contains(txt, "dance: ") {
+		t.Errorf("text %q", txt)
+	}
+}

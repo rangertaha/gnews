@@ -206,10 +206,20 @@ func (s *Service) watchURL(rawURL string) bool {
 	return false
 }
 
-// matchSaved checks a saved article against the watches, records the new
-// matches, credits its news source, and queues the notifications.
+// matchSaved puts a saved article in its story, checks it against the
+// watches, records the new matches, credits its news source, and queues a
+// notification for each watch the story had not matched before.
 func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
-	if len(s.cfg.Watches) == 0 || saved == nil {
+	if saved == nil {
+		return false
+	}
+	var storyID uint
+	if st, err := s.store.AssignStory(saved, s.now()); err != nil {
+		s.log.Error("cannot assign story", "url", a.URL, "err", err)
+	} else {
+		storyID = st.ID
+	}
+	if len(s.cfg.Watches) == 0 {
 		return false
 	}
 	var found []store.Match
@@ -222,10 +232,15 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 	if len(found) == 0 {
 		return false
 	}
-	added, err := s.store.RecordMatches(saved, found, s.now())
+	added, err := s.store.RecordMatches(saved, storyID, found, s.now())
 	if err != nil {
 		s.log.Error("cannot record watch matches", "url", a.URL, "err", err)
 		return true
+	}
+	if storyID != 0 {
+		if err := s.store.RefreshStory(storyID, s.now()); err != nil {
+			s.log.Error("cannot update story", "story", storyID, "err", err)
+		}
 	}
 	if len(added) == 0 {
 		return true
@@ -297,7 +312,7 @@ func (s *Service) flushNotes() {
 			n.Title = "newspaper: " + name
 			n.Body = ms[0].Title + " (" + ms[0].Site + ")"
 		} else {
-			n.Title = fmt.Sprintf("newspaper: %s, %d new articles", name, len(ms))
+			n.Title = fmt.Sprintf("newspaper: %s, %d new stories", name, len(ms))
 			var lines []string
 			for i, m := range ms {
 				if i == 3 {

@@ -15,6 +15,7 @@ type WatchMatch struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
 	Watch     string    `gorm:"uniqueIndex:idx_watch_article;index;not null" json:"watch"`
 	ArticleID uint      `gorm:"uniqueIndex:idx_watch_article;index;not null" json:"article_id"`
+	StoryID   uint      `gorm:"index" json:"story_id"` // the story the article is in
 	URL       string    `json:"url"`
 	Site      string    `json:"site"`
 	Title     string    `json:"title"`
@@ -28,20 +29,28 @@ type Match struct {
 	Snippet string
 }
 
-// RecordMatches records the watches that matched a saved article and
-// returns those not recorded before: an article saved again does not
-// match again.
-func (s *Store) RecordMatches(a *Article, matches []Match, now time.Time) ([]WatchMatch, error) {
+// RecordMatches records the watches that matched a saved article in story
+// storyID and returns those that are new for the story: the first match of
+// each watch in a story is notified, and an article saved again, or another
+// article of the same story, does not match again.
+func (s *Store) RecordMatches(a *Article, storyID uint, matches []Match, now time.Time) ([]WatchMatch, error) {
 	var added []WatchMatch
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		for _, m := range matches {
-			wm := WatchMatch{Watch: m.Watch, ArticleID: a.ID, URL: a.URL, Site: a.Site, Title: a.Title,
-				Snippet: m.Snippet, MatchedAt: now}
+			var seen int64
+			if storyID != 0 {
+				if err := tx.Model(&WatchMatch{}).Where("watch = ? AND story_id = ?", m.Watch, storyID).
+					Count(&seen).Error; err != nil {
+					return err
+				}
+			}
+			wm := WatchMatch{Watch: m.Watch, ArticleID: a.ID, StoryID: storyID, URL: a.URL, Site: a.Site,
+				Title: a.Title, Snippet: m.Snippet, MatchedAt: now}
 			res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&wm)
 			if res.Error != nil {
 				return res.Error
 			}
-			if res.RowsAffected > 0 {
+			if res.RowsAffected > 0 && seen == 0 {
 				added = append(added, wm)
 			}
 		}

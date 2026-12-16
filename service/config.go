@@ -44,6 +44,7 @@ type Config struct {
 	Defaults   JobOptions `yaml:"defaults"`
 	Sources    Sources    `yaml:"sources"`
 	Feeds      Feeds      `yaml:"feeds"`
+	Ollama     Ollama     `yaml:"ollama"`
 	Watches    []Watch    `yaml:"watches"`
 	Training   Training   `yaml:"training"`
 	Notify     Notify     `yaml:"notify"`
@@ -52,6 +53,19 @@ type Config struct {
 	// older than their schedule or that never ran (default true), instead of
 	// waiting a whole interval.
 	RunOverdue *bool `yaml:"run_overdue"`
+}
+
+// Ollama is a local Ollama server the service uses for offline work:
+// embedding saved articles and tagging them with IPTC Media Topics. Off
+// unless URL is set; it never runs on the crawl path.
+type Ollama struct {
+	URL        string   `yaml:"url"`         // e.g. http://localhost:11434
+	EmbedModel string   `yaml:"embed_model"` // default nomic-embed-text
+	Every      Duration `yaml:"every"`       // how often new articles are embedded and tagged (default 10m)
+	Batch      int      `yaml:"batch"`       // articles per embedding request (default 32)
+	MinScore   float64  `yaml:"min_score"`   // a topic below its top-level one needs this similarity (default 0.6)
+	// StoryTopics is how many topics each story is tagged with (default 5).
+	StoryTopics int `yaml:"story_topics"`
 }
 
 // Politeness limits how hard the service hits each site.
@@ -254,6 +268,23 @@ const DefaultListen = "localhost:8080"
 const Off = "off"
 
 func (c *Config) setDefaults() {
+	if c.Ollama.URL != "" {
+		if c.Ollama.EmbedModel == "" {
+			c.Ollama.EmbedModel = "nomic-embed-text"
+		}
+		if c.Ollama.Every == 0 {
+			c.Ollama.Every = Duration(10 * time.Minute)
+		}
+		if c.Ollama.Batch <= 0 {
+			c.Ollama.Batch = 32
+		}
+		if c.Ollama.MinScore == 0 {
+			c.Ollama.MinScore = 0.6
+		}
+		if c.Ollama.StoryTopics <= 0 {
+			c.Ollama.StoryTopics = DefaultStoryTopics
+		}
+	}
 	if c.Listen == "" {
 		c.Listen = DefaultListen
 	}

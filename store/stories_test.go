@@ -70,3 +70,43 @@ func TestStories(t *testing.T) {
 		t.Errorf("story for after delete: %v", err)
 	}
 }
+
+func TestAssignStoryAndMatches(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "n.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	save := func(u, title string) *Article {
+		a, err := s.SaveArticle(&newspaper.Article{URL: u, Title: title, Text: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	a := save("https://a.com/1", "Heavy storm floods coastal towns in Brittany")
+	b := save("https://b.com/2", "Storm floods coastal towns across Brittany")
+	c := save("https://c.com/3", "Central bank raises interest rates again")
+	sa, _ := s.AssignStory(a, now)
+	sb, _ := s.AssignStory(b, now)
+	sc, _ := s.AssignStory(c, now)
+	if sa.ID != sb.ID || sc.ID == sa.ID || sb.Sources != 2 {
+		t.Fatalf("stories a=%d b=%d (%d sources) c=%d", sa.ID, sb.ID, sb.Sources, sc.ID)
+	}
+	if sb.Sites != 2 || sb.Words == 0 || sb.LastSeen.IsZero() || sb.Rate != 2 || sc.Sites != 1 {
+		t.Errorf("metrics: %+v", sb)
+	}
+	if again, _ := s.AssignStory(a, now); again.ID != sa.ID {
+		t.Errorf("an article assigned again moved to story %d", again.ID)
+	}
+	// The first article of a story to match a watch is notified; the second
+	// is recorded but not notified.
+	n1, _ := s.RecordMatches(a, sa.ID, []Match{{Watch: "storm"}}, now)
+	n2, _ := s.RecordMatches(b, sa.ID, []Match{{Watch: "storm"}, {Watch: "brittany"}}, now)
+	if len(n1) != 1 || len(n2) != 1 || n2[0].Watch != "brittany" {
+		t.Fatalf("notified %v then %v", n1, n2)
+	}
+	if w, _ := s.ArticleWatches([]uint{b.ID}); len(w[b.ID]) != 2 {
+		t.Errorf("b's recorded watches %v", w[b.ID])
+	}
+}

@@ -148,7 +148,7 @@ notify: {desktop: false, max_per_hour: 1}
 	s.noteMu.Unlock()
 	s.flushNotes()
 	mu.Lock()
-	if len(notes) != 2 || notes[1].Count != 2 || !strings.Contains(notes[1].Title, "2 new articles") || !strings.Contains(notes[1].Body, "• B (y.example)") {
+	if len(notes) != 2 || notes[1].Count != 2 || !strings.Contains(notes[1].Title, "2 new stories") || !strings.Contains(notes[1].Body, "• B (y.example)") {
 		t.Errorf("batched = %+v", notes)
 	}
 	mu.Unlock()

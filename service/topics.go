@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/rangertaha/newspaper/internal/iptc"
+	"github.com/rangertaha/newspaper/internal/ollama"
+	"github.com/rangertaha/newspaper/store"
+)
+
+// tagWindow is how far back new articles are embedded and tagged.
+const tagWindow = 7 * 24 * time.Hour
+
+// topicLoop embeds new articles and tags them with IPTC Media Topics
+// every Ollama.Every, until ctx ends.
+func (s *Service) topicLoop(ctx context.Context) {
+	c := ollama.New(s.cfg.Ollama.URL)
+	t := time.NewTicker(s.cfg.Ollama.Every.D())
+	defer t.Stop()
+	for {
+		if n, err := s.TagTopics(ctx, c); err != nil {
+			s.log.Warn("cannot tag topics", "err", err)
+		} else if n > 0 {
+			s.log.Info("tagged articles with topics", "articles", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// articleText is what an article is embedded on: its title, description
+// and the start of its text.
+func articleText(a store.Article) string {
+	text := a.Text
+	if len(text) > 1200 {
+		text = text[:1200]
+	}
+	return "classification: " + strings.Join([]string{a.Title, a.Description, text}, "\n")
+}
+
+// TagTopics embeds the articles saved in the last week that have no
+// embedding, then tags every embedded, untagged one with its topics. It
+// returns how many articles it tagged.
+func (s *Service) TagTopics(ctx context.Context, c *ollama.Client) (int, error) {
+	model := s.cfg.Ollama.EmbedModel
+	topics, err := s.topicVectors(ctx, c, model)
+	if err != nil {
+		return 0, err
+	}
+	since := s.now().Add(-tagWindow)
+	for {
+		arts, err := s.store.Unembedded(model, since, s.cfg.Ollama.Batch)
+		if err != nil || len(arts) == 0 {
+			if err != nil {
+				return 0, err
+			}
+			break
+		}
+		texts := make([]string, len(arts))
+		for i, a := range arts {
+			texts[i] = articleText(a)
+		}
+		vecs, err := c.Embed(ctx, model, texts)
+		if err != nil {
+			return 0, err
+		}
+		for i, a := range arts {
+			if err := s.store.SaveVector(a.ID, model, vecs[i], s.now()); err != nil {
+				return 0, err
+			}
+		}
+	}
+	vecs, err := s.store.VectorsSince(model, since)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.tagStories(topics, vecs); err != nil {
+		return 0, err
+	}
+	ids, err := s.store.Untagged(model, since, 10000)
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		tags := Classify(vecs[id], topics, float32(s.cfg.Ollama.MinScore))
+		for i := range tags {
+			tags[i].Model, tags[i].TaggedAt = model, s.now()
+		}
+		if err := s.store.TagArticle(id, tags); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// topicVectors returns every IPTC topic's embedding, embedding (once) the
+// ones the store does not hold yet.
+func (s *Service) topicVectors(ctx context.Context, c *ollama.Client, model string) (map[string][]float32, error) {
+	have, err := s.store.TopicVectors(model)
+	if err != nil {
+		return nil, err
+	}
+	var codes, texts []string
+	for _, t := range iptc.Topics() {
+		if _, ok := have[t.Code]; !ok {
+			codes = append(codes, t.Code)
+			texts = append(texts, "classification: "+t.Text())
+		}
+	}
+	for i := 0; i < len(codes); i += 64 {
+		j := min(i+64, len(codes))
+		vecs, err := c.Embed(ctx, model, texts[i:j])
+		if err != nil {
+			return nil, err
+		}
+		for k, v := range vecs {
+			if err := s.store.SaveTopicVector(codes[i+k], model, v); err != nil {
+				return nil, err
+			}
+			have[codes[i+k]] = v
+		}
+	}
+	return have, nil
+}
+
+// Classify tags an article's embedding with IPTC topics: always the
+// closest top-level topic, and the closest topic at levels 2 and 3 (with
+// its own top-level ancestor, if that differs) when it scores at least
+// minScore.
+func Classify(vec []float32, topics map[string][]float32, minScore float32) []store.ArticleTopic {
+	if len(vec) == 0 {
+		return nil
+	}
+	var bestTop, bestSub string
+	var topScore, subScore float32 = -2, -2
+	for code, tv := range topics {
+		t, ok := iptc.Get(code)
+		if !ok || t.Level > 3 {
+			continue
+		}
+		sc := ollama.Cosine(vec, tv)
+		if t.Level == 1 && sc > topScore {
+			bestTop, topScore = code, sc
+		}
+		if t.Level > 1 && sc > subScore {
+			bestSub, subScore = code, sc
+		}
+	}
+	if bestTop == "" {
+		return nil
+	}
+	tags := []store.ArticleTopic{{Code: bestTop, Score: topScore}}
+	if bestSub != "" && subScore >= minScore {
+		tags = append(tags, store.ArticleTopic{Code: bestSub, Score: subScore})
+		if root := iptc.Path(bestSub)[0].Code; root != bestTop {
+			tags = append(tags, store.ArticleTopic{Code: root, Score: ollama.Cosine(vec, topics[root])})
+		}
+	}
+	return tags
+}
+
+// DefaultStoryTopics is how many topics a story is tagged with unless
+// ollama.story_topics says otherwise.
+const DefaultStoryTopics = 5
+
+// tagStories tags every story without topics with the ollama.story_topics
+// topics closest to the mean of its sources' embeddings. A story whose
+// sources have no embedding yet waits for the next pass.
+func (s *Service) tagStories(topics map[string][]float32, vecs map[uint][]float32) error {
+	ids, err := s.store.UntaggedStories(1000)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		srcs, err := s.store.StorySources(id)
+		if err != nil {
+			return err
+		}
+		var group [][]float32
+		for _, src := range srcs {
+			if v, ok := vecs[src.ArticleID]; ok {
+				group = append(group, v)
+			}
+		}
+		if len(group) == 0 {
+			continue
+		}
+		if err := s.store.TagStory(id, TopTopics(Mean(group), topics, s.cfg.Ollama.StoryTopics)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Mean is the element-wise mean of vectors of one length.
+func Mean(vectors [][]float32) []float32 {
+	if len(vectors) == 0 {
+		return nil
+	}
+	out := make([]float32, len(vectors[0]))
+	for _, v := range vectors {
+		for i := range min(len(v), len(out)) {
+			out[i] += v[i]
+		}
+	}
+	for i := range out {
+		out[i] /= float32(len(vectors))
+	}
+	return out
+}
+
+// TopTopics returns the n topics (at any level) closest to vec, closest
+// first.
+func TopTopics(vec []float32, topics map[string][]float32, n int) []store.StoryTopic {
+	all := make([]store.StoryTopic, 0, len(topics))
+	for code, tv := range topics {
+		all = append(all, store.StoryTopic{Code: code, Score: ollama.Cosine(vec, tv)})
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Score != all[j].Score {
+			return all[i].Score > all[j].Score
+		}
+		return all[i].Code < all[j].Code
+	})
+	return all[:min(n, len(all))]
+}

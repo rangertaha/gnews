@@ -155,6 +155,13 @@ func (s *Service) Start() error {
 			s.feedLoop(s.runCtx)
 		}()
 	}
+	if s.cfg.Ollama.URL != "" {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.topicLoop(s.runCtx)
+		}()
+	}
 	s.log.Info("scheduler started", "jobs", len(s.jobOrder()))
 	if *s.cfg.RunOverdue {
 		s.startOverdue()

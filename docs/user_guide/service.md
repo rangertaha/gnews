@@ -234,6 +234,34 @@ terminal); a system service has no desktop to show them on, so use `command`
 there. `newspaper watches` lists the watches and their matches, and
 `ListArticles` with `watch` a watch's articles.
 
+### Topics
+
+With a local [Ollama](https://ollama.com) server, the service tags saved
+articles with [IPTC Media Topics](https://iptc.org/standards/media-topics/),
+the subject taxonomy news agencies use (17 top-level topics such as politics,
+economy, sport and health, and about a thousand narrower ones):
+
+```yaml
+ollama:
+  url: http://localhost:11434
+  embed_model: nomic-embed-text   # default
+  every: 10m                      # default
+  min_score: 0.6                  # default
+  story_topics: 5                 # topics per story (default)
+```
+
+Every `every`, articles saved in the last week are embedded (title,
+description and the start of the text) and stored in `article_vectors`. Each
+is tagged with its closest top-level topic, and with its closest narrower
+topic when that scores at least `min_score`; tags go in `article_topics`. The
+taxonomy is built in and is embedded once, on the first pass. Each story is
+tagged with the `story_topics` topics (at any level) closest to the average
+of its sources' embeddings, ranked, in `story_topics`. None of this
+runs while crawling: it is background work, off unless `url` is set.
+
+The taxonomy is © IPTC, used under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ### Which links are fetched first
 
 A crawl finds a site's links on its homepage, sections and feeds, then

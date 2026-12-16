@@ -139,4 +139,4 @@ The docs are at [rangertaha.github.io/newspaper](https://rangertaha.github.io/ne
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The extraction pipeline follows newspaper3k and newspaper4k (both MIT), and the stopword lists come from newspaper4k.
+MIT, see [LICENSE](LICENSE). The extraction pipeline follows newspaper3k and newspaper4k (both MIT), and the stopword lists come from newspaper4k. The topic taxonomy is the [IPTC Media Topics](https://iptc.org/standards/media-topics/), © IPTC, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

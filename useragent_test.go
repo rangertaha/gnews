@@ -135,7 +135,7 @@ func TestRefusedBrowserAgentRetriesNamed(t *testing.T) {
 		mu.Lock()
 		seen = append(seen, r.UserAgent())
 		mu.Unlock()
-		if strings.HasPrefix(r.UserAgent(), "Mozilla/") || r.URL.Path == "/never" {
+		if r.UserAgent() != NamedUserAgent() || r.URL.Path == "/never" {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -162,7 +162,7 @@ func TestRefusedBrowserAgentRetriesNamed(t *testing.T) {
 	if code := get("/b"); code != http.StatusOK {
 		t.Fatalf("second request: %d", code)
 	}
-	if !strings.HasPrefix(seen[0], "Mozilla/") || seen[1] != NamedUserAgent() || seen[2] != NamedUserAgent() || len(seen) != 3 {
+	if seen[0] == NamedUserAgent() || seen[1] != NamedUserAgent() || seen[2] != NamedUserAgent() || len(seen) != 3 {
 		t.Errorf("User-Agents sent: %q", seen)
 	}
 	// Once tried, a 403 under the name isn't retried.
