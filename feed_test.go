@@ -103,6 +103,8 @@ func TestBuildWithKnownFeedsSkipsGuessing(t *testing.T) {
 		case "/":
 			fmt.Fprintf(w, `<html><head><link rel="alternate" type="application/rss+xml" href="/declared.xml"></head>`+
 				`<body><a href="/world/rss.xml">World RSS</a></body></html>`)
+		case "/bare/":
+			fmt.Fprintf(w, `<html><body><p>No feeds declared here.</p></body></html>`)
 		case "/declared.xml", "/world/rss.xml", "/known.xml":
 			_, _ = w.Write([]byte(strings.ReplaceAll(testRSS, "https://example.com", base)))
 		case "/feed", "/feeds", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml":
@@ -127,12 +129,21 @@ func TestBuildWithKnownFeedsSkipsGuessing(t *testing.T) {
 		t.Errorf("feeds = %q, want %q", s.Feeds, want)
 	}
 
+	// A site declaring feeds isn't guessed at either.
 	s = NewSource(srv.URL)
 	if err := s.BuildWith(BuildOptions{OnlyHomepage: true}); err != nil {
 		t.Fatal(err)
 	}
+	if n := guessed.Load(); n != 0 {
+		t.Errorf("guessed %d feed paths on a site declaring feeds", n)
+	}
+	// One declaring none and with none known is.
+	s = NewSource(srv.URL + "/bare/")
+	if err := s.BuildWith(BuildOptions{OnlyHomepage: true}); err != nil {
+		t.Fatal(err)
+	}
 	if n := guessed.Load(); n != 7 {
-		t.Errorf("guessed %d feed paths with none known, want 7", n)
+		t.Errorf("guessed %d feed paths with none declared or known, want 7", n)
 	}
 }
 

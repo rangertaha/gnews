@@ -242,12 +242,14 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 		})
 	}
 
-	// Feeds: the declared ones, the known ones, and, for a site with none
-	// known, whatever answers at the usual paths.
+	// Feeds: the declared ones, the known ones, and, for a site that
+	// declares none and has none known, whatever answers at the usual
+	// paths. Guessing on a site that declares its feeds mostly costs 404s.
+	declared := len(feeds)
 	for _, f := range opts.KnownFeeds {
 		feeds[f] = struct{}{}
 	}
-	if len(opts.KnownFeeds) == 0 {
+	if len(opts.KnownFeeds) == 0 && declared == 0 {
 		for _, p := range []string{"/feed", "/feeds", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"} {
 			feeds[urls.Resolve(homeURL, p)] = struct{}{}
 		}

@@ -177,7 +177,8 @@ func TestEnoughSkipsSections(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/", "/sport":
-			_, _ = w.Write([]byte(`<html><head><link rel="alternate" type="application/rss+xml" href="/rss"></head><body><a href="/world">World</a></body></html>`))
+			// No feed declared: a site with none known is probed.
+			_, _ = w.Write([]byte(`<html><body><a href="/world">World</a></body></html>`))
 		case "/robots.txt":
 			fmt.Fprintf(w, "Sitemap: %s/news.xml\n", base)
 		case "/news.xml":
