@@ -167,6 +167,9 @@ func (s *Store) FindEntities(text string, limit int) ([]Entity, error) {
 		limit = 20
 	}
 	key, typ := ParseEntityQuery(text)
+	if c, ok := canonical[key]; ok {
+		key = EntityKey(c[0])
+	}
 	like := "%" + escapeLike(key) + "%"
 	q := s.db.Table("entities AS e").
 		Where(`(e.key LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(e.aliases) a WHERE a.value LIKE ? ESCAPE '\'))`, like, like)

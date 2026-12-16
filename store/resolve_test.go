@@ -23,6 +23,20 @@ func TestMatchKeyAndForms(t *testing.T) {
 			t.Errorf("MatchKey(%q, %s) = %q, want %q", c.name, c.typ, got, c.want)
 		}
 	}
+	for _, c := range []struct{ in, typ, name, ntyp string }{
+		{"U.S.", "LOCATION", "United States", "LOCATION"},
+		{"USA", "ORG", "United States", "LOCATION"},
+		{"UK", "LOCATION", "United Kingdom", "LOCATION"},
+		{"White House", "LOCATION", "White House", "ORG"},
+		{"Kremlin", "LOCATION", "Kremlin", "ORG"},
+		{"AI", "ORG", "", ""},
+		{"COVID-19", "MISC", "", ""},
+	} {
+		n, ty, ok := canonicalEntity(c.in, c.typ)
+		if n != c.name || ty != c.ntyp || ok != (c.name != "") {
+			t.Errorf("canonicalEntity(%q, %s) = %q %s %v", c.in, c.typ, n, ty, ok)
+		}
+	}
 	if got := fmt.Sprint(derivedForms("joe biden", "PERSON")); got != "[biden j biden]" {
 		t.Errorf("person forms = %s", got)
 	}

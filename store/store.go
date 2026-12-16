@@ -378,6 +378,9 @@ func (s *Store) filter(q Query) *gorm.DB {
 		if q.EntityType != "" {
 			typ = strings.ToUpper(q.EntityType)
 		}
+		if c, ok := canonical[key]; ok { // "US" finds United States
+			key = EntityKey(c[0])
+		}
 		cond, args := entityMatch(key, typ)
 		tx = tx.Where("id IN (SELECT ae.article FROM mentions ae JOIN entities e ON e.id = ae.entity WHERE "+cond+")", args...)
 	}

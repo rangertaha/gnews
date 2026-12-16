@@ -13,6 +13,10 @@
   topics, co-mentions) and linked only with a clear lead. Short-name
   entities are later merged into the full name their embeddings match.
   Entities have vectors (the mean of their articles') and IPTC topics.
+- Names recognisers write several ways share one entity, as in newspaper-rs:
+  US, U.S. and USA are United States, UK and Britain United Kingdom (places);
+  the White House, Congress, Senate, Pentagon and Kremlin are organisations;
+  AI, CEO, GDP and COVID are not names.
 - `feeds.urls` in the server config: feeds to check from the start, besides those found while crawling
 - Each site's request pace adapts (`politeness.adaptive`, default on): 429 and 503 double its delay (honouring `Retry-After`, up to 5 minutes), timeouts and other 5xx grow it by half, slow sites get one request per average response time over `per_host`, and healthy answers bring it back to `politeness.delay`. Library: `HostThrottle.Adaptive`, `Observe`, `ParseRetryAfter`
 - The server backs off when the machine runs short: under `load.min_free_memory_mb` of available memory (default the larger of 1.5 GB and a tenth of RAM) or over `load.max_load_per_core` (default 1.5), it halves the downloads, source crawls and overdue jobs at once; under half the memory floor it pauses new work until memory recovers. With room to spare and work waiting it grows past the configured numbers, up to `load.max_scale` times (default 4). Settings apply live; `newspaper_load_share`, `newspaper_load_pauses_total` and `newspaper_memory_available_bytes` show it at work

@@ -75,6 +75,36 @@ var orgStop = map[string]bool{"of": true, "the": true, "for": true, "and": true,
 var legalSuffix = map[string]bool{"inc": true, "ltd": true, "llc": true, "plc": true, "corp": true,
 	"co": true, "group": true, "sa": true, "ag": true, "gmbh": true}
 
+// canonical maps names recognisers write in several ways, or with the
+// wrong type, to one name and type (shared with newspaper-rs).
+var canonical = map[string][2]string{
+	"us": {"United States", "LOCATION"}, "usa": {"United States", "LOCATION"},
+	"united states": {"United States", "LOCATION"}, "united states of america": {"United States", "LOCATION"},
+	"america": {"United States", "LOCATION"},
+	"uk":      {"United Kingdom", "LOCATION"}, "united kingdom": {"United Kingdom", "LOCATION"},
+	"britain": {"United Kingdom", "LOCATION"}, "great britain": {"United Kingdom", "LOCATION"},
+	"white house": {"White House", "ORG"}, "congress": {"Congress", "ORG"}, "senate": {"Senate", "ORG"},
+	"pentagon": {"Pentagon", "ORG"}, "kremlin": {"Kremlin", "ORG"},
+}
+
+// notNames are acronyms and terms recognisers take for organisations.
+var notNames = map[string]bool{"ai": true, "ceo": true, "cfo": true, "coo": true, "gdp": true, "covid": true,
+	"covid 19": true, "tv": true, "pm": true, "am": true, "pc": true, "faq": true, "ok": true, "llc": true,
+	"inc": true, "ltd": true, "esg": true, "ipo": true, "vr": true, "ar": true}
+
+// canonicalEntity gives the shared name and type of a cleaned name, and
+// false for a term that is not a name.
+func canonicalEntity(name, typ string) (string, string, bool) {
+	k := EntityKey(name)
+	if c, ok := canonical[k]; ok {
+		return c[0], c[1], true
+	}
+	if notNames[k] && typ != "PERSON" {
+		return "", "", false
+	}
+	return name, typ, true
+}
+
 // MatchKey is the key names are matched on: EntityKey with accents folded
 // ("Macrón" matches "Macron") and, for a person, leading titles dropped
 // ("President Joe Biden" is "joe biden"; one word is always kept).
@@ -465,12 +495,16 @@ func indexEntities(tx *gorm.DB, recs []*Article, now time.Time) error {
 			if !ok {
 				continue
 			}
-			name = displayName(name, e.Type)
-			key := MatchKey(name, e.Type)
+			typ := e.Type
+			if name, typ, ok = canonicalEntity(name, typ); !ok {
+				continue
+			}
+			name = displayName(name, typ)
+			key := MatchKey(name, typ)
 			if key == "" {
 				continue
 			}
-			raw = append(raw, group{typ: e.Type, name: name, key: key, role: e.Role, count: max(e.Count, 1)})
+			raw = append(raw, group{typ: typ, name: name, key: key, role: e.Role, count: max(e.Count, 1)})
 		}
 		groups := groupMentions(raw)
 		sig := loadSignals(tx, a.ID)
