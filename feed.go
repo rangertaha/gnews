@@ -83,10 +83,13 @@ func FetchFeed(ctx context.Context, feedURL, etag, lastModified string, cfg *Con
 		req.Header.Set("If-Modified-Since", lastModified)
 	}
 	client := &http.Client{Transport: newFallbackTransport(cfg.InsecureSkipVerify, cfg.UserAgent)}
+	sent := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
+		cfg.Throttle.Observe(feedURL, 0, time.Since(sent), 0)
 		return nil, fmt.Errorf("fetch %s: %w", feedURL, err)
 	}
+	cfg.Throttle.Observe(feedURL, resp.StatusCode, time.Since(sent), ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now()))
 	defer func() { _ = resp.Body.Close() }()
 	res = &FeedResult{Status: resp.StatusCode, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified")}
 	if resp.StatusCode == http.StatusNotModified {

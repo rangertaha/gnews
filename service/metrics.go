@@ -18,7 +18,10 @@ type metrics struct {
 	outages       prometheus.Counter
 	expired       prometheus.Counter
 	idleSkips     prometheus.Counter // scheduled runs skipped for idleness
-	payload       *payloadMetrics    // API message sizes (see payload.go)
+	loadShare     prometheus.Gauge   // share of the configured concurrency in use (0: paused)
+	loadPauses    prometheus.Counter
+	memAvailable  prometheus.Gauge
+	payload       *payloadMetrics // API message sizes (see payload.go)
 	runs          *prometheus.CounterVec
 	overlaps      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
@@ -45,6 +48,18 @@ func newMetrics() *metrics {
 		failures: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: ns, Name: "article_failures_total", Help: "Articles that could not be saved, by cause.",
 		}, []string{"job", "cause"}),
+		loadShare: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "newspaper", Name: "load_share",
+			Help: "Share of the configured crawls and downloads at once the load governor allows (0 while paused).",
+		}),
+		loadPauses: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "newspaper", Name: "load_pauses_total",
+			Help: "Times new work was paused because memory was critically low.",
+		}),
+		memAvailable: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "newspaper", Name: "memory_available_bytes",
+			Help: "The machine's available memory at the governor's last reading.",
+		}),
 		idleSkips: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: "newspaper", Name: "idle_runs_skipped_total",
 			Help: "Scheduled site runs skipped because the last ones found no new links (idle_backoff).",
@@ -99,7 +114,7 @@ func newMetrics() *metrics {
 	m.bodyF1 = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: ns, Name: "body_model_f1", Help: "The retrained body model's text F1 on held-out labelled pages (0 while the shipped model is used).",
 	})
-	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.expired, m.idleSkips, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
+	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.expired, m.idleSkips, m.loadShare, m.loadPauses, m.memAvailable, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
 		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound)
 	m.engine = newEngineMetrics()
 	m.reg.MustRegister(m.engine.collectors()...)

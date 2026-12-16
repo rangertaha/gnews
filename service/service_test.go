@@ -83,8 +83,11 @@ func testConfig(t *testing.T, jobs string) *Config {
 	t.Helper()
 	cfg, err := Parse(`
 run_overdue: false
-politeness: {per_host: 4, delay: 1ms, concurrency: 2, timeout: 5s}
+politeness: {per_host: 4, delay: 1ms, concurrency: 2, timeout: 5s, adaptive: false}
 retry: {attempts: 3, backoff: 1ms, later: 1h, max_attempts: 3}
+# The machine running the tests is no measure: the governor and the pacing
+# have tests of their own.
+load: {min_free_memory_mb: -1, max_load_per_core: -1}
 defaults: {nlp: false, max_age: "off"}
 jobs:
 ` + jobs)
@@ -518,7 +521,7 @@ func TestRunOverdueCapped(t *testing.T) {
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(60 * time.Second) // three runs of a slow site, slower under -race on a busy machine
 	var runs []store.JobRun
 	for {
 		last, _ := st.LastRuns()

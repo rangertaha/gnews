@@ -276,6 +276,15 @@ $ news feeds pause 7
 $ news feeds check                               # check the due ones now
 ```
 
+To check feeds the crawl would not find, list them in the config; they are
+added at start, and a feed already known keeps its state:
+
+```yaml
+feeds:
+  urls:
+    - https://example.com/rss
+```
+
 ### Watches
 
 A watch is what you want followed: keywords, a regular expression, IPTC
@@ -514,6 +523,48 @@ sometimes for days. The service rides it out:
 - One success clears the site. The log records `site seems down; pausing
   it` and `site is back`, and `newspaper_site_outages_total` counts the
   pauses; an outage never sends a notification.
+
+### Staying within the machine
+
+The server watches the machine it runs on and backs off before it can run it
+out of memory or CPU. Every 2 seconds it reads the available memory and the
+1-minute load average:
+
+- **Short of memory or CPU** (available memory under `min_free_memory_mb`, or
+  load over `max_load_per_core` × cores): it halves the number of downloads,
+  source crawls and overdue jobs it runs at once, down to one of each.
+- **Memory critically low** (under half the floor): it pauses. No new crawl
+  or download starts, and scheduled runs are skipped, until memory is back
+  above the floor.
+- **Otherwise** it grows back by a tenth of the configured numbers every
+  reading, up to `politeness.workers`, `sources.at_once` and
+  `overdue_at_once`. While work is waiting for a slot and the machine has room
+  to spare (twice the memory floor free, load under 3/4 of the limit), it
+  keeps growing past them, up to `max_scale` times; when the room goes it
+  drifts back down to the configured numbers.
+
+Work already running always finishes. The settings apply live:
+
+```yaml
+load:
+  min_free_memory_mb: 0    # 0: the larger of 1536 MB and a tenth of RAM; -1 off
+  max_load_per_core: 1.5   # -1 off
+  max_scale: 4             # how far past the configured numbers it may grow; 1: never
+```
+
+Each site gets its own pace too (`politeness.adaptive`, on by default): a site
+answering 429 or 503 has its delay doubled (at least 1 s, and at least its
+`Retry-After`, up to 5 minutes); a site timing out or failing with another
+5xx has it grown by half; a slow site gets one request per its average
+response time ÷ `per_host`; and healthy answers bring it back to
+`politeness.delay`. Cached pages don't count.
+
+So a server crawling all 14,000 catalogue sites can be left at the default
+concurrency: on a busy or small machine it slows itself down instead.
+`newspaper_load_share` shows the share in use (0 while paused),
+`newspaper_load_pauses_total` counts pauses, and
+`newspaper_memory_available_bytes` is the last reading. Rust `newspaperd` has
+the same settings and defaults.
 
 ## Command line
 

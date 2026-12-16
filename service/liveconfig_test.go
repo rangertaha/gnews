@@ -21,7 +21,8 @@ func TestLiveConfig(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "service.yaml")
 	text := `# defaults
 run_overdue: false
-politeness: {per_host: 2, delay: 1ms, timeout: 5s}
+politeness: {per_host: 2, delay: 1ms, timeout: 5s, adaptive: false}
+load: {min_free_memory_mb: -1, max_load_per_core: -1}
 notify: {desktop: false}
 jobs:
   - {name: a, site: https://a.example, schedule: '@yearly', limit: 10}

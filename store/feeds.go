@@ -102,6 +102,17 @@ func (s *Store) AddFeed(rawURL, schedule string, now time.Time) (*Feed, error) {
 	return s.GetFeed(rawURL)
 }
 
+// AddFeedIfNew adds a feed on the adaptive schedule unless it is known; a
+// known one is left as it is. It reports whether the feed was added.
+func (s *Store) AddFeedIfNew(rawURL string, now time.Time) (bool, error) {
+	if !strings.HasPrefix(rawURL, "http") || feedDomain(rawURL) == "" {
+		return false, errors.New("store: a feed's URL must be http(s)")
+	}
+	f := &Feed{URL: rawURL, Domain: feedDomain(rawURL), Status: FeedActive, Origin: "config", NextCheck: now}
+	res := s.db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "url"}}, DoNothing: true}).Create(f)
+	return res.RowsAffected > 0, res.Error
+}
+
 // GetFeed returns a feed by its URL or ID.
 func (s *Store) GetFeed(urlOrID string) (*Feed, error) {
 	var f Feed

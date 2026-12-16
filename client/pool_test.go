@@ -40,7 +40,7 @@ func server(t *testing.T, stories []story) string {
 			t.Fatal(err)
 		}
 	}
-	cfg, _ := service.Parse("jobs: []\n")
+	cfg, _ := service.Parse("load: {min_free_memory_mb: -1, max_load_per_core: -1}\njobs: []\n")
 	svc := service.New(cfg, st, nil, nil)
 	srv := httptest.NewUnstartedServer(nil)
 	srv.Config = svc.Server("", nil)

@@ -209,6 +209,7 @@ func (f *fetcher) fetchInto(rawURL string, t *fetchTimes) (*fetchResult, error) 
 
 	res := &fetchResult{}
 	var fetchErr error
+	var retryAfter time.Duration
 	c.SetRedirectHandler(func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return errors.New("stopped after 10 redirects")
@@ -221,6 +222,7 @@ func (f *fetcher) fetchInto(rawURL string, t *fetchTimes) (*fetchResult, error) 
 		res.FinalURL = r.Request.URL.String()
 		res.StatusCode = r.StatusCode
 		t.cache = strings.ToLower(r.Headers.Get("X-Newspaper-Cache"))
+		retryAfter = ParseRetryAfter(r.Headers.Get("Retry-After"), time.Now())
 		if !f.cfg.AllowBinaryContent && isBinary(r.Headers.Get("Content-Type"), r.Body) {
 			fetchErr = fmt.Errorf("fetch %s: %w (%s)", rawURL, ErrBinaryContent, r.Headers.Get("Content-Type"))
 		}
@@ -245,6 +247,9 @@ func (f *fetcher) fetchInto(rawURL string, t *fetchTimes) (*fetchResult, error) 
 		c.Wait()
 	}
 	t.took = time.Since(reqFrom)
+	if t.cache != "hit" { // a cached page says nothing about the site
+		f.cfg.Throttle.Observe(rawURL, res.StatusCode, t.took, retryAfter)
+	}
 	if why := cut.Load(); why != nil {
 		return nil, fmt.Errorf("fetch %s: %w (%s)", rawURL, ErrNotArticleHead, *why)
 	}

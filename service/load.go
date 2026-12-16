@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"math"
+	"os"
+	"runtime"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// The load governor keeps the service from running the machine out of
+// memory or CPU. Every loadTick it reads the memory still available and the
+// load average:
+//
+//   - under pressure (available memory below the floor, or the 1-minute load
+//     above max_load_per_core × cores) it halves its share of the configured
+//     concurrency, down to one of each;
+//   - with memory critically low (under half the floor) it pauses: no new
+//     crawl or download starts until memory is back above the floor;
+//   - otherwise it grows its share back by a tenth each tick, up to the
+//     configured numbers; and past them, up to load.max_scale times, while
+//     work is waiting for a slot and the machine has room to spare (twice
+//     the memory floor available, load under 3/4 of the limit). Once the
+//     room is gone it drifts back down to the configured numbers.
+//
+// The share scales the downloads at once (politeness.workers), the sources
+// crawled at once (sources.at_once) and overdue jobs started at once. Work in
+// progress is never cut off; it finishes, and fewer new pieces start.
+// The defaults match Rust newspaperd's so the two compare fairly.
+
+const loadTick = 2 * time.Second
+
+// sysLoad is one reading of the machine's state.
+type sysLoad struct {
+	avail, total uint64  // bytes
+	load1        float64 // 1-minute load average
+	cores        int
+}
+
+// readSysLoad reads /proc; ok is false where there is none (not Linux).
+func readSysLoad() (l sysLoad, ok bool) {
+	l.cores = runtime.NumCPU()
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return l, false
+	}
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) < 2 {
+			continue
+		}
+		kb, _ := strconv.ParseUint(f[1], 10, 64)
+		switch f[0] {
+		case "MemTotal:":
+			l.total = kb << 10
+		case "MemAvailable:":
+			l.avail = kb << 10
+		}
+	}
+	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
+		if f := strings.Fields(string(b)); len(f) > 0 {
+			l.load1, _ = strconv.ParseFloat(f[0], 64)
+		}
+	}
+	return l, l.total > 0
+}
+
+// governor turns readings into a share of the configured concurrency.
+type governor struct {
+	read func() (sysLoad, bool)
+
+	mu     sync.Mutex
+	share  float64 // 0 < share <= max_scale
+	paused bool
+	last   sysLoad
+	wake   chan struct{} // closed and replaced whenever share or paused changes
+
+	waiting atomic.Int32 // gate holders waiting for a slot: work is held back
+}
+
+func newGovernor(read func() (sysLoad, bool)) *governor {
+	return &governor{read: read, share: 1, wake: make(chan struct{})}
+}
+
+// floor is the available memory below which the governor backs off.
+func (c LoadLimits) floor(total uint64) uint64 {
+	if c.MinFreeMemoryMB < 0 {
+		return 0
+	}
+	if c.MinFreeMemoryMB > 0 {
+		return uint64(c.MinFreeMemoryMB) << 20
+	}
+	return max(1536<<20, total/10)
+}
+
+// step takes one reading and updates the share; busy says work is waiting
+// for a slot. It reports whether the governor just paused.
+func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
+	l, ok := g.read()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	share, wasPaused := g.share, g.paused
+	if !ok || c.MinFreeMemoryMB < 0 && c.MaxLoadPerCore < 0 { // unreadable, or both limits off
+		g.share, g.paused = 1, false
+	} else {
+		g.last = l
+		floor := c.floor(l.total)
+		over := c.MaxLoadPerCore > 0 && l.load1 > c.MaxLoadPerCore*float64(max(l.cores, 1))
+		switch {
+		case floor > 0 && l.avail < floor/2:
+			g.paused = true
+			g.share = math.Max(g.share/2, 0.01)
+		case floor > 0 && l.avail < floor || over:
+			g.paused = g.paused && l.avail < floor
+			g.share = math.Max(g.share/2, 0.01)
+		default:
+			g.paused = false
+			room := (floor == 0 || l.avail >= 2*floor) &&
+				(c.MaxLoadPerCore <= 0 || l.load1 <= 0.75*c.MaxLoadPerCore*float64(max(l.cores, 1)))
+			top := math.Max(c.MaxScale, 1)
+			switch {
+			case g.share < 1:
+				g.share = math.Min(g.share+0.1, 1)
+			case !room:
+				g.share = math.Max(g.share-0.1, 1)
+			case busy:
+				g.share = math.Min(g.share+0.1, top)
+			}
+			g.share = math.Min(g.share, top)
+		}
+	}
+	if g.share != share || g.paused != wasPaused {
+		close(g.wake)
+		g.wake = make(chan struct{})
+	}
+	return g.paused && !wasPaused
+}
+
+// scale is n scaled by the share, or 0 while paused. Shrunk, it rounds up
+// and is at least 1; grown, it rounds down and is at least n, so growth
+// adds a slot only once the share is enough for a whole one.
+func (g *governor) scale(n int) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.paused {
+		return 0
+	}
+	if g.share > 1 {
+		return max(n, int(math.Floor(float64(n)*g.share)))
+	}
+	return max(1, int(math.Ceil(float64(n)*g.share)))
+}
+
+// changed is closed the next time share or paused changes.
+func (g *governor) changed() <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.wake
+}
+
+func (g *governor) state() (share float64, paused bool, l sysLoad) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.share, g.paused, g.last
+}
+
+// loadLoop runs the governor until the service stops.
+func (s *Service) loadLoop(ctx context.Context) {
+	t := time.NewTicker(loadTick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		busy := s.load.waiting.Load() > 0 || s.frontier.saturated()
+		if s.load.step(s.conf().Load, busy) {
+			s.metrics.loadPauses.Inc()
+			_, _, l := s.load.state()
+			s.log.Warn("memory critically low: pausing new crawls and downloads",
+				"available_mb", l.avail>>20, "floor_mb", s.conf().Load.floor(l.total)>>20)
+			debug.FreeOSMemory()
+		}
+		share, paused, l := s.load.state()
+		s.metrics.loadShare.Set(share)
+		if paused {
+			s.metrics.loadShare.Set(0)
+		}
+		s.metrics.memAvailable.Set(float64(l.avail))
+		s.frontier.signal()
+	}
+}
+
+// gate lets at most limit() holders in at once; limit may change at any
+// time (wake on its change via changed).
+type gate struct {
+	limit   func() int
+	changed func() <-chan struct{}
+
+	mu      sync.Mutex
+	n       int
+	free    chan struct{} // closed and replaced when a holder leaves
+	waiting *atomic.Int32 // nil, or counts holders waiting
+}
+
+func newGate(limit func() int, changed func() <-chan struct{}) *gate {
+	return &gate{limit: limit, changed: changed, free: make(chan struct{})}
+}
+
+// gateFor is a gate limited by the governor, counting its waiters as
+// work held back.
+func (g *governor) gateFor(limit func() int) *gate {
+	gt := newGate(limit, g.changed)
+	gt.waiting = &g.waiting
+	return gt
+}
+
+// enter waits for room; false when ctx ends first.
+func (g *gate) enter(ctx context.Context) bool {
+	for {
+		g.mu.Lock()
+		if g.n < g.limit() {
+			g.n++
+			g.mu.Unlock()
+			return true
+		}
+		free := g.free
+		g.mu.Unlock()
+		if g.waiting != nil {
+			g.waiting.Add(1)
+		}
+		select {
+		case <-ctx.Done():
+		case <-free:
+		case <-g.changed():
+		}
+		if g.waiting != nil {
+			g.waiting.Add(-1)
+		}
+		if ctx.Err() != nil {
+			return false
+		}
+	}
+}
+
+func (g *gate) leave() {
+	g.mu.Lock()
+	g.n--
+	close(g.free)
+	g.free = make(chan struct{})
+	g.mu.Unlock()
+}

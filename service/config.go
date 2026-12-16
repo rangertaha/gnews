@@ -60,6 +60,8 @@ type Config struct {
 	// rest start as they finish, so thousands of sources don't all open
 	// together.
 	OverdueAtOnce int `yaml:"overdue_at_once"`
+	// Load keeps the service within what the machine can take.
+	Load LoadLimits `yaml:"load"`
 }
 
 // HTTPCache is the on-disk cache of fetched pages. A page is served from
@@ -87,10 +89,14 @@ type Ollama struct {
 
 // Politeness limits how hard the service hits each site.
 type Politeness struct {
-	PerHost     int      `yaml:"per_host"`      // concurrent requests per host (default 2)
-	Delay       Duration `yaml:"delay"`         // between requests to one host (default 1s)
-	DelayJitter Duration `yaml:"delay_jitter"`  // random extra wait, up to this, added to each delay (default delay/2; off: none)
-	Workers     int      `yaml:"workers"`       // article downloads at once, across every site (default 32)
+	PerHost     int      `yaml:"per_host"`     // concurrent requests per host (default 2)
+	Delay       Duration `yaml:"delay"`        // between requests to one host (default 1s)
+	DelayJitter Duration `yaml:"delay_jitter"` // random extra wait, up to this, added to each delay (default delay/2; off: none)
+	Workers     int      `yaml:"workers"`      // article downloads at once, across every site (default 32)
+	// Adaptive spaces a site's requests further apart while it answers
+	// slowly, with 429/503 or not at all, and back to delay once it
+	// recovers (default true).
+	Adaptive    *bool    `yaml:"adaptive"`
 	Concurrency int      `yaml:"concurrency"`   // pages fetched at once while finding a site's links (default 4)
 	BlockFor    Duration `yaml:"block_for"`     // skip a host this long after bot protection blocks us (default 6h)
 	IgnoreRobot bool     `yaml:"ignore_robots"` // deprecated: robots.txt rules are ignored unless obey_robots
@@ -136,6 +142,22 @@ type JobOptions struct {
 	IdleBackoff int `yaml:"idle_backoff"`
 }
 
+// LoadLimits is how the service backs off when the machine runs short of memory
+// or CPU: it runs fewer crawls and downloads at once (see load.go).
+type LoadLimits struct {
+	// MinFreeMemoryMB is the available memory under which it backs off,
+	// and under half of which it pauses new work (default 0: the larger of
+	// 1536 MB and a tenth of RAM; -1 never backs off for memory).
+	MinFreeMemoryMB int `yaml:"min_free_memory_mb"`
+	// MaxLoadPerCore is the 1-minute load average per core above which it
+	// backs off (default 1.5; -1 never backs off for load).
+	MaxLoadPerCore float64 `yaml:"max_load_per_core"`
+	// MaxScale is how far past the configured workers, at_once and
+	// overdue_at_once it may grow while work waits and the machine has room
+	// to spare (default 4; 1 never goes past them).
+	MaxScale float64 `yaml:"max_scale"`
+}
+
 // Job is one scheduled crawl of a news site.
 type Job struct {
 	Name     string `yaml:"name"`
@@ -179,6 +201,10 @@ type Feeds struct {
 	// Check is how often the due feeds are looked for (default 1m; "off"
 	// stops checking feeds).
 	Check Duration `yaml:"check"`
+	// URLs are feeds to check besides those found while crawling, added
+	// at start on the adaptive schedule. A feed already known keeps its
+	// state (one given up on stays given up on).
+	URLs []string `yaml:"urls"`
 	// MinInterval and MaxInterval bound the adaptive schedule: a feed is
 	// checked about twice as often as it publishes, within these (default
 	// 5m and 6h).
@@ -358,6 +384,10 @@ func (c *Config) setDefaults() {
 	if p.PerHost <= 0 {
 		p.PerHost = 2
 	}
+	if p.Adaptive == nil {
+		on := true
+		p.Adaptive = &on
+	}
 	if p.Delay == 0 {
 		p.Delay = Duration(time.Second)
 	}
@@ -433,6 +463,12 @@ func (c *Config) setDefaults() {
 	if c.RunOverdue == nil {
 		t := true
 		c.RunOverdue = &t
+	}
+	if c.Load.MaxLoadPerCore == 0 {
+		c.Load.MaxLoadPerCore = 1.5
+	}
+	if c.Load.MaxScale <= 0 {
+		c.Load.MaxScale = 4
 	}
 	if c.OverdueAtOnce == 0 {
 		c.OverdueAtOnce = 32
@@ -539,6 +575,11 @@ func (c *Config) jobDefaults(j *Job) {
 }
 
 func (c *Config) validate() error {
+	for _, u := range c.Feeds.URLs {
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			return fmt.Errorf("feeds.urls: %q is not an http(s) URL", u)
+		}
+	}
 	if c.Tracing.Sample < 0 || c.Tracing.Sample > 1 {
 		return fmt.Errorf("tracing.sample: %v is not between 0 and 1", c.Tracing.Sample)
 	}

@@ -223,13 +223,9 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 	busy := map[string]bool{} // being crawled by this run
 	crawled := 0
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, s.conf().Sources.AtOnce)
+	slots := s.load.gateFor(func() int { return s.load.scale(s.conf().Sources.AtOnce) })
 	for ctx.Err() == nil {
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
-		}
-		if ctx.Err() != nil {
+		if !slots.enter(ctx) {
 			break
 		}
 		mu.Lock()
@@ -240,7 +236,7 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 		mu.Unlock()
 		site, err := s.store.NextDueSource(s.now(), skip)
 		if err != nil {
-			<-slots
+			slots.leave()
 			if !errors.Is(err, store.ErrNotFound) {
 				rec.Error = err.Error()
 			}
@@ -251,7 +247,7 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 		crawled++
 		mu.Unlock()
 		wg.Go(func() {
-			defer func() { <-slots }()
+			defer slots.leave()
 			// Each source counts into its own record, added to the run's.
 			own := &store.JobRun{}
 			err := s.crawlSource(ctx, j, *site, own)

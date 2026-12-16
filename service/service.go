@@ -32,8 +32,9 @@ type Service struct {
 	// frontier is the one queue of article downloads, shared by every
 	// running crawl.
 	frontier *frontier
-	outages  outages // hosts that are down for now
-	tracer   *tracer // nil: no tracing
+	load     *governor // backs off when the machine is short of memory or CPU
+	outages  outages   // hosts that are down for now
+	tracer   *tracer   // nil: no tracing
 
 	watchMu sync.RWMutex
 	watches []Watch                // in force: the configuration file's and clients' (see watchList)
@@ -143,6 +144,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	base.Throttle = newspaper.NewHostThrottle(cfg.Politeness.PerHost, cfg.Politeness.Delay.D())
 	base.SkipNonArticles = *cfg.Articles.CheckHead
 	base.Throttle.Jitter = max(cfg.Politeness.DelayJitter.D(), 0) // off is negative
+	base.Throttle.Adaptive = *cfg.Politeness.Adaptive
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -169,7 +171,10 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	} else {
 		s.tracer = tr
 	}
+	s.load = newGovernor(readSysLoad)
+	s.frontier.limit = func() int { return s.load.scale(s.conf().Politeness.Workers) }
 	s.frontier.start(ctx, cfg.Politeness.Workers, &s.wg)
+	s.wg.Go(func() { s.loadLoop(ctx) })
 	s.loadLinks()
 	s.loadBody()
 	if err := s.loadWatches(); err != nil {
@@ -193,6 +198,13 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 // Start schedules the jobs. It returns at once; jobs run in the background
 // until Stop.
 func (s *Service) Start() error {
+	for _, u := range s.conf().Feeds.URLs {
+		if added, err := s.store.AddFeedIfNew(u, s.now()); err != nil {
+			s.log.Warn("cannot add feed", "url", u, "err", err)
+		} else if added {
+			s.log.Info("feed added from the config", "url", u)
+		}
+	}
 	s.jobsMu.Lock()
 	s.started = true
 	for name, js := range s.jobs {
@@ -284,7 +296,7 @@ func (s *Service) startOverdue() {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		slots := make(chan struct{}, s.conf().OverdueAtOnce)
+		slots := s.load.gateFor(func() int { return s.load.scale(s.conf().OverdueAtOnce) })
 		for i, name := range due {
 			if i > 0 {
 				select {
@@ -293,12 +305,10 @@ func (s *Service) startOverdue() {
 					return
 				}
 			}
-			select {
-			case slots <- struct{}{}:
-			case <-s.runCtx.Done():
+			if !slots.enter(s.runCtx) {
 				return
 			}
-			release := func() { <-slots }
+			release := slots.leave
 			if err := s.startThen(name, "overdue", release); err != nil {
 				release()
 				if !errors.Is(err, ErrJobRunning) {
@@ -329,6 +339,10 @@ func (s *Service) Stop(ctx context.Context) error {
 func (s *Service) scheduled(name string) {
 	js, ok := s.job(name)
 	if !ok {
+		return
+	}
+	if s.load.scale(1) == 0 {
+		s.log.Info("skipping run: memory is critically low", "job", name)
 		return
 	}
 	js.mu.Lock()

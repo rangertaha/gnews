@@ -20,6 +20,8 @@ import (
 // hit harder than the politeness settings allow.
 type frontier struct {
 	perHost  int
+	limit    func() int              // downloads at once right now (nil: no limit beyond the workers)
+	active   int                     // downloads in progress
 	throttle *newspaper.HostThrottle // nil: no delay between a host's requests
 
 	mu      sync.Mutex
@@ -116,6 +118,9 @@ func (f *frontier) signal() {
 func (f *frontier) next() *task {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.limit != nil && f.active >= f.limit() {
+		return nil
+	}
 	var best *hostQueue
 	bestHost := ""
 	for h, q := range f.hosts {
@@ -142,6 +147,7 @@ func (f *frontier) next() *task {
 		delete(f.hosts, bestHost)
 	}
 	f.running[bestHost]++
+	f.active++
 	return t
 }
 
@@ -166,10 +172,19 @@ func (f *frontier) work(ctx context.Context) {
 		if f.running[h]--; f.running[h] <= 0 {
 			delete(f.running, h)
 		}
+		f.active--
 		f.mu.Unlock()
 		t.owner.wg.Done()
 		f.signal()
 	}
+}
+
+// saturated reports whether downloads are waiting while every slot the
+// limit allows is taken.
+func (f *frontier) saturated() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.limit != nil && len(f.hosts) > 0 && f.active >= f.limit()
 }
 
 // drop removes owner's queued tasks without running them and returns how

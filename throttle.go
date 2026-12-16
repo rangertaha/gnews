@@ -4,7 +4,9 @@ package newspaper
 
 import (
 	"math/rand/v2"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +23,11 @@ type HostThrottle struct {
 	// Jitter adds a random wait of up to Jitter to each gap, so a site
 	// does not see requests on a fixed beat.
 	Jitter time.Duration
+	// Adaptive spaces a host's requests further apart when it struggles
+	// (see Observe): a 429 or 503 doubles its extra delay (or waits for
+	// its Retry-After), slow answers add their own time over PerHost, and
+	// healthy answers bring it back down to Delay.
+	Adaptive bool
 
 	mu    sync.Mutex
 	hosts map[string]*hostSlot
@@ -30,7 +37,17 @@ type hostSlot struct {
 	sem  chan struct{}
 	mu   sync.Mutex
 	next time.Time // earliest start of the next request
+
+	extra time.Duration // added to the delay while the host struggles (Adaptive)
+	lat   time.Duration // moving average of its response time
 }
+
+// Caps on the extra delay Observe adds: for a host asking to slow down
+// (429, 503) and for one that is just slow.
+const (
+	maxBackoffDelay = 5 * time.Minute
+	maxSlowDelay    = time.Minute
+)
 
 // NewHostThrottle returns a throttle allowing perHost concurrent requests to
 // each host, spaced at least delay apart.
@@ -60,8 +77,10 @@ func (t *HostThrottle) acquire(rawURL string) (release func()) {
 	}
 	delay, jitter := t.Delay, t.Jitter
 	t.mu.Unlock()
-
 	s.sem <- struct{}{}
+	s.mu.Lock()
+	delay += s.extra
+	s.mu.Unlock()
 	if delay > 0 || jitter > 0 {
 		s.mu.Lock()
 		now := time.Now()
@@ -102,6 +121,24 @@ func (t *HostThrottle) Set(perHost int, delay, jitter time.Duration) {
 	t.PerHost, t.Delay, t.Jitter = perHost, delay, jitter
 }
 
+// SetAdaptive turns Adaptive on or off on a throttle in use; off drops the
+// extra delays hosts had built up.
+func (t *HostThrottle) SetAdaptive(on bool) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.Adaptive = on
+	if !on {
+		for _, s := range t.hosts {
+			s.mu.Lock()
+			s.extra, s.lat = 0, 0
+			s.mu.Unlock()
+		}
+	}
+}
+
 // Free reports whether a request to rawURL's host could start now without
 // waiting: fewer than PerHost requests to it in flight, and Delay since the
 // last one started. A scheduler uses it to pick a site that is ready rather
@@ -123,6 +160,68 @@ func (t *HostThrottle) Free(rawURL string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return !s.next.After(time.Now())
+}
+
+// Observe tells an Adaptive throttle how a request to rawURL's host went:
+// its HTTP status (0 when none came back), how long it took and the
+// Retry-After the server sent (0 for none).
+//
+//   - 429 or 503: the extra delay doubles, to at least 1 s (or Delay) and
+//     to Retry-After, up to 5 minutes, and the next request waits for it.
+//   - Any other 5xx, or no answer: it grows by half, to at least Delay.
+//   - An answer: the target is the host's average response time over
+//     PerHost (a host taking 4 s with 2 at a time gets one request every
+//     2 s), less Delay; the extra delay moves halfway to it, never below.
+func (t *HostThrottle) Observe(rawURL string, status int, took, retryAfter time.Duration) {
+	host := throttleHost(rawURL)
+	if t == nil || host == "" {
+		return
+	}
+	t.mu.Lock()
+	s, ok := t.hosts[host]
+	delay, perHost, on := t.Delay, max(t.PerHost, 1), t.Adaptive
+	t.mu.Unlock()
+	if !ok || !on {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable:
+		s.extra = min(max(2*s.extra, delay, time.Second, retryAfter), maxBackoffDelay)
+		if next := time.Now().Add(s.extra); s.next.Before(next) {
+			s.next = next
+		}
+	case status == 0 || status >= 500:
+		s.extra = min(max(s.extra*3/2, delay), maxSlowDelay)
+	default:
+		if s.lat == 0 {
+			s.lat = took
+		} else {
+			s.lat = (s.lat*7 + took*3) / 10
+		}
+		target := min(max(s.lat/time.Duration(perHost)-delay, 0), maxSlowDelay)
+		s.extra = max(target, (s.extra+target)/2)
+		if s.extra < 10*time.Millisecond {
+			s.extra = 0
+		}
+	}
+}
+
+// ParseRetryAfter reads a Retry-After header: seconds or an HTTP date;
+// 0 when absent or unreadable.
+func ParseRetryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	if at, err := http.ParseTime(v); err == nil && at.After(now) {
+		return at.Sub(now)
+	}
+	return 0
 }
 
 // ThrottleHost is the key HostThrottle limits requests by: rawURL's host,

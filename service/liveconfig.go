@@ -195,6 +195,7 @@ func (s *Service) applyConfig(cfg *Config) {
 	s.config.Store(cfg)
 	p := cfg.Politeness
 	s.base.Throttle.Set(p.PerHost, p.Delay.D(), max(p.DelayJitter.D(), 0))
+	s.base.Throttle.SetAdaptive(*p.Adaptive)
 	s.frontier.setPerHost(p.PerHost)
 	s.tracer.setSample(cfg.Tracing.Sample)
 	if err := s.loadWatches(); err != nil {

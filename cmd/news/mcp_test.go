@@ -391,7 +391,7 @@ func newsServer(t *testing.T) (string, *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	cfg, err := service.Parse("defaults: {max_age: \"off\"}\njobs: [{name: daily, site: 'https://jobs.example', schedule: '@daily'}]\npoliteness: {delay: 1ms}\n" +
+	cfg, err := service.Parse("load: {min_free_memory_mb: -1, max_load_per_core: -1}\ndefaults: {max_age: \"off\"}\njobs: [{name: daily, site: 'https://jobs.example', schedule: '@daily'}]\npoliteness: {delay: 1ms}\n" +
 		"watches: [{name: transit, keywords: [transit plan]}]\nnotify: {desktop: false}\n")
 	if err != nil {
 		t.Fatal(err)

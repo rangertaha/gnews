@@ -99,3 +99,44 @@ func TestHostThrottleJitter(t *testing.T) {
 		t.Errorf("only %d distinct gaps in 200", len(seen))
 	}
 }
+
+func TestAdaptiveThrottle(t *testing.T) {
+	th := NewHostThrottle(2, 100*time.Millisecond)
+	th.Adaptive = true
+	u := "https://slow.example/a"
+	th.acquire(u)() // creates the host's slot
+	extra := func() time.Duration {
+		s := th.hosts["slow.example"]
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.extra
+	}
+	th.Observe(u, 429, 0, 0)
+	if got := extra(); got != time.Second {
+		t.Fatalf("after a 429: extra %v, want 1s", got)
+	}
+	th.Observe(u, 503, 0, 30*time.Second)
+	if got := extra(); got != 30*time.Second {
+		t.Fatalf("Retry-After 30s: extra %v", got)
+	}
+	for range 40 { // fast answers bring it back down
+		th.Observe(u, 200, 50*time.Millisecond, 0)
+	}
+	if got := extra(); got != 0 {
+		t.Errorf("after fast answers: extra %v, want 0", got)
+	}
+	for range 40 { // 4 s answers with 2 at a time: one every 2 s
+		th.Observe(u, 200, 4*time.Second, 0)
+	}
+	if got := extra(); got < 1800*time.Millisecond || got > 2*time.Second {
+		t.Errorf("slow host: extra %v, want about 1.9s", got)
+	}
+	th.SetAdaptive(false)
+	th.Observe(u, 429, 0, 0)
+	if got := extra(); got != 0 {
+		t.Errorf("adaptive off: extra %v", got)
+	}
+	if d := ParseRetryAfter("120", time.Now()); d != 2*time.Minute {
+		t.Errorf("ParseRetryAfter = %v", d)
+	}
+}

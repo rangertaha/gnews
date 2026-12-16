@@ -72,6 +72,13 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   exclude: []            # domains never made sources
 
 # Notifications of watch matches (watches are added with news watches add).
+# load: back off when the machine runs short (changes apply live). Under
+# the memory floor, or over the load limit, fewer crawls and downloads run at
+# once; under half the floor new work pauses until memory recovers.
+#   min_free_memory_mb: 0     # 0: the larger of 1536 MB and a tenth of RAM; -1 off
+#   max_load_per_core: 1.5    # 1-minute load average per core; -1 off
+#   max_scale: 4              # with room to spare and work waiting, grow up to 4x the configured numbers
+
 # notify:
 #   enabled: true          # false: send none; matches are still recorded
 #   desktop: true          # default: when a desktop session is reachable
