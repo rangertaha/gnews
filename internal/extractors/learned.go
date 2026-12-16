@@ -342,7 +342,8 @@ func dedupeParts(parts []string) []string {
 		var inner []int
 		rest := q
 		for j, p := range parts {
-			if j != i && !drop[j] && len(p) < len(q) && strings.Contains(q, p) {
+			// Under 30 characters (a table cell, "3.2%") a match is chance.
+			if j != i && !drop[j] && len(p) >= 30 && len(p) < len(q) && strings.Contains(q, p) {
 				inner = append(inner, j)
 				rest = strings.Replace(rest, p, " ", 1)
 			}
