@@ -86,6 +86,20 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	base.MaxConcurrency = cfg.Politeness.Concurrency
 	base.RequestTimeout = cfg.Politeness.Timeout.D()
 	base.IgnoreRobotsTxt = !cfg.Politeness.ObeyRobots
+	if c := cfg.HTTPCache; c.Enabled != nil || c.Dir != "" || c.MinTTL != 0 || c.MaxTTL != 0 {
+		if c.Enabled != nil {
+			base.HTTPCache = new(*c.Enabled)
+		}
+		if c.Dir != "" {
+			base.HTTPCacheDir = c.Dir
+		}
+		if c.MinTTL != 0 {
+			base.HTTPCacheMinTTL = c.MinTTL.D()
+		}
+		if c.MaxTTL != 0 {
+			base.HTTPCacheMaxTTL = c.MaxTTL.D()
+		}
+	}
 	if cfg.Politeness.UserAgent != "" {
 		base.UserAgent = cfg.Politeness.UserAgent
 	}

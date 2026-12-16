@@ -117,6 +117,24 @@ $ news cache clean https://www.bbc.com   # one site
 Downloaded pages themselves are not cached. To keep what you extracted, use
 the [database](storage.md).
 
+### HTTP cache
+
+Pages fetched are also kept on disk, under `~/.cache/newspaper/http`. A
+cached page is served again without a request while it is fresh: for its
+`Cache-Control: max-age`, capped at `HTTPCacheMaxTTL` (default an hour),
+and at least `HTTPCacheMinTTL` (default 0). Once stale it is revalidated
+with `If-None-Match` and `If-Modified-Since`, so an unchanged page costs a
+304 instead of its body. Responses marked `no-store`, errors and pages over
+`MaxBytes` are not kept, and entries unused for a week are deleted.
+
+```go
+cfg := newspaper.DefaultConfig()
+cfg.HTTPCacheMinTTL = 10 * time.Minute // reuse pages for at least 10 minutes
+cfg.HTTPCache = new(false)             // or turn the cache off
+```
+
+The service sets the same with `http_cache:` in `service.yaml`.
+
 ## Proxy Usage
 
 ```go

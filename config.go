@@ -130,6 +130,18 @@ type Config struct {
 	// os.UserCacheDir()/newspaper.
 	CacheDir string
 
+	// HTTPCache keeps fetched pages on disk (nil or false: off), serves a
+	// page again while it is fresh, and revalidates it with If-None-Match
+	// and If-Modified-Since once stale. DefaultConfig turns it on.
+	HTTPCache *bool
+	// HTTPCacheDir is where pages are cached; empty means CacheDir/http.
+	HTTPCacheDir string
+	// HTTPCacheMinTTL is how long a page stays fresh when its
+	// Cache-Control max-age says less (or nothing); 0 revalidates every time.
+	HTTPCacheMinTTL time.Duration
+	// HTTPCacheMaxTTL caps how long a page stays fresh (0: no cap).
+	HTTPCacheMaxTTL time.Duration
+
 	// --- Swappable components (the extension seams) -------------------------
 	//
 	// Each is optional: leave it nil to use the built-in default. See
@@ -175,6 +187,8 @@ func DefaultConfig() *Config {
 		IgnoreRobotsTxt:   true,
 		RequestTimeout:    20 * time.Second,
 		MaxBytes:          15 << 20, // 15 MiB
+		HTTPCache:         new(true),
+		HTTPCacheMaxTTL:   time.Hour,
 		Headers:           map[string]string{},
 		Language:          "", // auto-detect, fall back to English
 		MinWordCount:      30,
@@ -201,6 +215,9 @@ func (c *Config) Clone() *Config {
 	cp := *c
 	cp.Headers = cloneMap(c.Headers)
 	cp.Cookies = cloneMap(c.Cookies)
+	if c.HTTPCache != nil {
+		cp.HTTPCache = new(*c.HTTPCache)
+	}
 	return &cp
 }
 

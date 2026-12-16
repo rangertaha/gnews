@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: MIT
+
+package newspaper
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestHTTPCache(t *testing.T) {
+	var full, notModified atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/fresh":
+			w.Header().Set("Cache-Control", "max-age=60")
+		case "/secret":
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		w.Header().Set("ETag", `"v1"`)
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			notModified.Add(1)
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full.Add(1)
+		_, _ = io.WriteString(w, "body of "+r.URL.Path)
+	}))
+	defer srv.Close()
+
+	cfg := DefaultConfig()
+	cfg.HTTPCacheDir = t.TempDir()
+	now := time.Now()
+	tr := newCacheTransport(http.DefaultTransport, cfg).(*cacheTransport)
+	tr.now = func() time.Time { return now }
+	c := &http.Client{Transport: tr}
+	get := func(path string) (string, string) {
+		t.Helper()
+		resp, err := c.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b), resp.Header.Get("X-Newspaper-Cache")
+	}
+
+	// A page without max-age is revalidated every time: one full body,
+	// then 304s served from disk.
+	if b, how := get("/page"); b != "body of /page" || how != "" {
+		t.Fatalf("first fetch: %q %q", b, how)
+	}
+	if b, how := get("/page"); b != "body of /page" || how != "REVALIDATED" || notModified.Load() != 1 {
+		t.Fatalf("second fetch: %q %q (304s %d)", b, how, notModified.Load())
+	}
+	// max-age=60: served without a request within the minute, revalidated
+	// after it.
+	get("/fresh")
+	before := full.Load() + notModified.Load()
+	if b, how := get("/fresh"); b != "body of /fresh" || how != "HIT" || full.Load()+notModified.Load() != before {
+		t.Fatalf("fresh fetch: %q %q", b, how)
+	}
+	now = now.Add(2 * time.Minute)
+	if _, how := get("/fresh"); how != "REVALIDATED" {
+		t.Errorf("stale fetch: %q", how)
+	}
+	// no-store is never kept.
+	get("/secret")
+	if b, how := get("/secret"); b != "body of /secret" || how != "" {
+		t.Errorf("no-store fetch: %q %q", b, how)
+	}
+	// Off: requests go straight through.
+	cfg.HTTPCache = new(false)
+	if _, ok := newCacheTransport(http.DefaultTransport, cfg).(*cacheTransport); ok {
+		t.Error("cache on with HTTPCache false")
+	}
+}

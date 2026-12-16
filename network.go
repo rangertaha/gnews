@@ -73,7 +73,7 @@ func newCollector(cfg *Config, host string, opts ...colly.CollectorOption) *coll
 	}, opts...)
 	c := colly.NewCollector(opts...)
 
-	c.WithTransport(newFallbackTransport(cfg.InsecureSkipVerify, cfg.UserAgent))
+	c.WithTransport(newCacheTransport(newFallbackTransport(cfg.InsecureSkipVerify, cfg.UserAgent), cfg))
 	if cfg.Proxy != "" {
 		if err := c.SetProxy(cfg.Proxy); err != nil {
 			// Fail every request rather than silently connecting directly.

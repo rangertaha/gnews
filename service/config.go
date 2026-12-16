@@ -44,6 +44,7 @@ type Config struct {
 	Defaults   JobOptions `yaml:"defaults"`
 	Sources    Sources    `yaml:"sources"`
 	Feeds      Feeds      `yaml:"feeds"`
+	HTTPCache  HTTPCache  `yaml:"http_cache"`
 	Ollama     Ollama     `yaml:"ollama"`
 	Watches    []Watch    `yaml:"watches"`
 	Training   Training   `yaml:"training"`
@@ -53,6 +54,16 @@ type Config struct {
 	// older than their schedule or that never ran (default true), instead of
 	// waiting a whole interval.
 	RunOverdue *bool `yaml:"run_overdue"`
+}
+
+// HTTPCache is the on-disk cache of fetched pages. A page is served from
+// disk while fresh and revalidated (If-None-Match, If-Modified-Since) once
+// stale, so an unchanged page costs a 304 instead of its body.
+type HTTPCache struct {
+	Enabled *bool    `yaml:"enabled"` // default true
+	Dir     string   `yaml:"dir"`     // default: the user cache dir's newspaper/http
+	MinTTL  Duration `yaml:"min_ttl"` // fresh at least this long (default 0: revalidate every time)
+	MaxTTL  Duration `yaml:"max_ttl"` // fresh at most this long, whatever max-age says (default 1h)
 }
 
 // Ollama is a local Ollama server the service uses for offline work:

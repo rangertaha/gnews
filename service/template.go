@@ -76,6 +76,13 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   max_age: 48h          # skip items dated earlier
 #   give_up_after: 8      # errors in a row before a feed is marked failed
 
+# Pages fetched are cached on disk: served again while fresh, revalidated
+# (If-None-Match / If-Modified-Since) once stale.
+# http_cache:
+#   enabled: true
+#   min_ttl: 0s           # fresh at least this long; 0 revalidates every time
+#   max_ttl: 1h           # fresh at most this long, whatever max-age says
+
 # Topics: with a local Ollama server, saved articles are embedded and tagged
 # with IPTC Media Topics, and each story with its closest topics. Off unless
 # url is set; never runs while crawling.
