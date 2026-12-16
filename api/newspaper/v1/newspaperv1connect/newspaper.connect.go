@@ -102,6 +102,9 @@ const (
 	// NewspaperServiceLabelTrainingPageProcedure is the fully-qualified name of the NewspaperService's
 	// LabelTrainingPage RPC.
 	NewspaperServiceLabelTrainingPageProcedure = "/newspaper.v1.NewspaperService/LabelTrainingPage"
+	// NewspaperServiceTrainBodyModelProcedure is the fully-qualified name of the NewspaperService's
+	// TrainBodyModel RPC.
+	NewspaperServiceTrainBodyModelProcedure = "/newspaper.v1.NewspaperService/TrainBodyModel"
 )
 
 // NewspaperServiceClient is a client for the newspaper.v1.NewspaperService service.
@@ -167,6 +170,10 @@ type NewspaperServiceClient interface {
 	// LabelTrainingPage records which blocks of a page are its article text,
 	// or that it has none.
 	LabelTrainingPage(context.Context, *v1.LabelTrainingPageRequest) (*v1.LabelTrainingPageResponse, error)
+	// TrainBodyModel retrains the body model from the labelled pages now. The
+	// new model is used only if it scores at least as well as the shipped and
+	// the current one on the labelled pages it held out.
+	TrainBodyModel(context.Context, *v1.TrainBodyModelRequest) (*v1.TrainBodyModelResponse, error)
 }
 
 // NewNewspaperServiceClient constructs a client for the newspaper.v1.NewspaperService service. By
@@ -318,6 +325,12 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("LabelTrainingPage")),
 			connect.WithClientOptions(opts...),
 		),
+		trainBodyModel: connect.NewClient[v1.TrainBodyModelRequest, v1.TrainBodyModelResponse](
+			httpClient,
+			baseURL+NewspaperServiceTrainBodyModelProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("TrainBodyModel")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -346,6 +359,7 @@ type newspaperServiceClient struct {
 	listTrainingPages *connect.Client[v1.ListTrainingPagesRequest, v1.ListTrainingPagesResponse]
 	getTrainingPage   *connect.Client[v1.GetTrainingPageRequest, v1.GetTrainingPageResponse]
 	labelTrainingPage *connect.Client[v1.LabelTrainingPageRequest, v1.LabelTrainingPageResponse]
+	trainBodyModel    *connect.Client[v1.TrainBodyModelRequest, v1.TrainBodyModelResponse]
 }
 
 // ListArticles calls newspaper.v1.NewspaperService.ListArticles.
@@ -551,6 +565,15 @@ func (c *newspaperServiceClient) LabelTrainingPage(ctx context.Context, req *v1.
 	return nil, err
 }
 
+// TrainBodyModel calls newspaper.v1.NewspaperService.TrainBodyModel.
+func (c *newspaperServiceClient) TrainBodyModel(ctx context.Context, req *v1.TrainBodyModelRequest) (*v1.TrainBodyModelResponse, error) {
+	response, err := c.trainBodyModel.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // NewspaperServiceHandler is an implementation of the newspaper.v1.NewspaperService service.
 type NewspaperServiceHandler interface {
 	// ListArticles lists saved articles, newest first by default, without
@@ -614,6 +637,10 @@ type NewspaperServiceHandler interface {
 	// LabelTrainingPage records which blocks of a page are its article text,
 	// or that it has none.
 	LabelTrainingPage(context.Context, *v1.LabelTrainingPageRequest) (*v1.LabelTrainingPageResponse, error)
+	// TrainBodyModel retrains the body model from the labelled pages now. The
+	// new model is used only if it scores at least as well as the shipped and
+	// the current one on the labelled pages it held out.
+	TrainBodyModel(context.Context, *v1.TrainBodyModelRequest) (*v1.TrainBodyModelResponse, error)
 }
 
 // NewNewspaperServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -761,6 +788,12 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("LabelTrainingPage")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceTrainBodyModelHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceTrainBodyModelProcedure,
+		svc.TrainBodyModel,
+		connect.WithSchema(newspaperServiceMethods.ByName("TrainBodyModel")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/newspaper.v1.NewspaperService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NewspaperServiceListArticlesProcedure:
@@ -809,6 +842,8 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceGetTrainingPageHandler.ServeHTTP(w, r)
 		case NewspaperServiceLabelTrainingPageProcedure:
 			newspaperServiceLabelTrainingPageHandler.ServeHTTP(w, r)
+		case NewspaperServiceTrainBodyModelProcedure:
+			newspaperServiceTrainBodyModelHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -908,4 +943,8 @@ func (UnimplementedNewspaperServiceHandler) GetTrainingPage(context.Context, *v1
 
 func (UnimplementedNewspaperServiceHandler) LabelTrainingPage(context.Context, *v1.LabelTrainingPageRequest) (*v1.LabelTrainingPageResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.LabelTrainingPage is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) TrainBodyModel(context.Context, *v1.TrainBodyModelRequest) (*v1.TrainBodyModelResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.TrainBodyModel is not implemented"))
 }

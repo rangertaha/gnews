@@ -229,8 +229,9 @@ The service improves its models from what it crawls:
 
 ```yaml
 training:
-  sample: 0.02   # share of fetched pages kept (0 keeps none)
-  keep: 200      # most unlabelled pages kept at once
+  sample: 0.02     # share of fetched pages kept (0 keeps none)
+  keep: 200        # most unlabelled pages kept at once
+  retrain: "@daily" # retrain the body model when there are new labels ("off": never)
 ```
 
 A labeller (Claude through MCP, or a script through the API) reads a kept
@@ -238,6 +239,13 @@ page as blocks of text with the model's score for each
 (`GetTrainingPage`), and answers with the blocks that are the article's own
 text, or that the page has no article (`LabelTrainingPage`).
 `GetTrainingStatus` reports the labels and the models.
+
+Retraining (on the `retrain` schedule, or now with `TrainBodyModel`) needs
+at least 10 labelled pages. It fine-tunes the shipped body model on four
+labelled pages in five and holds the fifth out: the new model is used, and
+kept across restarts, only if its text F1 on the held-out pages is at least
+the shipped model's and the current one's. `newspaper_body_model_f1`
+tracks it.
 
 ### Starting up
 
@@ -304,7 +312,7 @@ proxy that checks who is asking in front of it.
 | `GetArticle`, `UpdateArticle`, `DeleteArticle` | one article; set `read` and `starred` |
 | `FetchArticle` | download and save one URL, and record its site as a news source |
 | `ListSites` | articles and unread articles per site |
-| `GetTrainingStatus`, `ListTrainingPages`, `GetTrainingPage`, `LabelTrainingPage` | the [training data](#training-data): pages kept for labelling, their blocks with the body model's scores, and labels |
+| `GetTrainingStatus`, `ListTrainingPages`, `GetTrainingPage`, `LabelTrainingPage`, `TrainBodyModel` | the [training data](#training-data): pages kept for labelling, their blocks with the body model's scores, and labels |
 | `ListWatches` | the watches and how many articles each matched; `ListArticles` takes `watch`, and each article lists the watches that matched it |
 | `AddArticles` | save articles a client found, in the background, and record their sites as news sources |
 | `ListSources`, `AddSource`, `UpdateSource`, `DeleteSource` | the news sources: list (by `status`), add one to crawl (with its own `schedule` or the shared one), approve, pause, reject or reschedule one, forget one; each with what its last crawl learned (feeds, categories) |

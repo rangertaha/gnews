@@ -289,7 +289,11 @@ const (
 // When the model adds nothing the heuristic's text is kept as is. TopNode
 // is the heuristic's, for the images.
 func Learned(doc *goquery.Document, set *stopwords.Set, m *learn.Model, add float64, opts Options) Result {
-	c := NewBodyContext(doc, set, opts)
+	return LearnedText(NewBodyContext(doc, set, opts), m, add)
+}
+
+// LearnedText is Learned on a page already split into its BodyContext.
+func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 	probs := make([]float64, len(c.Blocks))
 	for i := range c.Blocks {
 		probs[i] = m.Score(BlockFeatures(c, i))

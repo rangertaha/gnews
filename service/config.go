@@ -131,6 +131,9 @@ type Training struct {
 	Sample *float64 `yaml:"sample"`
 	// Keep caps the unlabelled pages kept at once (default 200).
 	Keep int `yaml:"keep"`
+	// Retrain retrains the body model on this schedule when pages were
+	// labelled since the last time (default "@daily"; "off" for never).
+	Retrain string `yaml:"retrain"`
 }
 
 // Defaults returns a configuration with every default set and no jobs, for
@@ -272,6 +275,9 @@ func (c *Config) setDefaults() {
 	if c.Training.Keep == 0 {
 		c.Training.Keep = 200
 	}
+	if c.Training.Retrain == "" {
+		c.Training.Retrain = "@daily"
+	}
 	if c.RunOverdue == nil {
 		t := true
 		c.RunOverdue = &t
@@ -345,6 +351,11 @@ func (c *Config) validate() error {
 	}
 	if c.Training.Keep < 0 {
 		return errors.New("training: keep must not be negative")
+	}
+	if r := c.Training.Retrain; r != Off {
+		if _, err := cronParser.Parse(r); err != nil {
+			return fmt.Errorf("training: retrain %q: %w", r, err)
+		}
 	}
 	if c.Notify.MaxPerHour < 0 {
 		return errors.New("notify: max_per_hour must not be negative")

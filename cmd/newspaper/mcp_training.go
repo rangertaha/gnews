@@ -82,6 +82,18 @@ type labelOut struct {
 	Page   trainingPageOut `json:"page"`
 }
 
+type trainOut struct {
+	Server    string  `json:"server"`
+	Labeled   int     `json:"labeled"`
+	Train     int     `json:"train" jsonschema:"labelled pages trained on"`
+	Holdout   int     `json:"holdout" jsonschema:"labelled pages held out to judge the new model"`
+	F1        float64 `json:"f1" jsonschema:"the new model's text F1 on the held-out pages"`
+	ShippedF1 float64 `json:"shipped_f1"`
+	CurrentF1 float64 `json:"current_f1"`
+	Accepted  bool    `json:"accepted" jsonschema:"the new model is now in use"`
+	Reason    string  `json:"reason"`
+}
+
 func fromTrainingPage(p client.TrainingPage) trainingPageOut {
 	return trainingPageOut{ID: p.ID, URL: p.URL, Language: p.Language, Reason: p.Reason, Labeled: p.Labeled,
 		NotArticle: p.NotArticle, LabeledBy: p.LabeledBy, Created: p.Created.UTC().Format(time.RFC3339)}
@@ -166,6 +178,26 @@ func (t *mcpTools) addTrainingTools(srv *mcp.Server, serverSchema func(map[strin
 				Extracted: b.Extracted, Labeled: b.Labeled})
 		}
 		return nil, out, nil
+	})
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:  "train_body_model",
+		Title: "Retrain the body model",
+		Description: "Retrain a server's body model from its labelled pages now (it also does so daily when there " +
+			"are new labels). It holds out one labelled page in five and uses the new model only if it scores at " +
+			"least as well there as the shipped and the current model. Needs at least 10 labelled pages.",
+		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+		InputSchema: schemaFor[serverIn](serverSchema),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in serverIn) (*mcp.CallToolResult, trainOut, error) {
+		c, name, err := t.server(in.Server)
+		if err != nil {
+			return nil, trainOut{}, err
+		}
+		r, err := c.TrainBodyModel(ctx)
+		if err != nil {
+			return nil, trainOut{}, err
+		}
+		return nil, trainOut{Server: name, Labeled: r.Labeled, Train: r.Train, Holdout: r.Holdout, F1: r.F1,
+			ShippedF1: r.ShippedF1, CurrentF1: r.CurrentF1, Accepted: r.Accepted, Reason: r.Reason}, nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:  "label_training_page",

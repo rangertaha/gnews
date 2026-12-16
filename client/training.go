@@ -100,3 +100,23 @@ func (c *Client) LabelPage(ctx context.Context, id uint64, blocks []int, notArti
 	p := fromTrainingPage(r.GetPage())
 	return &p, nil
 }
+
+// TrainResult is what a retraining of the body model did.
+type TrainResult struct {
+	Labeled, Train, Holdout  int
+	F1, ShippedF1, CurrentF1 float64 // text F1 on the held-out pages
+	Accepted                 bool    // the new model is now in use
+	Reason                   string
+}
+
+// TrainBodyModel retrains the server's body model from its labelled pages
+// now.
+func (c *Client) TrainBodyModel(ctx context.Context) (*TrainResult, error) {
+	r, err := c.rpc.TrainBodyModel(ctx, &pb.TrainBodyModelRequest{})
+	if err != nil {
+		return nil, convert(err)
+	}
+	return &TrainResult{Labeled: int(r.GetLabeled()), Train: int(r.GetTrain()), Holdout: int(r.GetHoldout()),
+		F1: r.GetF1(), ShippedF1: r.GetShippedF1(), CurrentF1: r.GetCurrentF1(), Accepted: r.GetAccepted(),
+		Reason: r.GetReason()}, nil
+}

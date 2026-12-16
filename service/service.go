@@ -38,8 +38,11 @@ type Service struct {
 		at            time.Time
 		pages         int64   // labelled pages it was trained on
 		f1, shippedF1 float64 // text F1 on held-out labelled pages
+		labels        int64   // labelled pages when it was trained
 	}
-	base    *newspaper.Config // network settings shared by every job
+	bodyExt newspaper.ContentExtractor // the retrained model's extractor; nil for the default
+	trainMu sync.Mutex                 // one retraining at a time
+	base    *newspaper.Config          // network settings shared by every job
 	log     *slog.Logger
 	metrics *metrics
 	cron    *cron.Cron
@@ -105,6 +108,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		s.jobs[j.Name] = &jobState{job: j}
 	}
 	s.loadLinks()
+	s.loadBody()
 	if len(cfg.Watches) > 0 {
 		if cfg.Notify.Desktop != nil {
 			s.desktop = *cfg.Notify.Desktop
@@ -136,6 +140,11 @@ func (s *Service) Start() error {
 	s.jobsMu.Unlock()
 	if err := s.syncSourceJobs(); err != nil {
 		return err
+	}
+	if r := s.cfg.Training.Retrain; r != Off {
+		if _, err := s.cron.AddFunc(r, s.retrainIfNew); err != nil {
+			return err
+		}
 	}
 	s.cron.Start()
 	s.log.Info("scheduler started", "jobs", len(s.jobOrder()))

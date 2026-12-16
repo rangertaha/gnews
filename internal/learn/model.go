@@ -233,3 +233,13 @@ func (m *Model) UnmarshalBinary(data []byte) error {
 	m.w, m.g, m.bias, m.gb, m.n = fresh.w, fresh.g, fresh.bias, fresh.gb, fresh.n
 	return nil
 }
+
+// Clone returns an independent copy of the model, to train further.
+func (m *Model) Clone() *Model {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := &Model{w: make([]float32, dim), g: make([]float32, dim), bias: m.bias, gb: m.gb, n: m.n}
+	copy(c.w, m.w)
+	copy(c.g, m.g)
+	return c
+}

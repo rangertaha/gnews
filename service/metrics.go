@@ -25,6 +25,7 @@ type metrics struct {
 	linkExamples  prometheus.Gauge
 	linkOutcomes  *prometheus.CounterVec
 	trainingKept  *prometheus.CounterVec
+	bodyF1        prometheus.Gauge
 }
 
 func newMetrics() *metrics {
@@ -72,8 +73,11 @@ func newMetrics() *metrics {
 	m.trainingKept = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: ns, Name: "training_pages_kept_total", Help: "Fetched pages kept for labelling, by reason.",
 	}, []string{"reason"})
+	m.bodyF1 = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: ns, Name: "body_model_f1", Help: "The retrained body model's text F1 on held-out labelled pages (0 while the shipped model is used).",
+	})
 	m.reg.MustRegister(m.saved, m.failures, m.retries, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
-		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept,
+		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

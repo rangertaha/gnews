@@ -712,3 +712,12 @@ func (g *rpcAPI) LabelTrainingPage(_ context.Context, req *pb.LabelTrainingPageR
 	}
 	return &pb.LabelTrainingPageResponse{Page: trainingPageProto(p)}, nil
 }
+
+func (g *rpcAPI) TrainBodyModel(ctx context.Context, _ *pb.TrainBodyModelRequest) (*pb.TrainBodyModelResponse, error) {
+	r, err := g.s.TrainBody(ctx)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.TrainBodyModelResponse{Labeled: int32(r.Labeled), Train: int32(r.Train), Holdout: int32(r.Holdout),
+		F1: r.F1, ShippedF1: r.ShippedF1, CurrentF1: r.CurrentF1, Accepted: r.Accepted, Reason: r.Reason}, nil
+}

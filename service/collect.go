@@ -89,7 +89,11 @@ func (s *Service) Fetch(ctx context.Context, rawURL string, nlp bool) (*store.Ar
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	a := newspaper.NewArticleWithConfig(rawURL, s.base.Clone())
+	cfg := s.base.Clone()
+	if ext := s.extractor(); ext != nil {
+		cfg.ContentExtractor = ext
+	}
+	a := newspaper.NewArticleWithConfig(rawURL, cfg)
 	if err := a.Download(); err != nil {
 		return nil, err
 	}

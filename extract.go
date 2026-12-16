@@ -43,14 +43,31 @@ func (hmmStrategy) Extract(doc *goquery.Document, lang string, cfg *Config) (Con
 
 // learnedStrategy is the default ContentExtractor: the density heuristic
 // plus the blocks the trained body model is sure it missed.
-type learnedStrategy struct{}
+type learnedStrategy struct {
+	m *learn.Model // nil for the shipped model
+}
 
 func (learnedStrategy) Name() string { return "learned" }
 
-func (learnedStrategy) Extract(doc *goquery.Document, lang string, cfg *Config) (ContentResult, error) {
+func (s learnedStrategy) Extract(doc *goquery.Document, lang string, cfg *Config) (ContentResult, error) {
+	m := s.m
+	if m == nil {
+		m = learn.BodyModel()
+	}
 	set := stopwords.For(lang)
-	r := extractors.Learned(doc, set, learn.BodyModel(), extractors.AddThreshold, optionsFrom(cfg))
+	r := extractors.Learned(doc, set, m, extractors.AddThreshold, optionsFrom(cfg))
 	return ContentResult{Text: r.Text, TopNode: r.TopNode}, nil
+}
+
+// LearnedExtractor returns the learned ContentExtractor with a body model
+// other than the shipped one: one encoded by a service that retrained it
+// from labelled pages.
+func LearnedExtractor(model []byte) (ContentExtractor, error) {
+	m := learn.NewModel()
+	if err := m.UnmarshalBinary(model); err != nil {
+		return nil, err
+	}
+	return learnedStrategy{m: m}, nil
 }
 
 // defaultMetadataExtractor recovers title/author/date/etc.

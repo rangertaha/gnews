@@ -82,6 +82,9 @@ func (s *Service) runRecorded(ctx context.Context, j Job, trigger string, rec *s
 // counts.
 func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	cfg := s.base.Clone()
+	if ext := s.extractor(); ext != nil {
+		cfg.ContentExtractor = ext
+	}
 	if j.Language != "" {
 		cfg.Language = j.Language
 	}

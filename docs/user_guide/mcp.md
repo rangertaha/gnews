@@ -79,6 +79,7 @@ tool runs.
 | `training_status`† | `server?` | labelled and waiting pages, the body and link models' state |
 | `list_training_pages`† | `labeled?`, `limit?`, `server?` | pages kept from crawls for labelling |
 | `get_training_page`† | `id`, `server?` | a kept page's text blocks with the body model's scores |
+| `train_body_model`† | `server?` | retrains the body model from the labels now; used only if it beats the shipped and current models on held-out labelled pages |
 | `label_training_page`† | `id`, `blocks?` or `not_article?`, `labeled_by?`, `server?` | labels a page; labels train the body model |
 | `list_watches`† | `server?` | the server's watches: keywords or regex, and how many articles each matched |
 | `list_jobs`† | `server?` | the server's scheduled jobs, next and last run |
