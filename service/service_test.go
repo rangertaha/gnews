@@ -84,7 +84,7 @@ func testConfig(t *testing.T, jobs string) *Config {
 run_overdue: false
 politeness: {per_host: 4, delay: 1ms, concurrency: 2, timeout: 5s}
 retry: {attempts: 3, backoff: 1ms, later: 1h, max_attempts: 3}
-defaults: {nlp: false}
+defaults: {nlp: false, max_age: "off"}
 jobs:
 ` + jobs)
 	if err != nil {
@@ -362,5 +362,18 @@ func TestRunOverdue(t *testing.T) {
 			t.Fatal("overdue job a never ran")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestMaxAge(t *testing.T) {
+	cfg, err := Parse("defaults: {max_age: 3d}\njobs: [{name: a, site: 'https://a.example', schedule: '@daily'}, {name: b, site: 'https://b.example', schedule: '@daily', max_age: 'off'}]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Jobs[0].MaxAge.D() != 72*time.Hour || cfg.Jobs[1].MaxAge != DurationOff {
+		t.Errorf("max_age = %v, %v", cfg.Jobs[0].MaxAge.D(), cfg.Jobs[1].MaxAge.D())
+	}
+	if d := Defaults(); d.Defaults.MaxAge.D() != 7*24*time.Hour {
+		t.Errorf("default max_age = %v", d.Defaults.MaxAge.D())
 	}
 }

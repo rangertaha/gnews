@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,6 +77,9 @@ type JobOptions struct {
 	NLP      *bool    `yaml:"nlp"`    // keywords, summary, entities (default true)
 	Limit    int      `yaml:"limit"`  // new articles per run (default 50)
 	Jitter   Duration `yaml:"jitter"` // random delay before each scheduled run
+	// MaxAge skips links whose feed item or URL is dated longer ago
+	// (default 7d; "off" keeps them all). Undated links are kept.
+	MaxAge Duration `yaml:"max_age"`
 }
 
 // Job is one scheduled crawl of a news site.
@@ -129,11 +133,25 @@ func Defaults() *Config {
 // Duration is a time.Duration written like "30s" or "2h" in YAML.
 type Duration time.Duration
 
-// UnmarshalYAML parses a Go duration string.
+// DurationOff is a Duration turned off, written "off".
+const DurationOff Duration = -1
+
+// UnmarshalYAML parses a Go duration string, or a number of days such as
+// "7d", or "off".
 func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	var s string
 	if err := n.Decode(&s); err != nil {
 		return err
+	}
+	if s == "off" {
+		*d = DurationOff
+		return nil
+	}
+	if days, ok := strings.CutSuffix(s, "d"); ok {
+		if v, err := strconv.ParseFloat(days, 64); err == nil && v >= 0 {
+			*d = Duration(v * float64(24*time.Hour))
+			return nil
+		}
 	}
 	v, err := time.ParseDuration(s)
 	if err != nil {
@@ -223,6 +241,9 @@ func (c *Config) setDefaults() {
 	if r.Later == 0 {
 		r.Later = Duration(time.Hour)
 	}
+	if c.Defaults.MaxAge == 0 {
+		c.Defaults.MaxAge = Duration(7 * 24 * time.Hour)
+	}
 	if c.Defaults.Limit <= 0 {
 		c.Defaults.Limit = 50
 	}
@@ -266,6 +287,9 @@ func (c *Config) jobDefaults(j *Job) {
 	}
 	if j.Jitter == 0 {
 		j.Jitter = c.Defaults.Jitter
+	}
+	if j.MaxAge == 0 {
+		j.MaxAge = c.Defaults.MaxAge
 	}
 }
 

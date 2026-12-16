@@ -37,7 +37,7 @@ func openStore(t *testing.T) *store.Store {
 // address.
 func serveStore(t *testing.T, st *store.Store) string {
 	t.Helper()
-	cfg, err := service.Parse("jobs: []\npoliteness: {delay: 1ms}\n")
+	cfg, err := service.Parse("defaults: {max_age: \"off\"}\njobs: []\npoliteness: {delay: 1ms}\n")
 	if err != nil {
 		t.Fatal(err)
 	}

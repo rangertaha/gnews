@@ -65,7 +65,7 @@ func TestServeCheck(t *testing.T) {
 
 func TestServeOnce(t *testing.T) {
 	base := site(t)
-	cfg := writeConfig(t, "jobs: [{name: local, site: '"+base+"', schedule: '@hourly', nlp: false}]\n")
+	cfg := writeConfig(t, "defaults: {max_age: \"off\"}\njobs: [{name: local, site: '"+base+"', schedule: '@hourly', nlp: false}]\n")
 	db := filepath.Join(t.TempDir(), "data", "news.db")
 	mustOK(t, runCLI(t, "", "serve", "--config", cfg, "--db", db, "--once", "--log-level", "warn"))
 

@@ -13,7 +13,9 @@ package urls
 import (
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Resolve turns a possibly-relative ref into an absolute URL against base. If
@@ -159,4 +161,43 @@ func isNumericID(s string) bool {
 		}
 	}
 	return true
+}
+
+var (
+	urlDateSlash = regexp.MustCompile(`/((?:19|20)\d{2})/(\d{1,2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/(\d{1,2})(?:/|$|[-_.])`)
+	urlDateDash  = regexp.MustCompile(`(?:^|[/_.-])((?:19|20)\d{2})-(\d{2})-(\d{2})(?:$|[/_.-])`)
+	urlDateRun   = regexp.MustCompile(`(?:^|[/_-])((?:19|20)\d{2})(\d{2})(\d{2})(?:$|[/_.-])`)
+	monthNames   = map[string]int{"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+		"jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+)
+
+// Date returns the publication date a news URL's path carries, such as
+// /2026/12/15/, /2026/dec/15/, 2026-12-15 or 20261215, or the zero time.
+func Date(rawURL string) time.Time {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return time.Time{}
+	}
+	path := strings.ToLower(u.Path)
+	for _, re := range []*regexp.Regexp{urlDateSlash, urlDateDash, urlDateRun} {
+		m := re.FindStringSubmatch(path)
+		if m == nil {
+			continue
+		}
+		y, _ := strconv.Atoi(m[1])
+		mo, ok := monthNames[m[2]]
+		if !ok {
+			mo, _ = strconv.Atoi(m[2])
+		}
+		d, _ := strconv.Atoi(m[3])
+		if mo < 1 || mo > 12 || d < 1 || d > 31 {
+			continue
+		}
+		t := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC)
+		if t.Day() != d || t.After(time.Now().AddDate(0, 0, 2)) {
+			continue
+		}
+		return t
+	}
+	return time.Time{}
 }

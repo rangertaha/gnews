@@ -210,7 +210,8 @@ func (s *Service) crawlSource(ctx context.Context, j Job, site store.NewsSource,
 func (s *Service) discover(j Job, cfg *newspaper.Config) ([]*newspaper.Article, error) {
 	if j.Site != "" {
 		src := newspaper.NewSourceWithConfig(j.Site, cfg)
-		err := src.BuildWith(newspaper.BuildOptions{OnlyHomepage: j.OnlyHomepage, OnlyInPath: j.OnlyInPath, Limit: 5000})
+		err := src.BuildWith(newspaper.BuildOptions{OnlyHomepage: j.OnlyHomepage, OnlyInPath: j.OnlyInPath, Limit: 5000,
+			MaxAge: max(j.MaxAge.D(), 0)})
 		if err != nil {
 			return nil, err
 		}

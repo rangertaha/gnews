@@ -26,7 +26,7 @@ import (
 func serve(t *testing.T) (local, public *client.Client, siteURL string) {
 	t.Helper()
 	site := testsite.New(t, "../testdata")
-	cfg, err := service.Parse("jobs: [{name: news, site: '" + site.URL + "', schedule: '@yearly', only_homepage: true}]\n" +
+	cfg, err := service.Parse("run_overdue: false\ndefaults: {max_age: \"off\"}\njobs: [{name: news, site: '" + site.URL + "', schedule: '@yearly', only_homepage: true}]\n" +
 		"politeness: {delay: 1ms}\nwatches: [{name: transit, keywords: [transit plan]}]\nnotify: {desktop: false}\n")
 	if err != nil {
 		t.Fatal(err)

@@ -70,6 +70,9 @@ type Article struct {
 	// SourceURL is the site or section page the article was found on, when it
 	// came from a Source.
 	SourceURL string
+	// Listed is when the Source's feed dated the article, else the date in
+	// its URL; zero if neither says.
+	Listed time.Time
 	// ReadMoreLink is an XPath expression selecting a "read more" link. When
 	// set, Download follows the first match and parses that page instead.
 	// Use it for sites whose article URL shows only a teaser.

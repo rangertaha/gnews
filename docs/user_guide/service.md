@@ -193,6 +193,21 @@ terminal); a system service has no desktop to show them on, so use `command`
 there. `newspaper watches` lists the watches and their matches, and
 `ListArticles` with `watch` a watch's articles.
 
+### Which links are fetched first
+
+A crawl finds a site's links on its homepage, sections and feeds, then
+fetches at most `limit` new ones, in this order:
+
+1. links whose words match a [watch](#watches);
+2. links dated (by their feed item, else their URL, such as `/2026/12/15/`)
+   in the last two days, newest first;
+3. undated links, homepage first;
+4. older dated links.
+
+Links dated more than `max_age` ago (default `7d`) are skipped; set
+`max_age: off` in `defaults` or on a job to keep them. Articles sent by
+clients are always saved.
+
 ### Starting up
 
 When the service starts, jobs that never ran, or whose last run is older than

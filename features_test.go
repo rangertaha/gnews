@@ -316,3 +316,43 @@ func TestPopularURLsAndLanguages(t *testing.T) {
 		t.Errorf("%d languages", n)
 	}
 }
+
+func TestSourceFreshestFirst(t *testing.T) {
+	srv := testsite.New(t, "testdata")
+	cfg := DefaultConfig()
+	cfg.CacheDir = t.TempDir()
+	cfg.MemoizeArticles = false
+	day := func(d int) string { return time.Now().AddDate(0, 0, -d).Format("2006/01/02") }
+	html := `<a href="/` + day(20) + `/an-old-story-from-weeks-ago">old</a>` +
+		`<a href="/news/undated-story-on-the-homepage">undated</a>` +
+		`<a href="/` + day(5) + `/a-story-from-last-week">week</a>` +
+		`<a href="/` + day(0) + `/a-story-from-today-here">today</a>` +
+		`<a href="/` + day(1) + `/a-story-from-yesterday">yesterday</a>`
+	s, err := Build(srv.URL, cfg, BuildOptions{InputHTML: html, OnlyHomepage: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string // the test site's own feed adds two more; leave them out
+	for _, a := range s.Articles {
+		if name := a.URL[strings.LastIndex(a.URL, "/")+1:]; strings.Contains(html, name) {
+			got = append(got, name)
+		}
+	}
+	want := []string{"a-story-from-today-here", "a-story-from-yesterday", "undated-story-on-the-homepage",
+		"a-story-from-last-week", "an-old-story-from-weeks-ago"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+	for _, a := range s.Articles {
+		if strings.Contains(a.URL, "undated") != a.Listed.IsZero() {
+			t.Errorf("%s listed %v", a.URL, a.Listed)
+		}
+	}
+
+	s, _ = Build(srv.URL, cfg, BuildOptions{InputHTML: html, OnlyHomepage: true, MaxAge: 7 * 24 * time.Hour})
+	for _, u := range s.ArticleURLs() {
+		if strings.Contains(u, "weeks-ago") {
+			t.Errorf("with MaxAge 7d kept %s", u)
+		}
+	}
+}

@@ -59,3 +59,22 @@ func TestStripFragment(t *testing.T) {
 		t.Errorf("StripFragment = %q", got)
 	}
 }
+
+func TestDate(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://x.example/2026/12/15/story":                 "2026-12-15",
+		"https://www.theguardian.com/world/2026/dec/15/slug": "2026-12-15",
+		"https://x.example/nyheter/2026-12-01/ny-simhall":    "2026-12-01",
+		"https://x.example/local/20260603-kyukeijo":          "2026-06-03",
+		"https://x.example/news/2026/3/7/x":                  "2026-03-07",
+		"https://x.example/news/world-us-canada-12345678":    "",
+		"https://x.example/2026/02/30/not-a-day":             "",
+		"https://x.example/2099/01/01/future":                "",
+		"https://x.example/story?date=2026-12-15":            "",
+	} {
+		got := Date(u)
+		if s := got.Format("2006-01-02"); (want == "" && !got.IsZero()) || (want != "" && s != want) {
+			t.Errorf("Date(%s) = %v, want %q", u, got, want)
+		}
+	}
+}

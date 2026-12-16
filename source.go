@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/mmcdole/gofeed"
@@ -66,6 +67,9 @@ type BuildOptions struct {
 	InputHTML string
 	// Limit caps the number of articles (default 5000).
 	Limit int
+	// MaxAge drops the links dated, by their feed item or their URL, more
+	// than MaxAge ago; 0 keeps them all. Links with no date are kept.
+	MaxAge time.Duration
 }
 
 // NewSource creates a Source with the default configuration.
@@ -134,8 +138,18 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 		mu    sync.Mutex
 		cats  = map[string]struct{}{}
 		feeds = map[string]struct{}{}
-		found = map[string]string{} // article URL → page it was found on
+		found = map[string]*listing{} // article URL → where and when it was listed
 	)
+	add := func(link, page string, date time.Time) {
+		l, ok := found[link]
+		if !ok {
+			found[link] = &listing{page: page, date: date, seq: len(found)}
+			return
+		}
+		if l.date.IsZero() {
+			l.date = date
+		}
+	}
 	classifier := s.cfg.urlClassifier()
 	scan := func(doc *goquery.Document, pageURL string, collectCats bool) {
 		mu.Lock()
@@ -151,9 +165,7 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			href = urls.StripFragment(href)
 			switch {
 			case classifier.IsArticle(href):
-				if _, ok := found[href]; !ok {
-					found[href] = pageURL
-				}
+				add(href, pageURL, urls.Date(href))
 			case collectCats && urls.IsSection(href):
 				cats[href] = struct{}{}
 			}
@@ -187,24 +199,55 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 		mu.Lock()
 		defer mu.Unlock()
 		good = append(good, f)
-		for _, link := range items {
-			link = urls.StripFragment(link)
-			if _, seen := found[link]; !seen {
-				found[link] = f
+		for _, it := range items {
+			date := it.date
+			if date.IsZero() {
+				date = urls.Date(it.link)
 			}
+			add(urls.StripFragment(it.link), f, date)
 		}
 	})
 	sort.Strings(good)
 	s.Feeds = good
 
 	list := make([]string, 0, len(found))
-	for u := range found {
+	cut := time.Time{}
+	if opts.MaxAge > 0 {
+		cut = time.Now().Add(-opts.MaxAge)
+	}
+	for u, l := range found {
 		if opts.OnlyInPath && !inPath(u, s.URL) {
+			continue
+		}
+		if !cut.IsZero() && !l.date.IsZero() && l.date.Before(cut) {
 			continue
 		}
 		list = append(list, u)
 	}
-	sort.Strings(list)
+	// Freshest first, so a limit keeps the news: links dated in the last two
+	// days, newest first; then undated links in the order they were found
+	// (homepage first); then older dated links.
+	// URL dates are whole days: count from the start of the day.
+	recent := time.Now().UTC().Add(-48 * time.Hour).Truncate(24 * time.Hour)
+	tier := func(l *listing) int {
+		switch {
+		case !l.date.IsZero() && !l.date.Before(recent):
+			return 0
+		case l.date.IsZero():
+			return 1
+		}
+		return 2
+	}
+	sort.Slice(list, func(i, j int) bool {
+		a, b := found[list[i]], found[list[j]]
+		if ta, tb := tier(a), tier(b); ta != tb {
+			return ta < tb
+		}
+		if !a.date.Equal(b.date) {
+			return a.date.After(b.date)
+		}
+		return a.seq < b.seq
+	})
 	limit := opts.Limit
 	if limit <= 0 {
 		limit = 5000
@@ -219,14 +262,26 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	s.Articles = make([]*Article, len(list))
 	for i, u := range list {
 		a := NewArticleWithConfig(u, s.cfg)
-		a.SourceURL = found[u]
+		a.SourceURL, a.Listed = found[u].page, found[u].date
 		s.Articles[i] = a
 	}
 	return nil
 }
 
-// readFeed downloads and parses one RSS/Atom feed, returning its item links.
-func (s *Source) readFeed(feedURL string) ([]string, bool) {
+// listing is where and when a Source found an article link.
+type listing struct {
+	page string    // the page or feed it was on
+	date time.Time // its feed item's date, else its URL's; zero if unknown
+	seq  int       // the order it was found in
+}
+
+type feedItem struct {
+	link string
+	date time.Time
+}
+
+// readFeed downloads and parses one RSS/Atom feed, returning its items.
+func (s *Source) readFeed(feedURL string) ([]feedItem, bool) {
 	r, err := newFetcher(s.cfg).fetch(feedURL)
 	if err != nil {
 		return nil, false
@@ -235,13 +290,19 @@ func (s *Source) readFeed(feedURL string) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	var links []string
+	var items []feedItem
 	for _, item := range feed.Items {
 		if item.Link != "" && strings.HasPrefix(item.Link, "http") {
-			links = append(links, item.Link)
+			it := feedItem{link: item.Link}
+			if item.PublishedParsed != nil {
+				it.date = *item.PublishedParsed
+			} else if item.UpdatedParsed != nil {
+				it.date = *item.UpdatedParsed
+			}
+			items = append(items, it)
 		}
 	}
-	return links, true
+	return items, true
 }
 
 // DownloadArticles downloads every article concurrently (at most

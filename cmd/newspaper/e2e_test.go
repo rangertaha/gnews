@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -371,6 +372,7 @@ func TestBuild(t *testing.T) {
 		t.Errorf("feeds = %v", s.Feeds)
 	}
 	want := []string{base + testsite.HarborPath, base + testsite.SummitPath, base + testsite.TransitPath, base + testsite.WirePath}
+	slices.Sort(s.Articles) // listed freshest first; compare as a set
 	if !reflect.DeepEqual(s.Articles, want) {
 		t.Errorf("articles =\n%v\nwant\n%v", s.Articles, want)
 	}
