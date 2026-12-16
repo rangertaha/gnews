@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: MIT
+
+package store
+
+import (
+	"errors"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// An entity's vector is the running mean of the embeddings of the articles
+// that mention it: where it sits in what the news is about. Its topics are
+// the IPTC topics closest to that vector. Both live in the shared vectors
+// and topics tables, kind "entity".
+
+// addToEntityVectors folds an article's embedding into the vectors of the
+// entities it mentions and marks their topics stale.
+func addToEntityVectors(tx *gorm.DB, articleID uint, model string, v []float32, now time.Time) error {
+	var ids []uint
+	if err := tx.Model(&ArticleEntity{}).Where("article = ?", articleID).Pluck("entity", &ids).Error; err != nil {
+		return err
+	}
+	for _, id := range ids {
+		var ev Vector
+		if err := tx.Where("kind = ? AND owner = ? AND code = '' AND model = ?", KindEntity, id, model).Limit(1).Find(&ev).Error; err != nil {
+			return err
+		}
+		mean, n := v, 1
+		if ev.Owner != 0 {
+			if old := DecodeVector(ev.Vector); len(old) == len(v) {
+				n = ev.Count + 1
+				mean = make([]float32, len(v))
+				for i := range v {
+					mean[i] = old[i] + (v[i]-old[i])/float32(n)
+				}
+			}
+		}
+		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&Vector{
+			Kind: KindEntity, Owner: id, Model: model, Vector: EncodeVector(mean), Count: n, UpdatedAt: now.UTC(),
+		}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EntityVectors returns the vectors under model of the given entities.
+func (s *Store) EntityVectors(model string, ids []uint) (map[uint][]float32, error) {
+	var rows []Vector
+	err := s.db.Where("kind = ? AND model = ? AND owner IN ?", KindEntity, model, ids).Find(&rows).Error
+	out := make(map[uint][]float32, len(rows))
+	for _, r := range rows {
+		out[r.Owner] = DecodeVector(r.Vector)
+	}
+	return out, err
+}
+
+// UntaggedEntities returns up to limit entity vectors under model that
+// changed since their topics were set, most-mentioned entities first.
+func (s *Store) UntaggedEntities(model string, limit int) (map[uint][]float32, error) {
+	var rows []Vector
+	err := s.db.Joins("JOIN entities ON entities.id = vectors.owner").
+		Where("vectors.kind = ? AND vectors.model = ? AND NOT vectors.tagged", KindEntity, model).
+		Order("entities.articles DESC").Limit(limit).Find(&rows).Error
+	out := make(map[uint][]float32, len(rows))
+	for _, r := range rows {
+		out[r.Owner] = DecodeVector(r.Vector)
+	}
+	return out, err
+}
+
+// EntityTopic is one of the IPTC Media Topics an entity is about.
+type EntityTopic struct {
+	EntityID uint    `json:"entity_id"`
+	Code     string  `json:"code"`
+	Rank     int     `json:"rank"`  // 1 is the closest
+	Score    float32 `json:"score"` // cosine similarity of the entity's vector and the topic
+}
+
+// TagEntity replaces an entity's topics with tags, ranked in the order
+// given, and marks its vector under model as tagged.
+func (s *Store) TagEntity(entityID uint, model string, tags []EntityTopic) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("kind = ? AND owner = ?", KindEntity, entityID).Delete(&Topic{}).Error; err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		for i := range tags {
+			tags[i].EntityID, tags[i].Rank = entityID, i+1
+			if err := tx.Create(&Topic{Kind: KindEntity, Owner: entityID, Code: tags[i].Code, Rank: i + 1,
+				Score: tags[i].Score, Model: model, TaggedAt: now}).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Model(&Vector{}).Where("kind = ? AND owner = ? AND model = ?", KindEntity, entityID, model).
+			Update("tagged", true).Error
+	})
+}
+
+// EntityTopics returns an entity's topics, closest first.
+func (s *Store) EntityTopics(entityID uint) ([]EntityTopic, error) {
+	var rows []Topic
+	err := s.db.Where("kind = ? AND owner = ?", KindEntity, entityID).Order("rank").Find(&rows).Error
+	out := make([]EntityTopic, len(rows))
+	for i, r := range rows {
+		out[i] = EntityTopic{EntityID: r.Owner, Code: r.Code, Rank: r.Rank, Score: r.Score}
+	}
+	return out, err
+}
+
+// ReconcileEntities merges short-form entities into the full name they are
+// (step 5 of resolution): a one-word person, or an organisation whose key
+// is 2–6 letters, with a vector over mergeMinCount articles, is merged into
+// the one same-type entity it is a short form of whose vector is within
+// mergeMinCosine and closer than any other by mergeMinLead. It looks at up
+// to limit entities and returns the merges, dropped id to kept id.
+func (s *Store) ReconcileEntities(model string, limit int) (map[uint]uint, error) {
+	var shorts []Entity
+	err := s.db.Joins("JOIN vectors v ON v.kind = 'entity' AND v.owner = entities.id AND v.model = ? AND v.count >= ?", model, mergeMinCount).
+		Where(`(entities.type = 'PERSON' AND entities.key NOT LIKE '% %')
+			OR (entities.type IN ('ORG', 'MISC') AND entities.key NOT LIKE '% %' AND length(entities.key) BETWEEN 2 AND 6)`).
+		Order("entities.articles DESC").Limit(limit).Find(&shorts).Error
+	if err != nil {
+		return nil, err
+	}
+	merged := map[uint]uint{}
+	for _, sh := range shorts {
+		key := MatchKey(sh.Name, sh.Type)
+		var cands []EntityName
+		if err := s.db.Where("name = ? AND entity <> ? AND type = ?", key, sh.ID, sh.Type).Find(&cands).Error; err != nil {
+			return merged, err
+		}
+		var ids []uint
+		for _, c := range cands {
+			if _, gone := merged[c.EntityID]; !gone {
+				ids = append(ids, c.EntityID)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		var full []Entity
+		if err := s.db.Where("id IN ?", ids).Find(&full).Error; err != nil {
+			return merged, err
+		}
+		ids = ids[:0]
+		for _, f := range full {
+			if shortFor(key, MatchKey(f.Name, f.Type), f.Type) {
+				ids = append(ids, f.ID)
+			}
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		vecs, err := s.EntityVectors(model, append(ids, sh.ID))
+		if err != nil {
+			return merged, err
+		}
+		self := vecs[sh.ID]
+		best, second, bestID := -1.0, -1.0, uint(0)
+		for _, id := range ids {
+			v, ok := vecs[id]
+			if !ok {
+				continue
+			}
+			if sim := cosine(self, v); sim > best {
+				best, second, bestID = sim, best, id
+			} else if sim > second {
+				second = sim
+			}
+		}
+		if bestID == 0 || best < mergeMinCosine || best-second < mergeMinLead {
+			continue
+		}
+		switch err := s.MergeEntities(bestID, sh.ID); {
+		case err == nil:
+			merged[sh.ID] = bestID
+		case errors.Is(err, ErrDifferentEntities):
+		default:
+			return merged, err
+		}
+	}
+	return merged, nil
+}

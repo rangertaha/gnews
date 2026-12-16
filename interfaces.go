@@ -56,6 +56,8 @@ type Metadata struct {
 	Canonical    string
 	Favicon      string
 	SiteName     string
+	Publisher    string   // JSON-LD publisher.name, else og:site_name, else the domain
+	OrgAuthors   []string // bylines naming an organisation
 	Tags         []string
 	MetaImage    string            // og:image / twitter:image
 	Type         string            // og:type, e.g. "article"
@@ -103,6 +105,9 @@ type Entity struct {
 	Text  string `json:"text"`
 	Type  string `json:"type"` // PERSON, ORG, LOCATION, or MISC
 	Count int    `json:"count"`
+	// Role is "author" for a byline, "publisher" for who published the
+	// article, and empty for a name the text mentions.
+	Role string `json:"role,omitempty"`
 }
 
 // EntityRecognizer extracts named entities (people, organizations, places) from

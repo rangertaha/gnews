@@ -51,7 +51,7 @@ var ErrTrainingFull = errors.New("store: enough unlabelled training pages")
 // maxUnlabeled unlabelled pages are waiting (then ErrTrainingFull).
 func (s *Store) KeepTrainingPage(url, lang, reason, html, extracted string, maxUnlabeled int) error {
 	var waiting int64
-	if err := s.db.Model(&TrainingPage{}).Where("labeled_at IS NULL").Count(&waiting).Error; err != nil {
+	if err := s.db.Model(&TrainingPage{}).Where("labeled IS NULL").Count(&waiting).Error; err != nil {
 		return err
 	}
 	if int(waiting) >= maxUnlabeled {
@@ -103,9 +103,9 @@ func (s *Store) KeepLabeledPage(url, lang, reason, html, label, by string, at ti
 func (s *Store) TrainingPages(labeled bool, limit int) ([]TrainingPage, error) {
 	q := s.db.Order("id")
 	if labeled {
-		q = q.Where("labeled_at IS NOT NULL")
+		q = q.Where("labeled IS NOT NULL")
 	} else {
-		q = q.Where("labeled_at IS NULL")
+		q = q.Where("labeled IS NULL")
 	}
 	if limit > 0 {
 		q = q.Limit(limit)
@@ -127,7 +127,7 @@ func (s *Store) GetTrainingPage(id uint) (*TrainingPage, error) {
 // LabelTrainingPage records a page's article text, or that it has none.
 func (s *Store) LabelTrainingPage(id uint, text string, notArticle bool, by string, at time.Time) error {
 	res := s.db.Model(&TrainingPage{}).Where("id = ?", id).Updates(map[string]any{
-		"label": text, "not_article": notArticle, "labeled_by": by, "labeled_at": at})
+		"label": text, "rejected": notArticle, "labeler": by, "labeled": at})
 	if res.Error != nil {
 		return res.Error
 	}
@@ -139,9 +139,9 @@ func (s *Store) LabelTrainingPage(id uint, text string, notArticle bool, by stri
 
 // TrainingCounts returns how many kept pages are labelled and unlabelled.
 func (s *Store) TrainingCounts() (labeled, unlabeled int64, err error) {
-	if err = s.db.Model(&TrainingPage{}).Where("labeled_at IS NOT NULL").Count(&labeled).Error; err != nil {
+	if err = s.db.Model(&TrainingPage{}).Where("labeled IS NOT NULL").Count(&labeled).Error; err != nil {
 		return
 	}
-	err = s.db.Model(&TrainingPage{}).Where("labeled_at IS NULL").Count(&unlabeled).Error
+	err = s.db.Model(&TrainingPage{}).Where("labeled IS NULL").Count(&unlabeled).Error
 	return
 }

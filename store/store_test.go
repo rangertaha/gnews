@@ -237,7 +237,7 @@ func TestFlagsAndSites(t *testing.T) {
 	}
 	got, _ := st.GetArticleByID(rec.ID)
 	if !got.Read || !got.Starred || !got.UpdatedAt.Equal(saved.UpdatedAt) {
-		t.Errorf("flags = %v %v, updated_at %v -> %v", got.Read, got.Starred, saved.UpdatedAt, got.UpdatedAt)
+		t.Errorf("flags = %v %v, updated %v -> %v", got.Read, got.Starred, saved.UpdatedAt, got.UpdatedAt)
 	}
 	// Saving the article again keeps the flags.
 	a.Title = "One, updated"

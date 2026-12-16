@@ -3,6 +3,16 @@
 ## [1.0.0] - Unreleased
 
 ### Added
+
+- Articles record their publisher (JSON-LD `publisher.name`, else
+  `og:site_name`, else the domain), and their authors and publisher become
+  entities with a role (`author`, `publisher`); a byline naming an
+  organisation, such as a wire agency, is an organisation.
+- Names resolve to unique entities: short forms, titles and accents join the
+  full name, candidates are scored on name, type and context (embeddings,
+  topics, co-mentions) and linked only with a clear lead. Short-name
+  entities are later merged into the full name their embeddings match.
+  Entities have vectors (the mean of their articles') and IPTC topics.
 - `feeds.urls` in the server config: feeds to check from the start, besides those found while crawling
 - Each site's request pace adapts (`politeness.adaptive`, default on): 429 and 503 double its delay (honouring `Retry-After`, up to 5 minutes), timeouts and other 5xx grow it by half, slow sites get one request per average response time over `per_host`, and healthy answers bring it back to `politeness.delay`. Library: `HostThrottle.Adaptive`, `Observe`, `ParseRetryAfter`
 - The server backs off when the machine runs short: under `load.min_free_memory_mb` of available memory (default the larger of 1.5 GB and a tenth of RAM) or over `load.max_load_per_core` (default 1.5), it halves the downloads, source crawls and overdue jobs at once; under half the memory floor it pauses new work until memory recovers. With room to spare and work waiting it grows past the configured numbers, up to `load.max_scale` times (default 4). Settings apply live; `newspaper_load_share`, `newspaper_load_pauses_total` and `newspaper_memory_available_bytes` show it at work
@@ -152,6 +162,15 @@
 - The API's `GetArticle` also finds an article by URL; `client.ArticleByURL` and `Pool.Lookup`
 - A benchmark history page in the docs, from past newspaper4k comparison runs
 - 14 more labelled comparison fixtures: Arc, Hearst and Next.js layouts, a paywalled teaser, a live blog, a ranked list, and Italian, Portuguese, Dutch, Polish, Russian, Japanese, Turkish and Swedish articles
+
+### Changed
+
+- Database tables and columns have one-word names, shared with newspaper-rs
+  (`mentions`, `names`, `topics`, `vectors`, `members`, `sites`, `runs`…;
+  `created`, `updated`, `published`…). Article, story and entity topics share
+  one `topics` table, and article, entity and topic embeddings one `vectors`
+  table. Older databases are renamed in place when opened. JSON output keeps
+  the newspaper4k field names.
 
 ### Fixed
 - A site retried after its start page failed lost the retry when the failed run was still finishing as the retry came due; it now tries again after the same wait

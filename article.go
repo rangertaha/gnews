@@ -93,6 +93,8 @@ type Article struct {
 	CanonicalURL string
 	Favicon      string
 	SiteName     string
+	Publisher    string   // JSON-LD publisher.name, else og:site_name, else the domain
+	OrgAuthors   []string // bylines naming an organisation (a wire agency, a desk)
 	Tags         []string
 	MetaImg      string            // og:image / twitter:image
 	MetaData     map[string]string // every named <meta> tag
@@ -257,6 +259,8 @@ func (a *Article) Parse() error {
 	a.CanonicalURL = md.Canonical
 	a.Favicon = md.Favicon
 	a.SiteName = md.SiteName
+	a.Publisher = md.Publisher
+	a.OrgAuthors = md.OrgAuthors
 	a.Tags = md.Tags
 	a.MetaImg = md.MetaImage
 	a.MetaData = md.Data
@@ -320,7 +324,11 @@ func (a *Article) NLP() error {
 		a.KeywordScores = ks.KeywordScores(a.Title, a.Text, a.Language, a.cfg.MaxKeywords)
 	}
 	a.Summary = truncate(a.cfg.summarizer().Summarize(a.Title, a.Text, a.Language, a.cfg.SummarySentences), a.cfg.MaxSummary)
-	a.Entities = a.cfg.entityRecognizer().Entities(a.Text, a.Language)
+	pub := a.Publisher
+	if pub == strings.TrimPrefix(urls.Host(a.URL), "www.") { // only the domain: not a name to record
+		pub = ""
+	}
+	a.Entities = WithBylines(a.cfg.entityRecognizer().Entities(a.Text, a.Language), a.Authors, a.OrgAuthors, pub)
 	return nil
 }
 
@@ -464,7 +472,7 @@ func (a *Article) Field(name string) any {
 }
 
 // MarshalJSON emits the JSONFields in order, then this library's extras:
-// keyword_scores and entities.
+// publisher, keyword_scores and entities.
 func (a *Article) MarshalJSON() ([]byte, error) {
 	var b strings.Builder
 	b.WriteByte('{')
@@ -488,6 +496,9 @@ func (a *Article) MarshalJSON() ([]byte, error) {
 		if err := write(f, a.Field(f)); err != nil {
 			return nil, err
 		}
+	}
+	if err := write("publisher", a.Publisher); err != nil {
+		return nil, err
 	}
 	scores := a.KeywordScores
 	if scores == nil {

@@ -38,7 +38,7 @@ func (s *Store) RecordMatches(a *Article, storyID uint, matches []Match, now tim
 		for _, m := range matches {
 			var seen int64
 			if storyID != 0 {
-				if err := tx.Model(&WatchMatch{}).Where("watch = ? AND story_id = ?", m.Watch, storyID).
+				if err := tx.Model(&WatchMatch{}).Where("watch = ? AND story = ?", m.Watch, storyID).
 					Count(&seen).Error; err != nil {
 					return err
 				}
@@ -74,7 +74,7 @@ func (s *Store) WatchStats() (map[string]WatchStats, error) {
 		N     int64
 		Last  string
 	}
-	err := s.db.Model(&WatchMatch{}).Select("watch, COUNT(*) AS n, MAX(matched_at) AS last").
+	err := s.db.Model(&WatchMatch{}).Select("watch, COUNT(*) AS n, MAX(matched) AS last").
 		Group("watch").Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -101,7 +101,7 @@ func (s *Store) ArticleWatches(ids []uint) (map[uint][]string, error) {
 		return out, nil
 	}
 	var rows []WatchMatch
-	if err := s.db.Select("watch, article_id").Where("article_id IN ?", ids).Order("watch").Find(&rows).Error; err != nil {
+	if err := s.db.Select("watch, article").Where("article IN ?", ids).Order("watch").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, r := range rows {

@@ -173,7 +173,7 @@ func (s *Store) ActivateCandidates(threshold int) ([]NewsSource, error) {
 	var picked []NewsSource
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("status = ? AND sent >= ?", SourceCandidate, threshold).
-			Order("sent DESC, first_seen").Find(&picked).Error; err != nil {
+			Order("sent DESC, first").Find(&picked).Error; err != nil {
 			return err
 		}
 		for i := range picked {
@@ -252,7 +252,7 @@ func (s *Store) SetNewsSourceStatus(domainOrURL, status string) (*NewsSource, er
 	}
 	site.Status = status
 	// A site made active is due at once.
-	return site, s.db.Model(site).Updates(map[string]any{"status": status, "next_crawl": nil}).Error
+	return site, s.db.Model(site).Updates(map[string]any{"status": status, "due": nil}).Error
 }
 
 // SetNewsSourceSchedule sets a site's own crawl schedule; "" for the shared
@@ -290,12 +290,12 @@ func (s *Store) MarkSourceCrawled(domain string, at time.Time, crawlErr string) 
 // skip (those being crawled); ErrNotFound if none is due. The sites table
 // is the queue: due ones only, highest score first, longest due first.
 func (s *Store) NextDueSource(now time.Time, skip []string) (*NewsSource, error) {
-	tx := s.db.Where("status = ? AND schedule = '' AND (next_crawl IS NULL OR next_crawl <= ?)", SourceActive, now)
+	tx := s.db.Where("status = ? AND schedule = '' AND (due IS NULL OR due <= ?)", SourceActive, now)
 	if len(skip) > 0 {
 		tx = tx.Where("domain NOT IN ?", skip)
 	}
 	var src NewsSource
-	err := tx.Order("score DESC").Order("next_crawl IS NOT NULL").Order("next_crawl").Order("domain").First(&src).Error
+	err := tx.Order("score DESC").Order("due IS NOT NULL").Order("due").Order("domain").First(&src).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -333,11 +333,11 @@ func (s *Store) RecordSourceCrawl(domain string, at time.Time, crawlErr string, 
 	src.Crawls++
 	src.Score = SourceScore(src)
 	set := map[string]any{
-		"last_crawl": at, "last_error": crawlErr, "crawls": src.Crawls, "saved_avg": src.SavedAvg,
-		"matched_avg": src.MatchedAvg, "reliability": src.Reliability, "score": src.Score,
+		"crawled": at, "error": crawlErr, "crawls": src.Crawls, "yield": src.SavedAvg,
+		"relevance": src.MatchedAvg, "reliability": src.Reliability, "score": src.Score,
 	}
 	if next != nil {
-		set["next_crawl"] = next(src)
+		set["due"] = next(src)
 	}
 	return s.db.Model(&NewsSource{}).Where("id = ?", src.ID).Updates(set).Error
 }

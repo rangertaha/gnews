@@ -37,18 +37,21 @@ var ErrNotFound = errors.New("store: not found")
 
 // Article is one stored article. List fields are kept as JSON.
 type Article struct {
-	ID            uint               `gorm:"primaryKey" json:"id"`
-	URL           string             `gorm:"uniqueIndex;not null" json:"url"`
-	CanonicalURL  string             `gorm:"index" json:"canonical_link"`
-	SourceURL     string             `json:"source_url"`
-	Site          string             `gorm:"index" json:"site"` // host, without www.
-	Title         string             `json:"title"`
-	Authors       []string           `gorm:"serializer:json" json:"authors"`
-	PublishDate   *time.Time         `gorm:"index" json:"publish_date"`
-	Language      string             `gorm:"index" json:"language"`
-	MetaLang      string             `json:"meta_lang"`
-	Description   string             `json:"meta_description"`
-	SiteName      string             `json:"meta_site_name"`
+	ID           uint       `gorm:"primaryKey" json:"id"`
+	URL          string     `gorm:"uniqueIndex;not null" json:"url"`
+	CanonicalURL string     `gorm:"index" json:"canonical_link"`
+	SourceURL    string     `json:"source_url"`
+	Site         string     `gorm:"index" json:"site"` // host, without www.
+	Title        string     `json:"title"`
+	Authors      []string   `gorm:"serializer:json" json:"authors"`
+	PublishDate  *time.Time `gorm:"index" json:"publish_date"`
+	Language     string     `gorm:"index" json:"language"`
+	MetaLang     string     `json:"meta_lang"`
+	Description  string     `json:"meta_description"`
+	SiteName     string     `json:"meta_site_name"`
+	// Publisher is who published it: JSON-LD publisher.name, else
+	// og:site_name, else the domain.
+	Publisher     string             `gorm:"index" json:"publisher"`
 	Favicon       string             `json:"meta_favicon"`
 	TopImage      string             `json:"top_image"`
 	MetaImg       string             `json:"meta_img"`
@@ -119,7 +122,7 @@ func Open(path string) (*Store, error) {
 	var db *gorm.DB
 	var err error
 	for attempt := 1; attempt <= 20; attempt++ {
-		if db, err = gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Discard}); err == nil || !transient(err) {
+		if db, err = gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Discard, NamingStrategy: namer{}}); err == nil || !transient(err) {
 			break
 		}
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
@@ -148,7 +151,13 @@ func Open(path string) (*Store, error) {
 func migrate(db *gorm.DB) error {
 	var err error
 	for attempt := 1; attempt <= 20; attempt++ {
-		if err = db.AutoMigrate(&Article{}, &Source{}, &JobRun{}, &FetchFailure{}, &HostBlock{}, &NewsSource{}, &SourceHit{}, &WatchMatch{}, &Model{}, &TrainingPage{}, &Feed{}, &Story{}, &StorySource{}, &ArticleVector{}, &ArticleTopic{}, &TopicVector{}, &StoryTopic{}, &Entity{}, &ArticleEntity{}, &WatchDef{}, &ConfigOverride{}); err == nil {
+		if err = renameLegacy(db); err != nil && !transient(err) {
+			return err
+		}
+		if err = db.AutoMigrate(&Article{}, &Source{}, &JobRun{}, &FetchFailure{}, &HostBlock{}, &NewsSource{}, &SourceHit{}, &WatchMatch{}, &Model{}, &TrainingPage{}, &Feed{}, &Story{}, &StorySource{}, &Topic{}, &Vector{}, &Entity{}, &EntityName{}, &ArticleEntity{}, &WatchDef{}, &ConfigOverride{}); err == nil {
+			if err := mergeLegacyTopics(db); err != nil {
+				return err
+			}
 			// Sites added before they were ranked start at the unranked score.
 			return db.Model(&NewsSource{}).Where("crawls = 0 AND score = 0").Update("score", unrankedScore).Error
 		} else if !transient(err) {
@@ -185,7 +194,7 @@ func FromArticle(a *newspaper.Article) *Article {
 	r := &Article{
 		URL: a.URL, CanonicalURL: a.CanonicalURL, SourceURL: a.SourceURL, Site: site(a.URL),
 		Title: a.Title, Authors: a.Authors, Language: a.Language, MetaLang: a.MetaLang,
-		Description: a.Description, SiteName: a.SiteName, Favicon: a.Favicon,
+		Description: a.Description, SiteName: a.SiteName, Publisher: a.Publisher, Favicon: a.Favicon,
 		TopImage: a.TopImage, MetaImg: a.MetaImg, ReadMoreLink: a.ReadMoreLink,
 		Images: a.Images, Movies: a.Movies, Tags: a.Tags, MetaKeywords: a.MetaKeywords,
 		Keywords: a.Keywords, KeywordScores: a.KeywordScores, Entities: a.Entities,
@@ -206,7 +215,7 @@ func (r *Article) Newspaper() *newspaper.Article {
 	a := newspaper.NewArticle(r.URL)
 	a.CanonicalURL, a.SourceURL, a.ReadMoreLink = r.CanonicalURL, r.SourceURL, r.ReadMoreLink
 	a.Title, a.Authors, a.Language, a.MetaLang = r.Title, r.Authors, r.Language, r.MetaLang
-	a.Description, a.SiteName, a.Favicon = r.Description, r.SiteName, r.Favicon
+	a.Description, a.SiteName, a.Publisher, a.Favicon = r.Description, r.SiteName, r.Publisher, r.Favicon
 	a.TopImage, a.MetaImg, a.Images, a.Movies = r.TopImage, r.MetaImg, r.Images, r.Movies
 	a.Tags, a.MetaKeywords, a.Keywords, a.KeywordScores = r.Tags, r.MetaKeywords, r.Keywords, r.KeywordScores
 	a.Entities, a.Summary, a.Text, a.ArticleHTML = r.Entities, r.Summary, r.Text, r.ArticleHTML
@@ -251,11 +260,11 @@ func (s *Store) upsertArticles(recs []*Article) error {
 
 // articleColumns are updated when an article is saved again.
 var articleColumns = []string{
-	"canonical_url", "source_url", "site", "title", "authors", "publish_date", "language",
-	"meta_lang", "description", "site_name", "favicon", "top_image", "meta_img",
-	"read_more_link", "images", "movies", "tags", "meta_keywords", "keywords",
-	"keyword_scores", "entities", "summary", "text", "article_html", "word_count",
-	"fingerprint", "updated_at",
+	"canonical", "origin", "site", "title", "authors", "published", "language",
+	"declared", "description", "brand", "publisher", "favicon", "image", "thumbnail",
+	"more", "images", "movies", "tags", "keys", "keywords",
+	"weights", "entities", "summary", "text", "html", "words",
+	"fingerprint", "updated",
 }
 
 // SaveSource inserts or updates a crawled site.
@@ -268,7 +277,7 @@ func (s *Store) SaveSource(src *newspaper.Source) (*Source, error) {
 	err := s.db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "url"}},
 		DoUpdates: clause.AssignmentColumns([]string{"domain", "brand", "description", "favicon",
-			"logo_url", "categories", "feeds", "article_urls", "article_count", "updated_at"}),
+			"logo", "categories", "feeds", "links", "count", "updated"}),
 	}).Create(r).Error
 	return r, err
 }
@@ -279,7 +288,7 @@ func (s *Store) GetArticle(rawURL string) (*Article, error) {
 		return nil, ErrNotFound
 	}
 	var r Article
-	err := s.db.Where("url = ? OR canonical_url = ?", rawURL, rawURL).Order("updated_at DESC").First(&r).Error
+	err := s.db.Where("url = ? OR canonical = ?", rawURL, rawURL).Order("updated DESC").First(&r).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -313,9 +322,9 @@ func (s *Store) ListArticles(q Query) ([]Article, error) {
 	tx := s.filter(q)
 	switch q.Order {
 	case "", "published":
-		tx = tx.Order("publish_date IS NULL, publish_date DESC, updated_at DESC")
+		tx = tx.Order("published IS NULL, published DESC, updated DESC")
 	case "saved":
-		tx = tx.Order("updated_at DESC")
+		tx = tx.Order("updated DESC")
 	case "title":
 		tx = tx.Order("title COLLATE NOCASE")
 	default:
@@ -350,10 +359,10 @@ func (s *Store) filter(q Query) *gorm.DB {
 		tx = tx.Where("language = ?", strings.ToLower(q.Language))
 	}
 	if !q.Since.IsZero() {
-		tx = tx.Where("publish_date >= ?", q.Since.UTC())
+		tx = tx.Where("published >= ?", q.Since.UTC())
 	}
 	if !q.Until.IsZero() {
-		tx = tx.Where("publish_date < ?", q.Until.UTC())
+		tx = tx.Where("published < ?", q.Until.UTC())
 	}
 	if q.Unread {
 		tx = tx.Where("read = ?", false)
@@ -362,7 +371,7 @@ func (s *Store) filter(q Query) *gorm.DB {
 		tx = tx.Where("starred = ?", true)
 	}
 	if q.Watch != "" {
-		tx = tx.Where("id IN (SELECT article_id FROM watch_matches WHERE watch = ?)", q.Watch)
+		tx = tx.Where("id IN (SELECT article FROM matches WHERE watch = ?)", q.Watch)
 	}
 	if q.Entity != "" {
 		key, typ := ParseEntityQuery(q.Entity)
@@ -370,7 +379,7 @@ func (s *Store) filter(q Query) *gorm.DB {
 			typ = strings.ToUpper(q.EntityType)
 		}
 		cond, args := entityMatch(key, typ)
-		tx = tx.Where("id IN (SELECT ae.article_id FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE "+cond+")", args...)
+		tx = tx.Where("id IN (SELECT ae.article FROM mentions ae JOIN entities e ON e.id = ae.entity WHERE "+cond+")", args...)
 	}
 	for _, w := range strings.Fields(q.Search) {
 		like := "%" + escapeLike(w) + "%"
@@ -432,13 +441,16 @@ func (s *Store) DeleteArticleByID(id uint) (bool, error) {
 			return err
 		}
 		var stories []uint
-		if err := tx.Model(&StorySource{}).Where("article_id = ?", id).Pluck("story_id", &stories).Error; err != nil {
+		if err := tx.Model(&StorySource{}).Where("article = ?", id).Pluck("story", &stories).Error; err != nil {
 			return err
 		}
-		for _, m := range []any{&WatchMatch{}, &StorySource{}, &ArticleVector{}, &ArticleTopic{}} {
-			if err := tx.Where("article_id = ?", id).Delete(m).Error; err != nil {
+		for _, m := range []any{&WatchMatch{}, &StorySource{}} {
+			if err := tx.Where("article = ?", id).Delete(m).Error; err != nil {
 				return err
 			}
+		}
+		if err := deleteOwned(tx, KindArticle, id); err != nil {
+			return err
 		}
 		res := tx.Delete(&Article{}, id)
 		n = res.RowsAffected
@@ -447,7 +459,7 @@ func (s *Store) DeleteArticleByID(id uint) (bool, error) {
 		}
 		for _, st := range stories {
 			var left int64
-			if err := tx.Model(&StorySource{}).Where("story_id = ?", st).Count(&left).Error; err != nil {
+			if err := tx.Model(&StorySource{}).Where("story = ?", st).Count(&left).Error; err != nil {
 				return err
 			}
 			if left == 0 {
@@ -484,7 +496,7 @@ func (s *Store) Sites() ([]SiteSummary, error) {
 	var rows []row
 	err := s.db.Model(&Article{}).
 		Select("site, COUNT(*) AS articles, SUM(CASE WHEN read THEN 0 ELSE 1 END) AS unread, " +
-			"MAX(COALESCE(publish_date, updated_at)) AS latest").
+			"MAX(COALESCE(published, updated)) AS latest").
 		Group("site").Order("latest DESC, site").Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -509,7 +521,7 @@ func parseTime(s string) time.Time {
 // ListSources returns the crawled sites, most recently updated first.
 func (s *Store) ListSources() ([]Source, error) {
 	var out []Source
-	return out, s.db.Order("updated_at DESC").Find(&out).Error
+	return out, s.db.Order("updated DESC").Find(&out).Error
 }
 
 // SiteCount is the number of stored articles from one site.
@@ -551,14 +563,14 @@ func site(rawURL string) string {
 // cutoff, oldest first: those an article TTL removes. keepStarred and
 // keepMatched leave out starred articles and those a watch matched.
 func (s *Store) ExpiredArticles(cutoff time.Time, keepStarred, keepMatched bool, limit int) ([]uint, error) {
-	q := s.db.Model(&Article{}).Where("created_at < ?", cutoff)
+	q := s.db.Model(&Article{}).Where("created < ?", cutoff)
 	if keepStarred {
 		q = q.Where("starred = ?", false)
 	}
 	if keepMatched {
-		q = q.Where("id NOT IN (?)", s.db.Model(&WatchMatch{}).Select("article_id"))
+		q = q.Where("id NOT IN (?)", s.db.Model(&WatchMatch{}).Select("article"))
 	}
 	var ids []uint
-	err := q.Order("created_at, id").Limit(limit).Pluck("id", &ids).Error
+	err := q.Order("created, id").Limit(limit).Pluck("id", &ids).Error
 	return ids, err
 }

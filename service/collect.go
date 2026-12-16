@@ -114,7 +114,7 @@ func (s *Service) Fetch(ctx context.Context, rawURL string, nlp bool) (*store.Ar
 	if err := s.store.ClearFailure(a.URL); err != nil {
 		s.log.Warn("cannot clear failure", "url", a.URL, "err", err)
 	}
-	if _, err := s.recordSites("", []ArticleLink{{URL: a.URL, Publisher: a.SiteName}}); err != nil {
+	if _, err := s.recordSites("", []ArticleLink{{URL: a.URL, Publisher: a.Publisher}}); err != nil {
 		s.log.Warn("cannot record the article's source", "url", a.URL, "err", err)
 	}
 	return s.store.GetArticle(a.URL)

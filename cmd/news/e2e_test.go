@@ -84,7 +84,7 @@ func TestArticleJSONMatchesNewspaper4kSchema(t *testing.T) {
 			}
 		}
 	}
-	want := append(append([]string{}, newspaper.JSONFields...), "keyword_scores", "entities")
+	want := append(append([]string{}, newspaper.JSONFields...), "publisher", "keyword_scores", "entities")
 	if !reflect.DeepEqual(keys, want) {
 		t.Fatalf("keys =\n%v\nwant\n%v", keys, want)
 	}

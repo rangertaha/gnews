@@ -26,10 +26,14 @@ type Meta struct {
 	Canonical    string
 	Favicon      string
 	SiteName     string
-	Tags         []string
-	MetaImage    string            // og:image / twitter:image, resolved
-	Type         string            // og:type, e.g. "article"
-	Data         map[string]string // every <meta name|property=…> on the page
+	// Publisher is who publishes the page: JSON-LD publisher.name, else
+	// og:site_name, else the site's domain.
+	Publisher  string
+	OrgAuthors []string // bylines that name an organisation, from JSON-LD
+	Tags       []string
+	MetaImage  string            // og:image / twitter:image, resolved
+	Type       string            // og:type, e.g. "article"
+	Data       map[string]string // every <meta name|property=…> on the page
 }
 
 // ExtractMetadata recovers structured fields from doc. For each field it tries
@@ -59,6 +63,14 @@ func ExtractMetadata(doc *goquery.Document, pageURL string) Meta {
 	if m.Description == "" {
 		m.Description = ld.Description
 	}
+	m.Publisher = NormalizeWS(ld.Publisher)
+	if m.Publisher == "" {
+		m.Publisher = m.SiteName
+	}
+	if m.Publisher == "" {
+		m.Publisher = strings.TrimPrefix(urls.Host(pageURL), "www.")
+	}
+	m.OrgAuthors = ld.OrgAuthors
 	return m
 }
 

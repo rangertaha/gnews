@@ -6,9 +6,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // Entity is one distinct named entity across saved articles: a person,
@@ -80,6 +77,9 @@ type ArticleEntity struct {
 	ArticleID uint `gorm:"primaryKey;autoIncrement:false" json:"article_id"`
 	EntityID  uint `gorm:"primaryKey;autoIncrement:false;index" json:"entity_id"`
 	Mentions  int  `json:"mentions"`
+	// Role is "author" or "publisher" when the entity is the article's
+	// byline or publisher, empty for a name its text mentions.
+	Role string `gorm:"index" json:"role,omitempty"`
 }
 
 // leadWords are sentence words the recognizer sometimes keeps at the start
@@ -114,65 +114,6 @@ func CleanEntity(name, typ string) (string, bool) {
 	return s, true
 }
 
-// indexEntities replaces the entity links of saved articles with the
-// entities they carry, and updates the entities' counts.
-func indexEntities(tx *gorm.DB, recs []*Article, now time.Time) error {
-	for _, a := range recs {
-		if a.ID == 0 {
-			continue
-		}
-		var old []ArticleEntity
-		if err := tx.Where("article_id = ?", a.ID).Find(&old).Error; err != nil {
-			return err
-		}
-		for _, o := range old {
-			if err := tx.Model(&Entity{}).Where("id = ?", o.EntityID).Updates(map[string]any{
-				"articles": gorm.Expr("MAX(articles - 1, 0)"), "mentions": gorm.Expr("MAX(mentions - ?, 0)", o.Mentions),
-			}).Error; err != nil {
-				return err
-			}
-		}
-		if err := tx.Where("article_id = ?", a.ID).Delete(&ArticleEntity{}).Error; err != nil {
-			return err
-		}
-		seen := map[uint]int{}
-		for _, e := range a.Entities {
-			name, ok := CleanEntity(e.Text, e.Type)
-			if !ok {
-				continue
-			}
-			key := EntityKey(name)
-			if key == "" {
-				continue
-			}
-			ent := Entity{Type: e.Type, Key: key, Name: name, FirstSeen: UTCTime{now}, LastSeen: UTCTime{now}}
-			if err := tx.Clauses(clause.OnConflict{
-				Columns:   []clause.Column{{Name: "type"}, {Name: "key"}},
-				DoUpdates: clause.Assignments(map[string]any{"name": name, "last_seen": UTCTime{now}}),
-			}).Create(&ent).Error; err != nil {
-				return err
-			}
-			if ent.ID == 0 {
-				if err := tx.Where("type = ? AND key = ?", ent.Type, ent.Key).First(&ent).Error; err != nil {
-					return err
-				}
-			}
-			seen[ent.ID] += max(e.Count, 1)
-		}
-		for id, n := range seen {
-			if err := tx.Create(&ArticleEntity{ArticleID: a.ID, EntityID: id, Mentions: n}).Error; err != nil {
-				return err
-			}
-			if err := tx.Model(&Entity{}).Where("id = ?", id).Updates(map[string]any{
-				"articles": gorm.Expr("articles + 1"), "mentions": gorm.Expr("mentions + ?", n),
-			}).Error; err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 // TopEntities returns up to limit entities of typ ("" for any) mentioned
 // in articles saved since since, most articles first.
 func (s *Store) TopEntities(typ string, since time.Time, limit int) ([]Entity, error) {
@@ -181,10 +122,10 @@ func (s *Store) TopEntities(typ string, since time.Time, limit int) ([]Entity, e
 	}
 	var out []Entity
 	q := s.db.Model(&Entity{}).
-		Select("entities.id, entities.type, entities.key, entities.name, COUNT(*) AS articles, SUM(ae.mentions) AS mentions, entities.first_seen, entities.last_seen").
-		Joins("JOIN article_entities ae ON ae.entity_id = entities.id").
-		Joins("JOIN articles a ON a.id = ae.article_id").
-		Where("julianday(a.created_at) >= julianday(?)", since).
+		Select("entities.id, entities.type, entities.key, entities.name, COUNT(*) AS articles, SUM(ae.count) AS mentions, entities.first, entities.last").
+		Joins("JOIN mentions ae ON ae.entity = entities.id").
+		Joins("JOIN articles a ON a.id = ae.article").
+		Where("julianday(a.created) >= julianday(?)", since).
 		Group("entities.id").Order("articles DESC, mentions DESC").Limit(limit)
 	if typ != "" {
 		q = q.Where("entities.type = ?", typ)
@@ -196,9 +137,9 @@ func (s *Store) TopEntities(typ string, since time.Time, limit int) ([]Entity, e
 // ArticleEntities returns the entities an article mentions, most first.
 func (s *Store) ArticleEntities(articleID uint) ([]Entity, error) {
 	var out []Entity
-	err := s.db.Model(&Entity{}).Select("entities.*, ae.mentions AS mentions").
-		Joins("JOIN article_entities ae ON ae.entity_id = entities.id").
-		Where("ae.article_id = ?", articleID).Order("ae.mentions DESC").Scan(&out).Error
+	err := s.db.Model(&Entity{}).Select("entities.*, ae.count AS mentions").
+		Joins("JOIN mentions ae ON ae.entity = entities.id").
+		Where("ae.article = ?", articleID).Order("ae.count DESC").Scan(&out).Error
 	return out, err
 }
 
@@ -210,10 +151,10 @@ func (s *Store) StoryEntities(storyID uint, limit int) ([]Entity, error) {
 	}
 	var out []Entity
 	err := s.db.Model(&Entity{}).
-		Select("entities.id, entities.type, entities.key, entities.name, COUNT(*) AS articles, SUM(ae.mentions) AS mentions, entities.first_seen, entities.last_seen").
-		Joins("JOIN article_entities ae ON ae.entity_id = entities.id").
-		Joins("JOIN story_sources ss ON ss.article_id = ae.article_id").
-		Where("ss.story_id = ?", storyID).
+		Select("entities.id, entities.type, entities.key, entities.name, COUNT(*) AS articles, SUM(ae.count) AS mentions, entities.first, entities.last").
+		Joins("JOIN mentions ae ON ae.entity = entities.id").
+		Joins("JOIN members ss ON ss.article = ae.article").
+		Where("ss.story = ?", storyID).
 		Group("entities.id").Order("articles DESC, mentions DESC").Limit(limit).Scan(&out).Error
 	return out, err
 }

@@ -85,6 +85,9 @@ func (s *Service) TagTopics(ctx context.Context, c *ollama.Client) (int, error) 
 	if err := s.tagStories(topics, vecs, since); err != nil {
 		return 0, err
 	}
+	if err := s.tagEntities(model, topics); err != nil {
+		return 0, err
+	}
 	ids, err := s.store.Untagged(model, since, 10000)
 	if err != nil || len(ids) == 0 {
 		return 0, err
@@ -197,6 +200,35 @@ func (s *Service) tagStories(topics map[string][]float32, vecs map[uint][]float3
 			continue
 		}
 		if err := s.store.TagStory(id, TopTopics(Mean(group), topics, s.conf().Ollama.StoryTopics)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// tagEntities merges short-form entities into the full names their
+// vectors show they are, then gives entities whose vectors moved their
+// closest IPTC topics.
+func (s *Service) tagEntities(model string, topics map[string][]float32) error {
+	merged, err := s.store.ReconcileEntities(model, 500)
+	if err != nil {
+		return err
+	}
+	if len(merged) > 0 {
+		s.log.Info("merged short-form entities", "merges", len(merged))
+	}
+	vecs, err := s.store.UntaggedEntities(model, 1000)
+	if err != nil {
+		return err
+	}
+	n := s.conf().Ollama.StoryTopics
+	for id, v := range vecs {
+		top := TopTopics(v, topics, n)
+		tags := make([]store.EntityTopic, len(top))
+		for i, t := range top {
+			tags[i] = store.EntityTopic{Code: t.Code, Score: t.Score}
+		}
+		if err := s.store.TagEntity(id, model, tags); err != nil {
 			return err
 		}
 	}

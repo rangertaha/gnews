@@ -54,14 +54,6 @@ type StorySource struct {
 	Title     string `json:"title"`
 }
 
-// ArticleVector is an article's embedding: what stories are grouped by.
-type ArticleVector struct {
-	ArticleID uint      `gorm:"primaryKey;autoIncrement:false" json:"article_id"`
-	Model     string    `gorm:"primaryKey" json:"model"`
-	Vector    []byte    `json:"-"` // little-endian float32s
-	CreatedAt time.Time `gorm:"index" json:"created_at"`
-}
-
 // EncodeVector packs v as little-endian float32s.
 func EncodeVector(v []float32) []byte {
 	b := make([]byte, 4*len(v))
@@ -81,32 +73,46 @@ func DecodeVector(b []byte) []float32 {
 }
 
 // SaveVector stores (or replaces) an article's embedding under model.
+// The first embedding of an article under a model is also folded into
+// the vectors of the entities it mentions.
 func (s *Store) SaveVector(articleID uint, model string, v []float32, now time.Time) error {
-	return s.db.Clauses(clause.OnConflict{UpdateAll: true}).
-		Create(&ArticleVector{ArticleID: articleID, Model: model, Vector: EncodeVector(v), CreatedAt: now}).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		var n int64
+		if err := tx.Model(&Vector{}).Where("kind = ? AND owner = ? AND model = ?", KindArticle, articleID, model).Count(&n).Error; err != nil {
+			return err
+		}
+		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).
+			Create(&Vector{Kind: KindArticle, Owner: articleID, Model: model, Vector: EncodeVector(v), Count: 1, UpdatedAt: now.UTC()}).Error; err != nil {
+			return err
+		}
+		if n > 0 {
+			return nil
+		}
+		return addToEntityVectors(tx, articleID, model, v, now)
+	})
 }
 
 // Unembedded returns up to limit articles saved since since that have no
 // embedding under model, newest first.
 func (s *Store) Unembedded(model string, since time.Time, limit int) ([]Article, error) {
 	var out []Article
-	err := s.db.Select("id", "url", "site", "title", "description", "text", "language", "publish_date", "created_at").
-		Where("julianday(created_at) >= julianday(?)", since).
-		Where("NOT EXISTS (SELECT 1 FROM article_vectors v WHERE v.article_id = articles.id AND v.model = ?)", model).
-		Order("created_at DESC").Limit(limit).Find(&out).Error
+	err := s.db.Select("id", "url", "site", "title", "description", "text", "language", "published", "created").
+		Where("julianday(created) >= julianday(?)", since).
+		Where("NOT EXISTS (SELECT 1 FROM vectors v WHERE v.kind = 'article' AND v.owner = articles.id AND v.model = ?)", model).
+		Order("created DESC").Limit(limit).Find(&out).Error
 	return out, err
 }
 
 // VectorsSince returns the embeddings under model of the articles saved
 // since since, by article id.
 func (s *Store) VectorsSince(model string, since time.Time) (map[uint][]float32, error) {
-	var rows []ArticleVector
-	err := s.db.Joins("JOIN articles ON articles.id = article_vectors.article_id").
-		Where("article_vectors.model = ? AND julianday(articles.created_at) >= julianday(?)", model, since).
+	var rows []Vector
+	err := s.db.Joins("JOIN articles ON articles.id = vectors.owner").
+		Where("vectors.kind = ? AND vectors.model = ? AND julianday(articles.created) >= julianday(?)", KindArticle, model, since).
 		Find(&rows).Error
 	out := make(map[uint][]float32, len(rows))
 	for _, r := range rows {
-		out[r.ArticleID] = DecodeVector(r.Vector)
+		out[r.Owner] = DecodeVector(r.Vector)
 	}
 	return out, err
 }
@@ -130,8 +136,8 @@ func (s *Store) SaveStory(st *Story, sources []Article) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if st.ID == 0 {
 			var row struct{ StoryID uint }
-			err := tx.Model(&StorySource{}).Select("story_id, COUNT(*) AS n").Where("article_id IN ?", ids).
-				Group("story_id").Order("n DESC, story_id").Limit(1).Scan(&row).Error
+			err := tx.Model(&StorySource{}).Select("story, COUNT(*) AS n").Where("article IN ?", ids).
+				Group("story").Order("n DESC, story").Limit(1).Scan(&row).Error
 			if err != nil {
 				return err
 			}
@@ -144,7 +150,7 @@ func (s *Store) SaveStory(st *Story, sources []Article) error {
 		} else {
 			// Writing over an existing story: only what the writer sets, so
 			// its creation time and metrics stay.
-			cols := []string{"title", "body", "model", "prompt", "unsupported", "flagged", "updated_at"}
+			cols := []string{"title", "body", "model", "prompt", "unsupported", "flagged", "updated"}
 			if st.Language != "" {
 				cols = append(cols, "language")
 			}
@@ -155,11 +161,11 @@ func (s *Store) SaveStory(st *Story, sources []Article) error {
 		}
 		// The stories the sources leave.
 		var others []uint
-		if err := tx.Model(&StorySource{}).Distinct().Where("article_id IN ? AND story_id <> ?", ids, st.ID).
-			Pluck("story_id", &others).Error; err != nil {
+		if err := tx.Model(&StorySource{}).Distinct().Where("article IN ? AND story <> ?", ids, st.ID).
+			Pluck("story", &others).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("story_id = ? OR article_id IN ?", st.ID, ids).Delete(&StorySource{}).Error; err != nil {
+		if err := tx.Where("story = ? OR article IN ?", st.ID, ids).Delete(&StorySource{}).Error; err != nil {
 			return err
 		}
 		links := make([]StorySource, len(sources))
@@ -169,12 +175,12 @@ func (s *Store) SaveStory(st *Story, sources []Article) error {
 		if err := tx.Create(&links).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&WatchMatch{}).Where("article_id IN ?", ids).Update("story_id", st.ID).Error; err != nil {
+		if err := tx.Model(&WatchMatch{}).Where("article IN ?", ids).Update("story", st.ID).Error; err != nil {
 			return err
 		}
 		for _, o := range others {
 			var n int64
-			if err := tx.Model(&StorySource{}).Where("story_id = ?", o).Count(&n).Error; err != nil {
+			if err := tx.Model(&StorySource{}).Where("story = ?", o).Count(&n).Error; err != nil {
 				return err
 			}
 			if n == 0 {
@@ -202,8 +208,8 @@ func (s *Store) StoryFor(articleIDs []uint) (*Story, error) {
 		StoryID uint
 		N       int
 	}
-	err := s.db.Model(&StorySource{}).Select("story_id, COUNT(*) AS n").
-		Where("article_id IN ?", articleIDs).Group("story_id").Order("n DESC").Limit(1).Scan(&row).Error
+	err := s.db.Model(&StorySource{}).Select("story, COUNT(*) AS n").
+		Where("article IN ?", articleIDs).Group("story").Order("n DESC").Limit(1).Scan(&row).Error
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +232,7 @@ func (s *Store) GetStory(id uint) (*Story, error) {
 // StorySources returns the articles a story summarises, as linked.
 func (s *Store) StorySources(id uint) ([]StorySource, error) {
 	var out []StorySource
-	err := s.db.Where("story_id = ?", id).Order("article_id").Find(&out).Error
+	err := s.db.Where("story = ?", id).Order("article").Find(&out).Error
 	return out, err
 }
 
@@ -236,7 +242,7 @@ func (s *Store) ListStories(limit, offset int) ([]Story, error) {
 		limit = 50
 	}
 	var out []Story
-	err := s.db.Order("updated_at DESC").Limit(limit).Offset(offset).Find(&out).Error
+	err := s.db.Order("updated DESC").Limit(limit).Offset(offset).Find(&out).Error
 	return out, err
 }
 
@@ -249,13 +255,13 @@ func (s *Store) DeleteStory(id uint) error {
 }
 
 func deleteStory(tx *gorm.DB, id uint) error {
-	if err := tx.Where("story_id = ?", id).Delete(&StorySource{}).Error; err != nil {
+	if err := tx.Where("story = ?", id).Delete(&StorySource{}).Error; err != nil {
 		return err
 	}
-	if err := tx.Where("story_id = ?", id).Delete(&StoryTopic{}).Error; err != nil {
+	if err := deleteOwned(tx, KindStory, id); err != nil {
 		return err
 	}
-	if err := tx.Model(&WatchMatch{}).Where("story_id = ?", id).Update("story_id", 0).Error; err != nil {
+	if err := tx.Model(&WatchMatch{}).Where("story = ?", id).Update("story", 0).Error; err != nil {
 		return err
 	}
 	res := tx.Delete(&Story{}, id)
@@ -316,12 +322,12 @@ func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
 	var id uint
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var link StorySource
-		err := tx.Where("article_id = ?", a.ID).First(&link).Error
+		err := tx.Where("article = ?", a.ID).First(&link).Error
 		if err == nil {
 			// Already in a story; the article may have changed (text, date,
 			// language), so its story's metrics are recomputed.
 			id = link.StoryID
-			if err := tx.Model(&StorySource{}).Where("article_id = ?", a.ID).
+			if err := tx.Model(&StorySource{}).Where("article = ?", a.ID).
 				Updates(map[string]any{"title": a.Title, "site": a.Site}).Error; err != nil {
 				return err
 			}
@@ -335,10 +341,10 @@ func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
 		bestScore := sameTitle
 		if len(words) > 0 {
 			var cands []StorySource
-			err := tx.Model(&StorySource{}).Select("story_sources.story_id, story_sources.title").
-				Joins("JOIN stories ON stories.id = story_sources.story_id").
-				Where("stories.last_seen >= ? AND stories.first_seen <= ?", at.Add(-storyWindow).UTC(), at.Add(storyWindow).UTC()).
-				Order("stories.last_seen DESC").Limit(5000).Find(&cands).Error
+			err := tx.Model(&StorySource{}).Select("members.story, members.title").
+				Joins("JOIN stories ON stories.id = members.story").
+				Where("stories.last >= ? AND stories.first <= ?", at.Add(-storyWindow).UTC(), at.Add(storyWindow).UTC()).
+				Order("stories.last DESC").Limit(5000).Find(&cands).Error
 			if err != nil {
 				return err
 			}
@@ -376,10 +382,10 @@ func refreshStory(tx *gorm.DB, id uint, now time.Time) error {
 	err := tx.Raw(`SELECT COUNT(*) AS sources,
 			COUNT(DISTINCT a.site) AS sites,
 			COUNT(DISTINCT NULLIF(a.language, '')) AS languages,
-			COALESCE(SUM(a.word_count), 0) AS words,
-			(SELECT COUNT(*) FROM watch_matches w WHERE w.story_id = ?) AS matches
-		FROM story_sources s JOIN articles a ON a.id = s.article_id
-		WHERE s.story_id = ?`, id, id).Scan(&m).Error
+			COALESCE(SUM(a.words), 0) AS words,
+			(SELECT COUNT(*) FROM matches w WHERE w.story = ?) AS matches
+		FROM members s JOIN articles a ON a.id = s.article
+		WHERE s.story = ?`, id, id).Scan(&m).Error
 	if err != nil {
 		return err
 	}
@@ -389,8 +395,8 @@ func refreshStory(tx *gorm.DB, id uint, now time.Time) error {
 		PublishDate *time.Time
 		CreatedAt   time.Time
 	}
-	err = tx.Table("story_sources s").Select("a.publish_date, a.created_at").
-		Joins("JOIN articles a ON a.id = s.article_id").Where("s.story_id = ?", id).Scan(&times).Error
+	err = tx.Table("members s").Select("a.published, a.created").
+		Joins("JOIN articles a ON a.id = s.article").Where("s.story = ?", id).Scan(&times).Error
 	if err != nil {
 		return err
 	}
@@ -413,7 +419,7 @@ func refreshStory(tx *gorm.DB, id uint, now time.Time) error {
 	rate := float64(m.Sources) / math.Max(last.Sub(first).Hours(), 1)
 	return tx.Model(&Story{}).Where("id = ?", id).Updates(map[string]any{
 		"sources": m.Sources, "sites": m.Sites, "languages": m.Languages, "words": m.Words,
-		"matches": m.Matches, "first_seen": first.UTC(), "last_seen": last.UTC(), "rate": rate, "updated_at": now,
+		"matches": m.Matches, "first": first.UTC(), "last": last.UTC(), "rate": rate, "updated": now,
 	}).Error
 }
 
@@ -442,30 +448,30 @@ func (s *Store) FindStories(q StoryQuery) ([]Story, error) {
 	tx := s.db.Model(&Story{})
 	for _, w := range strings.Fields(q.Search) {
 		like := "%" + escapeLike(w) + "%"
-		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR id IN (SELECT story_id FROM story_sources WHERE title LIKE ? ESCAPE '\'))`, like, like)
+		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR id IN (SELECT story FROM members WHERE title LIKE ? ESCAPE '\'))`, like, like)
 	}
 	if q.Entity != "" {
 		cond, args := entityMatch(ParseEntityQuery(q.Entity))
-		tx = tx.Where(`id IN (SELECT ss.story_id FROM story_sources ss
-			JOIN article_entities ae ON ae.article_id = ss.article_id
-			JOIN entities e ON e.id = ae.entity_id WHERE `+cond+")", args...)
+		tx = tx.Where(`id IN (SELECT ss.story FROM members ss
+			JOIN mentions ae ON ae.article = ss.article
+			JOIN entities e ON e.id = ae.entity WHERE `+cond+")", args...)
 	}
 	codes := q.TopicCodes
 	if q.Topic != "" && len(codes) == 0 {
 		codes = []string{q.Topic}
 	}
 	if len(codes) > 0 {
-		tx = tx.Where("id IN (SELECT story_id FROM story_topics WHERE code IN ?)", codes)
+		tx = tx.Where("id IN (SELECT owner FROM topics WHERE kind = 'story' AND code IN ?)", codes)
 	}
 	switch q.Watch {
 	case "":
 	case "*":
-		tx = tx.Where("id IN (SELECT story_id FROM watch_matches)")
+		tx = tx.Where("id IN (SELECT story FROM matches)")
 	default:
-		tx = tx.Where("id IN (SELECT story_id FROM watch_matches WHERE watch = ?)", q.Watch)
+		tx = tx.Where("id IN (SELECT story FROM matches WHERE watch = ?)", q.Watch)
 	}
 	if !q.Since.IsZero() {
-		tx = tx.Where("last_seen >= ?", q.Since.UTC())
+		tx = tx.Where("last >= ?", q.Since.UTC())
 	}
 	if q.MinSources > 1 {
 		tx = tx.Where("sources >= ?", q.MinSources)
@@ -475,13 +481,13 @@ func (s *Store) FindStories(q StoryQuery) ([]Story, error) {
 	}
 	switch q.Order {
 	case "sources":
-		tx = tx.Order("sources DESC, last_seen DESC")
+		tx = tx.Order("sources DESC, last DESC")
 	case "rate":
-		tx = tx.Order("rate DESC, last_seen DESC")
+		tx = tx.Order("rate DESC, last DESC")
 	case "sites":
-		tx = tx.Order("sites DESC, last_seen DESC")
+		tx = tx.Order("sites DESC, last DESC")
 	default:
-		tx = tx.Order("last_seen DESC")
+		tx = tx.Order("last DESC")
 	}
 	limit := q.Limit
 	if limit <= 0 {
@@ -490,20 +496,4 @@ func (s *Store) FindStories(q StoryQuery) ([]Story, error) {
 	var out []Story
 	err := tx.Order("id DESC").Limit(limit).Offset(q.Offset).Find(&out).Error
 	return out, err
-}
-
-// StoryTopicsFor returns each story's topics, closest first, by story id.
-func (s *Store) StoryTopicsFor(ids []uint) (map[uint][]StoryTopic, error) {
-	out := map[uint][]StoryTopic{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	var rows []StoryTopic
-	if err := s.db.Where("story_id IN ?", ids).Order("story_id, rank").Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	for _, r := range rows {
-		out[r.StoryID] = append(out[r.StoryID], r)
-	}
-	return out, nil
 }

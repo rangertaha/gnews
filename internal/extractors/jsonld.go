@@ -17,7 +17,9 @@ type ldArticle struct {
 	Authors       []string
 	Image         string
 	Description   string
-	Body          string // articleBody
+	Body          string   // articleBody
+	Publisher     string   // publisher.name
+	OrgAuthors    []string // authors that are organisations (a wire agency, a desk)
 }
 
 // articleTypes are the schema.org types treated as an article.
@@ -98,7 +100,48 @@ func toLDArticle(m map[string]any) ldArticle {
 		a.Headline = ldString(m["name"])
 	}
 	a.Authors = ldNames(m["author"])
+	a.OrgAuthors = ldOrgs(m["author"])
+	a.Publisher = ldOrgName(m["publisher"])
+	if a.Publisher == "" {
+		a.Publisher = ldOrgName(m["sourceOrganization"])
+	}
 	return a
+}
+
+// ldOrgName reads an organisation's name given as a string, an
+// Organization object, or a list of either (the first).
+func ldOrgName(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case map[string]any:
+		return ldString(x["name"])
+	case []any:
+		for _, it := range x {
+			if n := ldOrgName(it); n != "" {
+				return n
+			}
+		}
+	}
+	return ""
+}
+
+// ldOrgs reads the organisations among an article's authors.
+func ldOrgs(v any) []string {
+	var out []string
+	switch x := v.(type) {
+	case map[string]any:
+		if t := strings.ToLower(ldString(x["@type"])); t == "organization" || t == "newsmediaorganization" {
+			if n := ldString(x["name"]); n != "" {
+				out = append(out, n)
+			}
+		}
+	case []any:
+		for _, it := range x {
+			out = append(out, ldOrgs(it)...)
+		}
+	}
+	return out
 }
 
 func ldString(v any) string {

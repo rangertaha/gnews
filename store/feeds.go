@@ -94,7 +94,7 @@ func (s *Store) AddFeed(rawURL, schedule string, now time.Time) (*Feed, error) {
 	f := &Feed{URL: rawURL, Domain: feedDomain(rawURL), Status: FeedActive, Origin: "user", Schedule: schedule, NextCheck: now}
 	err := s.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "url"}},
-		DoUpdates: clause.Assignments(map[string]any{"status": FeedActive, "schedule": schedule, "next_check": now, "failures": 0}),
+		DoUpdates: clause.Assignments(map[string]any{"status": FeedActive, "schedule": schedule, "due": now, "failures": 0}),
 	}).Create(f).Error
 	if err != nil {
 		return nil, err
@@ -156,14 +156,14 @@ func (s *Store) FeedURLs(domain string) ([]string, error) {
 // overdue first.
 func (s *Store) DueFeeds(now time.Time, limit int) ([]Feed, error) {
 	var out []Feed
-	return out, s.db.Where("status = ? AND next_check <= ?", FeedActive, now).Order("next_check").Limit(limit).Find(&out).Error
+	return out, s.db.Where("status = ? AND due <= ?", FeedActive, now).Order("due").Limit(limit).Find(&out).Error
 }
 
 // SaveFeedCheck stores the outcome of a check: f as the checker updated it.
 func (s *Store) SaveFeedCheck(f *Feed) error {
 	return s.db.Model(&Feed{}).Where("id = ?", f.ID).Select(
-		"title", "kind", "status", "interval", "next_check", "last_check", "last_new", "e_tag", "last_modified",
-		"seen", "checks", "items", "failures", "failing_since", "last_error").Updates(f).Error
+		"title", "kind", "status", "interval", "due", "checked", "fresh", "etag", "modified",
+		"seen", "checks", "items", "failures", "failing", "error").Updates(f).Error
 }
 
 // UpdateFeed changes a feed's status and schedule; nil leaves either as it
@@ -173,13 +173,13 @@ func (s *Store) UpdateFeed(urlOrID string, status, schedule *string, now time.Ti
 	if err != nil {
 		return nil, err
 	}
-	set := map[string]any{"next_check": now}
+	set := map[string]any{"due": now}
 	if status != nil {
 		switch *status {
 		case FeedActive, FeedPaused:
 			set["status"] = *status
 			set["failures"] = 0
-			set["failing_since"] = nil
+			set["failing"] = nil
 		default:
 			return nil, errors.New("store: a feed's status is active or paused")
 		}

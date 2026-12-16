@@ -57,29 +57,80 @@ $ news db delete https://example.com/old-story
 
 ## Schema
 
-`articles`: `id`, `url` (unique), `canonical_url`, `source_url`, `title`,
-`authors` (JSON), `publish_date`, `language`, `meta_description`,
-`meta_keywords`, `tags`, `site_name`, `favicon`, `top_image`, `meta_img`,
-`images`, `movies`, `text`, `article_html`, `keywords`, `keyword_scores`,
-`summary`, `entities`, `word_count`, `fingerprint`, `created_at`, `updated_at`.
+Every table and column name is one word, shared with
+[newspaper-rs](https://github.com/rangertaha/newspaper-rs). Databases made
+before this naming are renamed in place the first time they are opened, with
+their data kept. JSON output keeps the newspaper4k field names
+(`canonical_link`, `meta_description`, …); only the database names are short.
 
-`sources`: `id`, `url` (unique), `domain`, `brand`, `description`, `favicon`,
-`logo_url`, `categories`, `feeds`, `article_count`, timestamps.
+`articles`: `id`, `url` (unique), `canonical`, `origin` (the page it was
+found on), `site`, `title`, `authors` (JSON), `publisher`, `brand`
+(`og:site_name`), `published`, `language`, `declared` (the language the page
+declares), `description`, `favicon`, `image`, `thumbnail`, `more` (read-more
+link), `images`, `movies`, `tags`, `keys` (meta keywords), `keywords`,
+`weights` (keyword scores), `entities` (JSON, as extracted), `summary`,
+`text`, `html`, `words`, `fingerprint`, `paywalled`, `read`, `starred`,
+`created`, `updated`.
 
-`entities` (one row per distinct named entity, the same schema
-[newspaper-rs](https://github.com/rangertaha/newspaper-rs) uses): `id`, `type`
-(`PERSON`, `ORG`, `LOCATION`, `MISC`), `key`, `name`, `title` (role or
-position), `description`, `aliases` (JSON array), `meta` (JSON object),
-`articles`, `mentions`, `first_seen`, `last_seen`; unique on `(type, key)`.
-`key` is the name lower-cased with dots dropped and every run of other
-punctuation or spacing made one space, so `U.S.` and `US` are one entity and
-`Jean-Luc Picard` is `jean luc picard`. Times are RFC 3339 UTC text, e.g.
-`2026-12-16T05:40:12Z`. Names are cleaned before saving: leading sentence
-words (`But`, `And`, `The`…) and possessive `'s` are stripped; placeholders,
-lower-case names and lone `MISC` words are dropped.
+`publisher` is who published the article: the JSON-LD `publisher.name`, else
+`og:site_name`, else the domain.
 
-`article_entities`: `article_id`, `entity_id`, `mentions`; one row per
-entity an article mentions.
+`entities`, one row per distinct named entity: `id`, `type` (`PERSON`, `ORG`,
+`LOCATION`, `MISC`), `key`, `name`, `title` (role or position),
+`description`, `aliases` (JSON array), `meta` (JSON object, e.g.
+`{"wikidata": "Q1340034"}`), `articles`, `mentions`, `first`, `last`; unique
+on `(type, key)`. `key` is the name lower-cased with dots dropped and every
+run of other punctuation or spacing made one space, so `U.S.` and `US` are one
+entity and `Jean-Luc Picard` is `jean luc picard`. Times are RFC 3339 UTC
+text. Names are cleaned before saving: leading sentence words (`But`, `And`,
+`The`…) and possessive `'s` are stripped; placeholders, lower-case names and
+lone `MISC` words are dropped.
+
+`mentions`: `article`, `entity`, `count`, `role`; one row per entity an
+article names. `role` is `author` for its byline (a person, or an
+organisation such as a wire agency), `publisher` for who published it, and
+empty for a name its text mentions.
+
+`names`: `name`, `entity`, `type`, `weight`, `articles`; every written form
+of an entity, used to resolve names to entities (below).
+
+`topics`: `kind` (`article`, `story`, `entity`), `owner` (its id), `code`
+(IPTC Media Topic), `rank`, `score`, `model`, `tagged`.
+
+`vectors`: `kind` (`article`, `entity`, `topic`), `owner`, `code` (for a
+topic), `model`, `vector` (little-endian float32s), `count`, `tagged`,
+`updated`. An entity's vector is the mean of its articles' embeddings.
+
+Other tables: `stories`, `members` (a story's articles), `feeds`, `sites`
+(the news sites a server crawls), `domains` (sites `build` has discovered),
+`watches`, `matches`, `runs`, `failures`, `blocks`, `hits`, `samples`,
+`models`, `settings`.
+
+### Resolving names to entities
+
+Each name an article writes is mapped to one entity, the same way in Go and
+Rust:
+
+1. Within the article, short forms join the full name they stand for:
+   "Biden" and "President Biden" join "Joe Biden", "WHO" joins "World Health
+   Organization". A short form that fits two names ("Smith" with "Anna
+   Smith" and "John Smith") stays apart. Titles are dropped and accents
+   folded for matching.
+2. The candidates are the entities that any of its forms has been used for
+   (`names`), with a compatible type.
+3. Each candidate scores *name weight × type factor × (0.5 + 0.5 × context)
+   + 0.05 × popularity*. The name weight is 1 for a name written in full and
+   0.7 for a short form. Context is the mean of what is known: how close the
+   article's embedding is to the entity's, how alike their topics are, and
+   how many of the article's other entities have appeared with it.
+4. The article's name links to the best candidate when it scores at least
+   0.6 and leads the next by 0.1, or when it is the same full name with the
+   same type. Otherwise a new entity is made, with its surname, initials or
+   acronym recorded as short forms.
+
+Later, once embeddings exist, a short-name entity ("Starmer") whose vector
+is clearly that of one full name it fits ("Keir Starmer") is merged into it.
+Entities with different Wikidata ids never merge.
 
 List fields are stored as JSON text, so SQLite's JSON functions work on them:
 

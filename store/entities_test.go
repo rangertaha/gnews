@@ -111,11 +111,11 @@ func TestEntityAliasesAndTimes(t *testing.T) {
 		t.Errorf("ORG:Thune matched a person")
 	}
 	var raw string
-	if err := s.db.Raw("SELECT first_seen FROM entities WHERE key = 'us'").Scan(&raw).Error; err != nil {
+	if err := s.db.Raw("SELECT first FROM entities WHERE key = 'us'").Scan(&raw).Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := time.Parse(UTCLayout, raw); err != nil || raw[len(raw)-1] != 'Z' {
-		t.Errorf("first_seen stored as %q", raw)
+		t.Errorf("first stored as %q", raw)
 	}
 }
 

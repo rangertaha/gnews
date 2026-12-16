@@ -106,6 +106,7 @@ type entityOut struct {
 	Text  string `json:"text"`
 	Type  string `json:"type"`
 	Count int    `json:"count"`
+	Role  string `json:"role,omitempty" jsonschema:"author for a byline, publisher for who published it, empty for a name the text mentions"`
 }
 
 type articleOut struct {

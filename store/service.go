@@ -75,8 +75,8 @@ func (s *Store) KnownURLs(urls []string) (map[string]bool, error) {
 	for i := 0; i < len(urls); i += batch {
 		part := urls[i:min(i+batch, len(urls))]
 		var rows []Article
-		err := s.db.Select("url", "canonical_url").
-			Where("url IN ? OR canonical_url IN ?", part, part).Find(&rows).Error
+		err := s.db.Select("url", "canonical").
+			Where("url IN ? OR canonical IN ?", part, part).Find(&rows).Error
 		if err != nil {
 			return nil, err
 		}
@@ -164,7 +164,7 @@ func (s *Store) ClearFailure(rawURL string) error {
 
 // ListFailures returns failures, most recent first.
 func (s *Store) ListFailures(limit int) ([]FetchFailure, error) {
-	tx := s.db.Order("updated_at DESC")
+	tx := s.db.Order("updated DESC")
 	if limit > 0 {
 		tx = tx.Limit(limit)
 	}
@@ -179,7 +179,7 @@ func (s *Store) BlockHost(host, protection string, until time.Time) error {
 		Columns: []clause.Column{{Name: "host"}},
 		DoUpdates: clause.Assignments(map[string]any{
 			"protection": protection, "until": until.UTC(),
-			"count": gorm.Expr("host_blocks.count + 1"), "updated_at": time.Now().UTC(),
+			"count": gorm.Expr("blocks.count + 1"), "updated": time.Now().UTC(),
 		}),
 	}).Create(&HostBlock{Host: host, Protection: protection, Until: until.UTC(), Count: 1}).Error
 }
