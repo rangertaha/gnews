@@ -116,7 +116,16 @@ type BodyContext struct {
 	InText  []bool // in the density heuristic's cleaned text
 	Density Result
 	Top     *html.Node // the density heuristic's top node, nil if none
+	// Marked is the element the page itself marks as the article's body
+	// (schema.org's articleBody, hAtom's entry-content, Blogger's
+	// post-body), nil if none.
+	Marked *html.Node
 }
+
+// markedBodySelector matches the elements pages mark as their article's
+// body, by schema.org, the hAtom microformat, or the blog platforms' own
+// class names.
+const markedBodySelector = `[itemprop="articleBody"], .entry-content, .post-body, .storycontent, .post-content, .article-body`
 
 // NewBodyContext segments doc and runs the density heuristic on it.
 func NewBodyContext(doc *goquery.Document, set *stopwords.Set, opts Options) BodyContext {
@@ -124,6 +133,7 @@ func NewBodyContext(doc *goquery.Document, set *stopwords.Set, opts Options) Bod
 	d := Density(doc, set, opts)
 	blocks := LeafBlocks(doc, set)
 	c := BodyContext{Blocks: blocks, InTop: make([]bool, len(blocks)), InText: make([]bool, len(blocks)), Density: d, Top: top}
+	c.Marked = markedBody(doc)
 	for i, b := range blocks {
 		if top != nil {
 			for n := nodeOf(b.Sel); n != nil; n = n.Parent {
@@ -297,6 +307,14 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 		probs[i] = m.Score(BlockFeatures(c, i))
 	}
 	probs = Smooth(probs, SmoothWeight)
+	if c.Marked != nil && (c.Top == nil || !contains(c.Marked, c.Top)) {
+		// The page marks its article's body, and the heuristic chose
+		// nothing, or something outside it or around it (a short post
+		// beside a long sidebar bio): the page knows better.
+		if text := blocksWithin(c, c.Marked); len(strings.Fields(text)) >= 8 {
+			return Result{Text: text, TopNode: c.Density.TopNode}
+		}
+	}
 	chars := utf8.RuneCountInString(c.Density.Text)
 	if inThread := c.Density.TopNode != nil && inComments(c.Density.TopNode); inThread || chars < 150 {
 		// A page whose only paragraphs are comments: its story, if any,
@@ -453,17 +471,54 @@ func proseFallback(c BodyContext) string {
 			top = n
 		}
 	}
-	within := func(n *html.Node) bool {
-		for ; n != nil; n = n.Parent {
-			if n == top {
-				return true
-			}
-		}
-		return false
+	if top == nil {
+		return ""
 	}
+	return blocksWithin(c, top)
+}
+
+// markedBody is the element doc marks as its article's body, nil if none.
+// Some pages mark each paragraph instead of their container (the New York
+// Times puts itemprop="articleBody" on every <p>): their body is the
+// paragraphs' nearest common ancestor. A page marking several containers
+// (a blog's front page, one per post) has none.
+func markedBody(doc *goquery.Document) *html.Node {
+	m := doc.Find(markedBodySelector)
+	if m.Length() == 0 {
+		return nil
+	}
+	first := m.Get(0)
+	if m.Length() == 1 {
+		return first
+	}
+	if first.Data != "p" {
+		return nil // several posts on one page: which is the article is a guess
+	}
+	anc := first.Parent
+	for _, n := range m.Nodes[1:] {
+		for anc != nil && !contains(anc, n) {
+			anc = anc.Parent
+		}
+	}
+	return anc
+}
+
+// contains reports whether n is anc or inside it.
+func contains(anc, n *html.Node) bool {
+	for ; n != nil; n = n.Parent {
+		if n == anc {
+			return true
+		}
+	}
+	return false
+}
+
+// blocksWithin is the text of the blocks inside top, leaving out links,
+// comments, junk and short labels ("Search", "Recent Posts").
+func blocksWithin(c BodyContext, top *html.Node) string {
 	var parts []string
 	for _, b := range c.Blocks {
-		if !within(nodeOf(b.Sel)) || b.LinkDensity() >= 0.5 || inComments(b.Sel) || b.Sel.Closest(junkSelector).Length() > 0 {
+		if !contains(top, nodeOf(b.Sel)) || b.LinkDensity() >= 0.5 || inComments(b.Sel) || b.Sel.Closest(junkSelector).Length() > 0 {
 			continue
 		}
 		if b.WordCount < 4 && !isHeading(b.Tag) {

@@ -257,3 +257,48 @@ func TestCleanRemovesCommentList(t *testing.T) {
 		t.Errorf("kept the comment list:\n%s", got)
 	}
 }
+
+// A short post the page marks as its body (hAtom's entry-content) wins
+// over a longer sidebar bio the density heuristic prefers.
+func TestMarkedBodyBeatsSidebar(t *testing.T) {
+	bio := strings.Repeat("Paul is a prolific blogger, maker, writer and ukulele player living in Durham with four dogs and a lawn. ", 5)
+	page := `<html><body><div class=main><div class=post><h3>This is Not a Photograph</h3>
+<div class="post-body entry-content">No matter how long I stare at this, I still can't believe this is a pencil drawing. Mind blown.</div></div></div>
+<div class=sidebar><h2>Who is the Dude?</h2><p>` + bio + `</p><p>` + bio + `</p></div></body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := Learned(doc, stopwords.For("en"), learn.BodyModel(), AddThreshold, Options{MinWordCount: 10, MinSentenceLength: 3})
+	if !strings.Contains(res.Text, "pencil drawing") || strings.Contains(res.Text, "ukulele") {
+		t.Errorf("text = %q", res.Text)
+	}
+}
+
+// Paragraphs marked one by one (itemprop="articleBody" on each <p>) mark
+// their common container; several marked containers mark nothing.
+func TestMarkedBody(t *testing.T) {
+	for _, c := range []struct {
+		page, want string
+	}{
+		{`<div id=story><p itemprop="articleBody">One.</p><div class=ad>x</div><p itemprop="articleBody">Two.</p></div>`, "story"},
+		{`<div class=entry-content id=a>One.</div><div class=entry-content id=b>Two.</div>`, ""},
+		{`<div itemprop="articleBody" id=only>One.</div>`, "only"},
+	} {
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader("<html><body>" + c.page + "</body></html>"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if n := markedBody(doc); n != nil {
+			for _, a := range n.Attr {
+				if a.Key == "id" {
+					got = a.Val
+				}
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: marked %q, want %q", c.page, got, c.want)
+		}
+	}
+}
