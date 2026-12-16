@@ -107,6 +107,7 @@ func FetchFeed(ctx context.Context, feedURL, etag, lastModified string, cfg *Con
 		limit = 20 << 20
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	ev.Bytes = int64(len(body))
 	if err != nil {
 		return res, fmt.Errorf("fetch %s: %w", feedURL, err)
 	}

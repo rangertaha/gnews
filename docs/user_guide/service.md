@@ -702,6 +702,8 @@ These say where requests and time go and how good the crawl's choices are:
 | `newspaper_fetches_total` | counter | `kind` (`homepage`, `section`, `feed`, `sitemap`, `robots`, `article`, `search`), `status` (`2xx` … `5xx`, `error`), `cache` (`hit`, `revalidated`, `miss`) | where the request budget goes |
 | `newspaper_fetch_wait_seconds` | histogram | `kind` | time waiting for a site's turn (politeness) |
 | `newspaper_fetch_request_seconds` | histogram | `kind` | time the request itself took |
+| `newspaper_fetch_bytes` | histogram | `kind` | size of a fetched page after decompression: where the bandwidth goes |
+| `newspaper_api_request_bytes`, `newspaper_api_response_bytes` | histogram | `procedure`, `codec` (`proto`, `json`), `encoding` (`gzip`, `identity`) | API message sizes on the wire, after compression; a stream counts all its messages |
 | `newspaper_article_outcomes_total` | counter | `outcome` (`new`, `not_article`, `http_404`, `timeout`, `host_down`, …) | which article fetches were wasted, and why |
 | `newspaper_discovery_lag_seconds` | histogram | | saved minus published, for news under 48h old: how late breaking news is found |
 | `newspaper_feed_new_items` | histogram | | new items per feed check: 0 means checked too often, many means items may be missed |

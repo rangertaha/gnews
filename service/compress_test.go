@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -60,5 +61,25 @@ func TestPublicResponsesGzipped(t *testing.T) {
 
 	if _, enc, _ := post("ListSites", `{}`); enc != "" {
 		t.Errorf("small answer compressed: %q", enc)
+	}
+
+	// Payload sizes are measured as sent: the list gzipped, ListSites not.
+	_, _, metrics := func() (int, string, []byte) {
+		res, err := http.Get(api.URL + "/metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, "", b
+	}()
+	for _, want := range []string{
+		`newspaper_api_response_bytes_sum{codec="json",encoding="gzip",procedure="ListArticles"} ` + strconv.Itoa(len(sent)),
+		`newspaper_api_response_bytes_count{codec="json",encoding="identity",procedure="ListSites"} 1`,
+		`newspaper_api_request_bytes_count{codec="json",encoding="identity",procedure="ListArticles"} 1`,
+	} {
+		if !strings.Contains(string(metrics), want) {
+			t.Errorf("metrics without %s", want)
+		}
 	}
 }

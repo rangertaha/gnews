@@ -17,6 +17,7 @@ type metrics struct {
 	retries       *prometheus.CounterVec
 	outages       prometheus.Counter
 	expired       prometheus.Counter
+	payload       *payloadMetrics // API message sizes (see payload.go)
 	runs          *prometheus.CounterVec
 	overlaps      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
@@ -97,6 +98,8 @@ func newMetrics() *metrics {
 		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound)
 	m.engine = newEngineMetrics()
 	m.reg.MustRegister(m.engine.collectors()...)
+	m.payload = newPayloadMetrics()
+	m.reg.MustRegister(m.payload.collectors()...)
 	m.reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

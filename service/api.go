@@ -34,7 +34,8 @@ const maxBody = 4 << 20
 // Handler returns the HTTP handler. mcp, when not nil, is served at /mcp.
 func (s *Service) Handler(mcp http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle(s.rpcHandler())
+	path, rpc := s.rpcHandler()
+	mux.Handle(path, s.metrics.payload.wrap(rpc))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})

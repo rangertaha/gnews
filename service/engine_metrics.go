@@ -31,6 +31,7 @@ import (
 type engineMetrics struct {
 	fetches      *prometheus.CounterVec
 	fetchWait    *prometheus.HistogramVec
+	fetchBytes   *prometheus.HistogramVec
 	fetchTime    *prometheus.HistogramVec
 	outcomes     *prometheus.CounterVec
 	lag          prometheus.Histogram
@@ -50,6 +51,10 @@ func newEngineMetrics() *engineMetrics {
 		fetches: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: ns, Name: "fetches_total", Help: "Page requests by kind of page, status class and cache use.",
 		}, []string{"kind", "status", "cache"}),
+		fetchBytes: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Namespace: ns, Name: "fetch_bytes", Help: "Size of a fetched page, after decompression, by page kind.",
+			Buckets: prometheus.ExponentialBuckets(1024, 4, 8), // 1 KiB to 16 MiB
+		}, []string{"kind"}),
 		fetchWait: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Namespace: ns, Name: "fetch_wait_seconds", Help: "Time a request waited for its site's turn (politeness).", Buckets: secs,
 		}, []string{"kind"}),
@@ -81,7 +86,7 @@ func newEngineMetrics() *engineMetrics {
 }
 
 func (e *engineMetrics) collectors() []prometheus.Collector {
-	return []prometheus.Collector{e.fetches, e.fetchWait, e.fetchTime, e.outcomes, e.lag, e.feedNew, e.calibration,
+	return []prometheus.Collector{e.fetches, e.fetchBytes, e.fetchWait, e.fetchTime, e.outcomes, e.lag, e.feedNew, e.calibration,
 		e.drift, e.fieldMissing}
 }
 
@@ -98,6 +103,9 @@ func (e *engineMetrics) fetched(ev newspaper.FetchEvent) {
 	e.fetches.WithLabelValues(ev.Kind, status, cache).Inc()
 	e.fetchWait.WithLabelValues(ev.Kind).Observe(ev.Wait.Seconds())
 	e.fetchTime.WithLabelValues(ev.Kind).Observe(ev.Took.Seconds())
+	if ev.Bytes > 0 {
+		e.fetchBytes.WithLabelValues(ev.Kind).Observe(float64(ev.Bytes))
+	}
 }
 
 // articleDone records what an article fetch came to, with the link score

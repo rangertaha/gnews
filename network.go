@@ -70,6 +70,7 @@ type FetchEvent struct {
 	Start  time.Time
 	Wait   time.Duration // waiting for the site's turn (politeness)
 	Took   time.Duration // the request itself, after the wait
+	Bytes  int64         // body received, after decompression; 0 when none
 	Err    error
 }
 
@@ -144,7 +145,7 @@ func (f *fetcher) fetch(rawURL string) (*fetchResult, error) {
 	res, t, err := f.fetchPage(rawURL)
 	ev.Wait, ev.Took, ev.Cache, ev.Err = t.wait, t.took, t.cache, err
 	if res != nil {
-		ev.FinalURL, ev.Status = res.FinalURL, res.StatusCode
+		ev.FinalURL, ev.Status, ev.Bytes = res.FinalURL, res.StatusCode, int64(len(res.HTML))
 	}
 	var he *HTTPError
 	if errors.As(err, &he) {
