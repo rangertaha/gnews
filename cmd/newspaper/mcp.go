@@ -87,7 +87,7 @@ type articleOpts struct {
 	MaxChars   int    `json:"max_chars,omitempty" jsonschema:"truncate the article text to this many characters (default 20000, -1 for no limit)"`
 	WithHTML   bool   `json:"include_html,omitempty" jsonschema:"also return the article body as cleaned HTML"`
 	ReadMore   string `json:"read_more_xpath,omitempty" jsonschema:"XPath of a 'read more' link to follow to the full article"`
-	Extractor  string `json:"extractor,omitempty" jsonschema:"body extractor: density (default) or hmm"`
+	Extractor  string `json:"extractor,omitempty" jsonschema:"body extractor: learned (default: density plus a trained body model), density or hmm"`
 	MaxKeyword int    `json:"max_keywords,omitempty" jsonschema:"maximum keywords (default 10)"`
 }
 
@@ -342,12 +342,14 @@ func (t *mcpTools) config(o articleOpts) (*newspaper.Config, error) {
 		cfg.MaxKeywords = o.MaxKeyword
 	}
 	switch o.Extractor {
-	case "", "density":
+	case "", "learned":
+		cfg.Extractor = newspaper.ExtractorLearned
+	case "density":
 		cfg.Extractor = newspaper.ExtractorDensity
 	case "hmm":
 		cfg.Extractor = newspaper.ExtractorHMM
 	default:
-		return nil, fmt.Errorf("extractor %q: want density or hmm", o.Extractor)
+		return nil, fmt.Errorf("extractor %q: want learned, density or hmm", o.Extractor)
 	}
 	return cfg, nil
 }
@@ -538,7 +540,7 @@ func articleSchema[T any]() *jsonschema.Schema {
 			u.MinItems, u.MaxItems = ptr(1), ptr(50)
 			uriFormat(u.Items)
 		}
-		p["extractor"].Enum = []any{"density", "hmm"}
+		p["extractor"].Enum = []any{"learned", "density", "hmm"}
 		p["max_chars"].Minimum = minimum(-1)
 		p["max_keywords"].Minimum = minimum(0)
 	})

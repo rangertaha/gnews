@@ -130,11 +130,11 @@ type Config struct {
 	// interfaces.go and docs/extending.md.
 
 	// Extractor selects which built-in body extractor to use when
-	// ContentExtractor is nil. Defaults to ExtractorDensity.
+	// ContentExtractor is nil. Defaults to ExtractorLearned.
 	Extractor ExtractorKind
 
 	Downloader        Downloader        // default: Colly-backed fetcher
-	ContentExtractor  ContentExtractor  // default: per Extractor (density/hmm)
+	ContentExtractor  ContentExtractor  // default: per Extractor (learned/density/hmm)
 	MetadataExtractor MetadataExtractor // default: priority-ladder extractor
 	MediaExtractor    MediaExtractor    // default: og:image + largest-in-body
 	Keyworder         Keyworder         // default: frequency + title bonus
@@ -153,6 +153,9 @@ const (
 	// ExtractorHMM is the train-free HMM extractor (Viterbi over the block
 	// sequence) that adds a contiguity prior the density heuristic lacks.
 	ExtractorHMM ExtractorKind = "hmm"
+	// ExtractorLearned is the density heuristic plus the blocks a trained
+	// body model is sure it missed (the default).
+	ExtractorLearned ExtractorKind = "learned"
 )
 
 // DefaultConfig returns sensible defaults. Copy and tweak:
@@ -222,10 +225,13 @@ func (c *Config) contentExtractor() ContentExtractor {
 	if c.ContentExtractor != nil {
 		return c.ContentExtractor
 	}
-	if c.Extractor == ExtractorHMM {
+	switch c.Extractor {
+	case ExtractorHMM:
 		return hmmStrategy{}
+	case ExtractorDensity:
+		return densityStrategy{}
 	}
-	return densityStrategy{}
+	return learnedStrategy{}
 }
 
 func (c *Config) metadataExtractor() MetadataExtractor {

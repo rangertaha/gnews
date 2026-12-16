@@ -59,7 +59,7 @@ tool runs.
 
 | Tool | Arguments (`?` = optional) | Returns |
 |---|---|---|
-| `extract_article` | `url`, `html?` (parse this instead of downloading), `language?`, `skip_nlp?`, `max_chars?` (default 20000, -1 for no limit), `include_html?`, `read_more_xpath?`, `extractor?` (`density` or `hmm`), `max_keywords?` | title, authors, date, text, top image, keywords, summary, entities, word count, and whether it looks like a full article |
+| `extract_article` | `url`, `html?` (parse this instead of downloading), `language?`, `skip_nlp?`, `max_chars?` (default 20000, -1 for no limit), `include_html?`, `read_more_xpath?`, `extractor?` (`learned`, `density` or `hmm`), `max_keywords?` | title, authors, date, text, top image, keywords, summary, entities, word count, and whether it looks like a full article |
 | `extract_articles` | `urls` (1–50), and the options above except `url` and `html` | one result per URL; failures are reported per URL |
 | `discover_source` | `url`, `only_homepage?`, `only_in_path?`, `limit?` (default 200) | brand, description, categories, feeds, article URLs |
 | `fulltext` | `html`, `language?` | body text of HTML you already have; no network |

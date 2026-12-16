@@ -39,6 +39,18 @@ type page struct {
 	feats  []learn.Features
 }
 
+var report = flag.Float64("threshold", 0.6, "threshold for the per-dataset report")
+
+func group(file string) string {
+	switch {
+	case strings.Contains(file, "/aeb-"):
+		return "scrapinghub"
+	case strings.Contains(file, "dragnet"):
+		return "dragnet"
+	}
+	return "fixtures"
+}
+
 var smooth = flag.Float64("smooth", 0, "weight of each neighbour's score in a block's (0 to 0.5)")
 
 var word = regexp.MustCompile(`[\p{L}\p{N}_]+`)
@@ -85,6 +97,12 @@ func main() {
 	thresholds := []float64{0.3, 0.4, 0.5, 0.6, 0.7}
 	dens := 0.0
 	learned := make([]float64, len(thresholds))
+	groupDens, groupModel, groupN := map[string]float64{}, map[string]float64{}, map[string]float64{}
+	combos := []struct{ add, drop float64 }{{0.6, 0}, {0.7, 0}, {0.75, 0}, {0.8, 0}, {0.85, 0}, {0.8, 0.02}}
+	comboScore := make([]map[string]float64, len(combos))
+	for i := range combos {
+		comboScore[i] = map[string]float64{}
+	}
 	for k := range *folds {
 		var train, test []*page
 		for i, p := range pages {
@@ -99,6 +117,13 @@ func main() {
 			dens += f1(p.ctx.Density.Text, p.Gold)
 			for ti, t := range thresholds {
 				learned[ti] += f1(selectText(m, p, t), p.Gold)
+			}
+			g := group(p.File)
+			groupN[g]++
+			groupDens[g] += f1(p.ctx.Density.Text, p.Gold)
+			groupModel[g] += f1(selectText(m, p, *report), p.Gold)
+			for ci, c := range combos {
+				comboScore[ci][g] += f1(combine(m, p, c.add, c.drop), p.Gold)
 			}
 		}
 	}
@@ -118,6 +143,18 @@ func main() {
 	fmt.Printf("  density heuristic   %.4f\n", dens/n)
 	for ti, t := range thresholds {
 		fmt.Printf("  body model @%.1f     %.4f\n", t, learned[ti]/n)
+	}
+	for g, c := range groupN {
+		fmt.Printf("  %-10s %3.0f pages: density %.4f, model @%.1f %.4f\n", g, c, groupDens[g]/c, *report, groupModel[g]/c)
+	}
+	for ci, c := range combos {
+		tot := 0.0
+		line := ""
+		for _, g := range []string{"scrapinghub", "dragnet", "fixtures"} {
+			tot += comboScore[ci][g]
+			line += fmt.Sprintf(" %s %.4f", g, comboScore[ci][g]/groupN[g])
+		}
+		fmt.Printf("  density + model>=%.2f - model<%.2f: all %.4f |%s\n", c.add, c.drop, tot/n, line)
 	}
 	if *out != "" {
 		m := fit(pages, *epochs, 99)
@@ -227,4 +264,32 @@ func load(path string) []*page {
 		log.Fatal(err)
 	}
 	return pages
+}
+
+// combine keeps the density heuristic's blocks unless the model scores them
+// under drop, and adds the blocks it left out that the model scores at add
+// or more.
+func combine(m *learn.Model, p *page, add, drop float64) string {
+	probs := make([]float64, len(p.feats))
+	for i, f := range p.feats {
+		probs[i] = m.Score(f)
+	}
+	probs = extractors.Smooth(probs, *smooth)
+	var parts []string
+	changed := false
+	for i, pr := range probs {
+		switch {
+		case p.ctx.InText[i] && pr >= drop:
+			parts = append(parts, p.ctx.Blocks[i].Text)
+		case p.ctx.InText[i]:
+			changed = true
+		case pr >= add:
+			parts = append(parts, p.ctx.Blocks[i].Text)
+			changed = true
+		}
+	}
+	if !changed || len(parts) == 0 {
+		return p.ctx.Density.Text
+	}
+	return strings.Join(parts, "\n\n")
 }

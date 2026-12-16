@@ -135,10 +135,10 @@ func configFrom(cmd *cli.Command) (*newspaper.Config, error) {
 	}
 	if has("extractor") {
 		switch e := newspaper.ExtractorKind(cmd.String("extractor")); e {
-		case newspaper.ExtractorDensity, newspaper.ExtractorHMM:
+		case newspaper.ExtractorLearned, newspaper.ExtractorDensity, newspaper.ExtractorHMM:
 			cfg.Extractor = e
 		default:
-			return nil, usagef("--extractor %q: want density or hmm", e)
+			return nil, usagef("--extractor %q: want learned, density or hmm", e)
 		}
 	}
 	if has("threads") {

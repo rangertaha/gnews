@@ -173,7 +173,14 @@ honestly. Keep `MaxConcurrency` low for sites you don't own.
 
 `cfg.Extractor` selects how the article body is found:
 
-- `newspaper.ExtractorDensity` (default): newspaper's stopword-density
+- `newspaper.ExtractorLearned` (default): the density heuristic below, plus
+  the blocks it left out that a trained body model is sure are article
+  text. The model is a logistic regression over each block's tag, its
+  parents' class and id words, its length, stopword and link share, its
+  position and its neighbours; it is trained by `tools/trainbody` from
+  labelled pages and shipped in the binary. In cross-validation over 232
+  labelled pages it raised text F1 from 0.857 to 0.903.
+- `newspaper.ExtractorDensity`: newspaper's stopword-density
   heuristic, extended to merge bodies split across sibling blocks. See
   [Content extraction](../internals/extraction.md).
 - `newspaper.ExtractorHMM`: a hidden Markov model over the page's blocks,

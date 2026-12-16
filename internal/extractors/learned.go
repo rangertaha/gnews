@@ -275,18 +275,38 @@ func ratioBin(x float64) string {
 	return strconv.Itoa(min(int(x*10), 9))
 }
 
-// Learned selects the article's blocks with the body model: each block the
-// model gives a chance of at least threshold is kept, in document order.
-// TopNode is the density heuristic's, for the images.
-func Learned(doc *goquery.Document, set *stopwords.Set, m *learn.Model, threshold float64, opts Options) Result {
+// Body-model settings, chosen by tools/trainbody's cross-validation.
+const (
+	// AddThreshold is the smoothed score at which the model adds a block
+	// the density heuristic left out.
+	AddThreshold = 0.8
+	// SmoothWeight is each neighbour's share of a block's smoothed score.
+	SmoothWeight = 0.25
+)
+
+// Learned is the density heuristic's body plus the blocks it left out that
+// the body model is sure are article text (smoothed score at least add).
+// When the model adds nothing the heuristic's text is kept as is. TopNode
+// is the heuristic's, for the images.
+func Learned(doc *goquery.Document, set *stopwords.Set, m *learn.Model, add float64, opts Options) Result {
 	c := NewBodyContext(doc, set, opts)
-	var parts []string
+	probs := make([]float64, len(c.Blocks))
 	for i := range c.Blocks {
-		if m.Score(BlockFeatures(c, i)) >= threshold {
-			parts = append(parts, c.Blocks[i].Text)
+		probs[i] = m.Score(BlockFeatures(c, i))
+	}
+	probs = Smooth(probs, SmoothWeight)
+	var parts []string
+	added := false
+	for i, b := range c.Blocks {
+		switch {
+		case c.InText[i]:
+			parts = append(parts, b.Text)
+		case probs[i] >= add:
+			parts = append(parts, b.Text)
+			added = true
 		}
 	}
-	if len(parts) == 0 {
+	if !added {
 		return c.Density
 	}
 	return Result{Text: strings.Join(parts, "\n\n"), TopNode: c.Density.TopNode}

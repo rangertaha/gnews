@@ -209,7 +209,7 @@ func TestMCPToolSchemas(t *testing.T) {
 		}
 		return v
 	}
-	if e, _ := prop("extract_article", "extractor")["enum"].([]any); len(e) != 2 {
+	if e, _ := prop("extract_article", "extractor")["enum"].([]any); len(e) != 3 {
 		t.Errorf("extractor enum = %v", e)
 	}
 	if prop("extract_article", "language") == nil { // embedded options are inlined

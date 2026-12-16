@@ -32,7 +32,7 @@ func articleFlags() []cli.Flag {
 		&cli.IntFlag{Name: "max-nr-keywords", Value: 10, Usage: "maximum number of keywords"},
 		&cli.IntFlag{Name: "max-summary-sent", Value: 5, Usage: "maximum number of summary sentences"},
 		&cli.BoolFlag{Name: "skip-nlp", Usage: "skip keywords, summary and entities"},
-		&cli.StringFlag{Name: "extractor", Value: "density", Usage: "body extractor: density or hmm"},
+		&cli.StringFlag{Name: "extractor", Value: "learned", Usage: "body extractor: learned (density plus a trained body model), density or hmm"},
 		&cli.IntFlag{Name: "threads", Aliases: []string{"t"}, Value: 4, Usage: "articles to download in parallel"},
 		dbFlag(),
 	}

@@ -6,6 +6,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 
 	"github.com/rangertaha/newspaper/internal/extractors"
+	"github.com/rangertaha/newspaper/internal/learn"
 	"github.com/rangertaha/newspaper/internal/stopwords"
 	"github.com/rangertaha/newspaper/internal/urls"
 )
@@ -37,6 +38,18 @@ func (hmmStrategy) Name() string { return "hmm" }
 func (hmmStrategy) Extract(doc *goquery.Document, lang string, cfg *Config) (ContentResult, error) {
 	set := stopwords.For(lang)
 	r := extractors.HMM(doc, set, extractors.DefaultHMMParams(), optionsFrom(cfg))
+	return ContentResult{Text: r.Text, TopNode: r.TopNode}, nil
+}
+
+// learnedStrategy is the default ContentExtractor: the density heuristic
+// plus the blocks the trained body model is sure it missed.
+type learnedStrategy struct{}
+
+func (learnedStrategy) Name() string { return "learned" }
+
+func (learnedStrategy) Extract(doc *goquery.Document, lang string, cfg *Config) (ContentResult, error) {
+	set := stopwords.For(lang)
+	r := extractors.Learned(doc, set, learn.BodyModel(), extractors.AddThreshold, optionsFrom(cfg))
 	return ContentResult{Text: r.Text, TopNode: r.TopNode}, nil
 }
 
