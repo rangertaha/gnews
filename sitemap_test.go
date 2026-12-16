@@ -163,6 +163,14 @@ func TestNewsSection(t *testing.T) {
 		"https://x.com/listen":           false,
 		"https://x.com/video":            false,
 		"https://x.com/livestyle":        true,
+		"https://x.com/ethics/":          false,
+		"https://x.com/corrections":      false,
+		"https://x.com/weather":          false,
+		"https://x.com/lite":             false,
+		"https://x.com/mundo":            false,
+		"https://x.com/portuguese":       false,
+		"https://x.com/lite/news":        true,
+		"https://x.com/world/burmese":    true,
 	} {
 		if got := newsSection(u); got != want {
 			t.Errorf("%s: %v", u, got)

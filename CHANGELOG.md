@@ -26,6 +26,10 @@
 - Fixed: entity counts and topic and embedding passes "since" a time compared stored times as text, so on machines not on UTC they dropped or added hours of articles; a re-saved article now refreshes its story's metrics; a story written over an existing one keeps its creation time and metrics; ties between stories go to the most recently active; `ListEntities` accepts lower-case types, rejects unknown ones and no longer doubles a `TYPE:` prefix; the HTTP cache is pruned daily in a long-running service, and a body over the size limit is passed through whole instead of cut
 - Fixed: a reader comment longer than the article could be taken for the article body; prose inside comment containers (`#comments`, `.commentlist`, `li#comment-123`, Disqus) no longer counts when choosing the body, unless comments are all the page has (Dragnet learning set F1 0.858 → 0.875)
 - Querying by named entity: `news db list --entity NAME` (a name, an alias or `TYPE:name`), `news db entities [TEXT]` to look one up; the API's `ListArticles` takes `entity`, and new `ListStories`, `GetStory` and `ListEntities` RPCs (on the local socket and the public HTTP API) return stories with their metrics, sources, IPTC topics and entities; the client library has `Stories`, `Story` and `Entities`; MCP gains `search_stories`, `get_story` and `find_entities`, and `search_saved_articles` takes `entity`
+- Crawls visit a section once however its links spell it (`/Politics`,
+  `/politics/`), and skip sections that carry no news (ethics, corrections,
+  weather, text-only copies) and other languages' editions (BBC's `/mundo`,
+  `/portuguese`).
 - Extraction skips CAPTCHA prompts, hidden boxes and comment sections with a
   prefixed id (TypePad's `#atp-comments`): blog posts no longer come out as
   "The letters and numbers you entered did not match the image".

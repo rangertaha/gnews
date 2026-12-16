@@ -173,11 +173,12 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	s.Favicon, s.LogoURL = siteIcons(home, homeURL)
 
 	var (
-		mu    sync.Mutex
-		cats  = map[string]struct{}{}
-		order []string // the category links in the order the homepage gives them
-		feeds = map[string]struct{}{}
-		found = map[string]*listing{} // article URL → where and when it was listed
+		mu      sync.Mutex
+		cats    = map[string]struct{}{}
+		catKeys = map[string]struct{}{}
+		order   []string // the category links in the order the homepage gives them
+		feeds   = map[string]struct{}{}
+		found   = map[string]*listing{} // article URL → where and when it was listed
 	)
 	// fromFeed: a feed's or news sitemap's title, the story's headline, is
 	// kept over a link's text ("Read more", a teaser).
@@ -216,7 +217,10 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 			case classifier.IsArticle(href):
 				add(href, pageURL, urls.Date(href), extractors.NormalizeWS(e.Text()), false)
 			case collectCats && urls.IsSection(href):
-				if _, ok := cats[href]; !ok {
+				// /Politics and /politics/ are one section.
+				key := strings.ToLower(strings.TrimSuffix(href, "/"))
+				if _, ok := catKeys[key]; !ok {
+					catKeys[key] = struct{}{}
 					cats[href] = struct{}{}
 					order = append(order, href)
 				}
@@ -578,7 +582,12 @@ var feedPathRe = regexp.MustCompile(`(?i)(^|/)(rss|feeds?|atom)(/|\.xml$|\.rss$|
 // serviceSectionRe matches the sections of a news site that carry no
 // news: the site's own pages (imprint, careers, help, subscriptions,
 // shop) and its entertainment (TV, music, games, horoscopes).
-var serviceSectionRe = regexp.MustCompile(`(?i)^/(about|about-?us|impressum|imprint|kontakt|contact|contact-?us|help|hilfe|faq|support|careers?|jobs|karriere|barrierefreiheit|accessibility|privacy|datenschutz|terms|legal|cookies?|subscribe|subscriptions?|abo|newsletters?|account|login|register|shop|store|advertise|advertising|music|tv|television|radio|listen|horoscopes?|tickets|events|torontostudios|independentproducers|games|spiele|quiz)/?$`)
+var serviceSectionRe = regexp.MustCompile(`(?i)^/(about|about-?us|impressum|imprint|kontakt|contact|contact-?us|help|hilfe|faq|support|careers?|jobs|karriere|barrierefreiheit|accessibility|privacy|datenschutz|terms|legal|cookies?|subscribe|subscriptions?|abo|newsletters?|account|login|register|shop|store|advertise|advertising|music|tv|television|radio|listen|horoscopes?|tickets|events|torontostudios|independentproducers|games|spiele|quiz|ethics|corrections|diversity|standards|masthead|staff|contributors|transcripts|network|weather|lite|text-?only|amp)/?$`)
+
+// editionSectionRe matches the sections that are another language's
+// edition of the site (BBC's /mundo, /portuguese, /burmese): a crawl of the
+// English site gains nothing from them.
+var editionSectionRe = regexp.MustCompile(`(?i)^/(afrique|afaanoromoo|amharic|arabic|azeri|bengali|burmese|chinese|dari|gahuza|gujarati|hausa|hindi|igbo|indonesia|japanese|korean|kyrgyz|marathi|mundo|nepali|pashto|persian|pidgin|portuguese|brasil|punjabi|russian|serbian|sinhala|somali|swahili|tamil|telugu|thai|tigrinya|turkce|ukrainian|urdu|uzbek|vietnamese|yoruba|zhongwen)/?$`)
 
 // newsSection reports whether the section at u can carry news stories,
 // so is worth visiting: not media, nor the site's service pages.
@@ -587,7 +596,7 @@ func newsSection(u string) bool {
 	if err != nil {
 		return false
 	}
-	return !mediaFeed(u, "") && !serviceSectionRe.MatchString(p.Path)
+	return !mediaFeed(u, "") && !serviceSectionRe.MatchString(p.Path) && !editionSectionRe.MatchString(p.Path)
 }
 
 // mediaRe matches the words that name a feed (or sitemap) of media
