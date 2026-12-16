@@ -5,8 +5,11 @@ package newspaper
 import (
 	"hash/fnv"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
+
+	"github.com/rangertaha/newspaper/internal/uagent"
 )
 
 // Special Config.UserAgent values.
@@ -21,8 +24,13 @@ const (
 )
 
 // BrowserUserAgents are the User-Agents UserAgentRandom picks from:
-// current desktop browsers on Windows, macOS and Linux.
-var BrowserUserAgents = []string{
+// current desktop browsers on Windows, macOS and Linux, then the 9,371
+// browser strings of github.com/rangertaha/uagent. Replace it before the
+// first request to pick from a list of your own.
+var BrowserUserAgents = append(slices.Clip(currentBrowsers), uagent.Browsers()...)
+
+// currentBrowsers are recent desktop browsers' User-Agents.
+var currentBrowsers = []string{
 	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
 	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
 	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",

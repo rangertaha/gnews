@@ -116,7 +116,7 @@ For flows that need a real login form, use the browser `Downloader` above.
 
 ## 5. Setting the User-Agent
 
-By default each site gets a current desktop browser's User-Agent, picked at
+By default each site gets a browser's User-Agent (current desktop browsers and the browser strings of [uagent](https://github.com/rangertaha/uagent)), picked at
 random and kept for that site (`random`). `named` sends the library's own,
 `newspaper-go/<version> (+https://github.com/rangertaha/newspaper)`. Any
 other value is sent as given:

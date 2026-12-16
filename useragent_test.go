@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/gocolly/colly/v2"
+
+	"github.com/rangertaha/newspaper/internal/uagent"
 )
 
 func TestUserAgentFor(t *testing.T) {
@@ -166,5 +168,14 @@ func TestRefusedBrowserAgentRetriesNamed(t *testing.T) {
 	// Once tried, a 403 under the name isn't retried.
 	if code := get("/never"); code != http.StatusForbidden || len(seen) != 4 {
 		t.Errorf("got %d after %d requests", code, len(seen))
+	}
+}
+
+func TestRandomPoolIncludesUagent(t *testing.T) {
+	if len(BrowserUserAgents) != len(currentBrowsers)+len(uagent.Browsers()) {
+		t.Fatalf("pool has %d strings", len(BrowserUserAgents))
+	}
+	if !slices.Contains(BrowserUserAgents, uagent.Browsers()[0]) || !slices.Contains(BrowserUserAgents, currentBrowsers[0]) {
+		t.Error("pool is missing uagent's or the current browsers' strings")
 	}
 }
