@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -38,7 +39,12 @@ type cacheTransport struct {
 // cacheKeep is how long an entry nobody asked for is kept on disk.
 const cacheKeep = 7 * 24 * time.Hour
 
-var pruned sync.Map // cache dirs pruned by this process
+// pruned holds, per cache dir, when this process last pruned it (Unix
+// seconds, an *atomic.Int64). A long-running service prunes once a day.
+var pruned sync.Map
+
+// pruneEvery is how often a cache dir is pruned.
+const pruneEvery = 24 * time.Hour
 
 // cacheMeta is the first line of a cache file; the body follows it.
 type cacheMeta struct {
@@ -67,10 +73,23 @@ func newCacheTransport(next http.RoundTripper, cfg *Config) http.RoundTripper {
 	}
 	t := &cacheTransport{next: next, dir: dir, minTTL: cfg.HTTPCacheMinTTL, maxTTL: cfg.HTTPCacheMaxTTL,
 		maxBytes: cfg.MaxBytes, now: time.Now}
-	if _, done := pruned.LoadOrStore(dir, true); !done {
-		go t.prune(time.Now())
-	}
+	t.maybePrune()
 	return t
+}
+
+// maybePrune starts pruning the cache dir if this process hasn't in the
+// last pruneEvery.
+func (t *cacheTransport) maybePrune() {
+	v, _ := pruned.LoadOrStore(t.dir, new(atomic.Int64))
+	last := v.(*atomic.Int64)
+	now := time.Now()
+	prev := last.Load()
+	if prev != 0 && now.Sub(time.Unix(prev, 0)) < pruneEvery {
+		return
+	}
+	if last.CompareAndSwap(prev, now.Unix()) {
+		go t.prune(now)
+	}
 }
 
 func (t *cacheTransport) path(rawURL string) string {
@@ -88,6 +107,7 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !cacheable(req) {
 		return t.next.RoundTrip(req)
 	}
+	t.maybePrune()
 	key := req.URL.String()
 	meta, body, ok := t.load(key)
 	if ok && t.now().Before(meta.StoredAt.Add(time.Duration(meta.FreshFor)*time.Second)) {
@@ -121,15 +141,20 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return resp, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, t.limit()+1))
-	_ = resp.Body.Close()
 	if err != nil {
+		_ = resp.Body.Close()
 		return nil, err
 	}
-	resp.Body = io.NopCloser(bytes.NewReader(data))
-	if int64(len(data)) <= t.limit() {
-		t.store(cacheMeta{URL: key, Status: resp.StatusCode, Header: resp.Header.Clone(), StoredAt: t.now(),
-			FreshFor: t.freshFor(resp.Header)}, data)
+	if int64(len(data)) > t.limit() {
+		// Too big to cache: hand the fetcher the whole body, read so far
+		// and the rest, and let its own size limit apply.
+		resp.Body = readCloser{io.MultiReader(bytes.NewReader(data), resp.Body), resp.Body}
+		return resp, nil
 	}
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	t.store(cacheMeta{URL: key, Status: resp.StatusCode, Header: resp.Header.Clone(), StoredAt: t.now(),
+		FreshFor: t.freshFor(resp.Header)}, data)
 	return resp, nil
 }
 
@@ -225,4 +250,10 @@ func (t *cacheTransport) prune(now time.Time) {
 		}
 		return nil
 	})
+}
+
+// readCloser reads from one reader and closes another.
+type readCloser struct {
+	io.Reader
+	io.Closer
 }

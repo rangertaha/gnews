@@ -80,6 +80,17 @@ func TestStoriesAndEntitiesRPC(t *testing.T) {
 	if err != nil || len(ents.GetEntities()) != 1 || ents.GetEntities()[0].GetArticles() != 2 {
 		t.Fatalf("entities: %v, %v", ents, err)
 	}
+	typed, err := c.ListEntities(ctx, &pb.ListEntitiesRequest{Search: "PERSON:thune", Type: "person"})
+	if err != nil || len(typed.GetEntities()) != 1 {
+		t.Errorf("typed search with a type: %v, %v", typed, err)
+	}
+	lower, err := c.ListEntities(ctx, &pb.ListEntitiesRequest{Type: "person"})
+	if err != nil || len(lower.GetEntities()) != 1 {
+		t.Errorf("lower-case type: %v, %v", lower, err)
+	}
+	if _, err := c.ListEntities(ctx, &pb.ListEntitiesRequest{Type: "planet"}); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("bad type: %v", err)
+	}
 	top, err := c.ListEntities(ctx, &pb.ListEntitiesRequest{})
 	if err != nil || len(top.GetEntities()) != 2 {
 		t.Fatalf("top entities: %v, %v", top, err)

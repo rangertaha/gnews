@@ -301,7 +301,9 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 		switch {
 		case c.InText[i]:
 			parts = append(parts, b.Text)
-		case probs[i] >= add:
+		case probs[i] >= add && !inComments(b.Sel) && !inAuthorBox(b.Sel):
+			// Reader comments and author boxes can read like prose; the
+			// model doesn't add them.
 			parts = append(parts, b.Text)
 			added = true
 		}

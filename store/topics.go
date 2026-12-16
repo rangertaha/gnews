@@ -72,7 +72,7 @@ func (s *Store) Untagged(model string, since time.Time, limit int) ([]uint, erro
 	var ids []uint
 	err := s.db.Model(&ArticleVector{}).
 		Joins("JOIN articles ON articles.id = article_vectors.article_id").
-		Where("article_vectors.model = ? AND articles.created_at >= ?", model, since).
+		Where("article_vectors.model = ? AND julianday(articles.created_at) >= julianday(?)", model, since).
 		Where("NOT EXISTS (SELECT 1 FROM article_topics t WHERE t.article_id = article_vectors.article_id)").
 		Order("articles.created_at DESC").Limit(limit).
 		Pluck("article_vectors.article_id", &ids).Error
@@ -91,7 +91,7 @@ func (s *Store) TopicCounts(since time.Time) ([]TopicCount, error) {
 	var out []TopicCount
 	err := s.db.Model(&ArticleTopic{}).Select("article_topics.code AS code, COUNT(*) AS articles").
 		Joins("JOIN articles ON articles.id = article_topics.article_id").
-		Where("articles.created_at >= ?", since).
+		Where("julianday(articles.created_at) >= julianday(?)", since).
 		Group("article_topics.code").Order("articles DESC").Scan(&out).Error
 	return out, err
 }
@@ -134,7 +134,7 @@ func (s *Store) UntaggedStories(since time.Time, limit int) ([]uint, error) {
 	var ids []uint
 	err := s.db.Model(&Story{}).
 		Where("NOT EXISTS (SELECT 1 FROM story_topics t WHERE t.story_id = stories.id)").
-		Where("stories.updated_at >= ?", since).
+		Where("julianday(stories.updated_at) >= julianday(?)", since).
 		Order("updated_at DESC").Limit(limit).Pluck("id", &ids).Error
 	return ids, err
 }

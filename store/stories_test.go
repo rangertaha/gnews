@@ -174,3 +174,41 @@ func TestSaveStoryMerges(t *testing.T) {
 		t.Errorf("third article is in story %d", got.ID)
 	}
 }
+
+func TestResavedArticleRefreshesStory(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "n.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.SaveArticle(&newspaper.Article{URL: "https://a.com/1", Title: "Bridge closes for repairs", Text: "one"})
+	st, err := s.AssignStory(a, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Words != 1 {
+		t.Fatalf("words %d", st.Words)
+	}
+	pub := time.Now().Add(-24 * time.Hour).UTC().Truncate(time.Second)
+	a, _ = s.SaveArticle(&newspaper.Article{URL: "https://a.com/1", Title: "Bridge closes for repairs", Text: "one two three four five", PublishDate: pub})
+	st, err = s.AssignStory(a, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Words != 5 || !st.FirstSeen.Equal(pub) {
+		t.Errorf("after re-save: words %d, first seen %v (want %v)", st.Words, st.FirstSeen, pub)
+	}
+
+	// Writing a summary over it keeps its creation time and metrics.
+	created := st.CreatedAt
+	w := &Story{Title: "Bridge shut", Body: "The bridge is shut.", Model: "m", Unsupported: []string{"9"}}
+	if err := s.SaveStory(w, []Article{*a}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetStory(st.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.ID != st.ID || !got.CreatedAt.Equal(created) || got.Words != 5 || got.Body != "The bridge is shut." || len(got.Unsupported) != 1 {
+		t.Errorf("after SaveStory: %+v", got)
+	}
+}

@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -160,19 +161,25 @@ func (g *rpcAPI) ListEntities(_ context.Context, req *pb.ListEntitiesRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	typ := strings.ToUpper(strings.TrimSpace(req.GetType()))
+	switch typ {
+	case "", "PERSON", "ORG", "LOCATION", "MISC":
+	default:
+		return nil, newError(connect.CodeInvalidArgument, "type must be PERSON, ORG, LOCATION or MISC")
+	}
 	var ents []store.Entity
-	if req.GetSearch() != "" {
-		search := req.GetSearch()
-		if t := req.GetType(); t != "" {
-			search = t + ":" + search
+	if search := req.GetSearch(); search != "" {
+		// A search already written as TYPE:name keeps its own type.
+		if _, t := store.ParseEntityQuery(search); typ != "" && t == "" {
+			search = typ + ":" + search
 		}
 		ents, err = g.s.store.FindEntities(search, limit)
 	} else {
-		var since = g.s.now().AddDate(0, 0, -7)
+		since := g.s.now().AddDate(0, 0, -7)
 		if req.GetSince() != nil {
 			since = req.GetSince().AsTime()
 		}
-		ents, err = g.s.store.TopEntities(req.GetType(), since, limit)
+		ents, err = g.s.store.TopEntities(typ, since, limit)
 	}
 	if err != nil {
 		return nil, g.rpcError(err)

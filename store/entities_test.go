@@ -118,3 +118,26 @@ func TestEntityAliasesAndTimes(t *testing.T) {
 		t.Errorf("first_seen stored as %q", raw)
 	}
 }
+
+// Counting since a time works whatever the machine's time zone.
+func TestTopEntitiesSinceOutsideUTC(t *testing.T) {
+	old := time.Local
+	time.Local = time.FixedZone("EST", -5*3600)
+	t.Cleanup(func() { time.Local = old })
+	s, err := Open(filepath.Join(t.TempDir(), "n.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveArticle(&newspaper.Article{URL: "https://a.com/1", Title: "x", Text: "x",
+		Entities: []newspaper.Entity{{Text: "John Thune", Type: "PERSON", Count: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, since := range []time.Time{time.Now().Add(-3 * time.Hour).UTC(), time.Now().Add(-3 * time.Hour)} {
+		if got, _ := s.TopEntities("", since, 10); len(got) != 1 {
+			t.Errorf("since %v: %d entities", since, len(got))
+		}
+	}
+	if got, _ := s.TopEntities("", time.Now().Add(time.Hour).UTC(), 10); len(got) != 0 {
+		t.Errorf("since the future: %d entities", len(got))
+	}
+}

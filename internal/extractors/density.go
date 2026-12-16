@@ -128,7 +128,35 @@ func proseParagraphs(doc *goquery.Document, set *stopwords.Set) []*goquery.Selec
 // WordPress's #comments, .commentlist, li#comment-123, Disqus's
 // #disqus_thread, and the like. Words that merely mention comments
 // ("comments-open", "comment-count") don't match.
-var commentToken = regexp.MustCompile(`^(comments?|commentlist|comment[-_]?(list|body|content|entry|text|thread|wrap|wrapper|area|section|item|container)|comments[-_](list|area|section|wrap|wrapper|container|block)|div-comment-\d+|comment-\d+|disqus_thread|respond|replies)$`)
+var commentToken = regexp.MustCompile(`^(comments?|commentlist|comment[-_]?(list|body|content|entry|text|thread|wrap|wrapper|area|section|item|container)|comments[-_](list|area|section|wrap|wrapper|container|block|template)|comment[-_]?(form|footer|respond|reply)|commentform|div-comment-\d+|comment-\d+|disqus_thread|respond|replies)$`)
+
+// authorBoxWords are in the class and id words of author boxes: the
+// "about the author" panel under an article.
+var authorBoxWords = []string{"author-box", "authorbox", "author_box", "author-bio", "author_bio", "authorbio", "about-author", "about_author", "aboutauthor"}
+
+// inAuthorBox reports whether sel sits inside an author box.
+func inAuthorBox(sel *goquery.Selection) bool {
+	for n := nodeOf(sel); n != nil; n = n.Parent {
+		if n.Type != html.ElementNode {
+			continue
+		}
+		if n.Data == "body" || n.Data == "html" {
+			return false
+		}
+		for _, a := range n.Attr {
+			if a.Key != "class" && a.Key != "id" {
+				continue
+			}
+			v := strings.ToLower(a.Val)
+			for _, w := range authorBoxWords {
+				if strings.Contains(v, w) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
 
 // inComments reports whether sel sits inside a reader-comment container.
 func inComments(sel *goquery.Selection) bool {

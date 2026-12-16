@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -76,5 +77,30 @@ func TestHTTPCache(t *testing.T) {
 	cfg.HTTPCache = new(false)
 	if _, ok := newCacheTransport(http.DefaultTransport, cfg).(*cacheTransport); ok {
 		t.Error("cache on with HTTPCache false")
+	}
+}
+
+// A body over the size limit is passed through whole and not cached.
+func TestHTTPCacheOversized(t *testing.T) {
+	big := strings.Repeat("x", 3000)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, big)
+	}))
+	defer srv.Close()
+	cfg := DefaultConfig()
+	cfg.HTTPCacheDir = t.TempDir()
+	cfg.MaxBytes = 1000
+	tr := newCacheTransport(http.DefaultTransport, cfg).(*cacheTransport)
+	resp, err := (&http.Client{Transport: tr}).Get(srv.URL + "/big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if len(b) != len(big) {
+		t.Errorf("got %d bytes, want %d", len(b), len(big))
+	}
+	if _, _, ok := tr.load(srv.URL + "/big"); ok {
+		t.Error("an oversized body was cached")
 	}
 }

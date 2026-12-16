@@ -91,7 +91,7 @@ func (s *Store) SaveVector(articleID uint, model string, v []float32, now time.T
 func (s *Store) Unembedded(model string, since time.Time, limit int) ([]Article, error) {
 	var out []Article
 	err := s.db.Select("id", "url", "site", "title", "description", "text", "language", "publish_date", "created_at").
-		Where("created_at >= ?", since).
+		Where("julianday(created_at) >= julianday(?)", since).
 		Where("NOT EXISTS (SELECT 1 FROM article_vectors v WHERE v.article_id = articles.id AND v.model = ?)", model).
 		Order("created_at DESC").Limit(limit).Find(&out).Error
 	return out, err
@@ -102,7 +102,7 @@ func (s *Store) Unembedded(model string, since time.Time, limit int) ([]Article,
 func (s *Store) VectorsSince(model string, since time.Time) (map[uint][]float32, error) {
 	var rows []ArticleVector
 	err := s.db.Joins("JOIN articles ON articles.id = article_vectors.article_id").
-		Where("article_vectors.model = ? AND articles.created_at >= ?", model, since).
+		Where("article_vectors.model = ? AND julianday(articles.created_at) >= julianday(?)", model, since).
 		Find(&rows).Error
 	out := make(map[uint][]float32, len(rows))
 	for _, r := range rows {
@@ -141,8 +141,17 @@ func (s *Store) SaveStory(st *Story, sources []Article) error {
 			if err := tx.Create(st).Error; err != nil {
 				return err
 			}
-		} else if err := tx.Save(st).Error; err != nil {
-			return err
+		} else {
+			// Writing over an existing story: only what the writer sets, so
+			// its creation time and metrics stay.
+			cols := []string{"title", "body", "model", "prompt", "unsupported", "flagged", "updated_at"}
+			if st.Language != "" {
+				cols = append(cols, "language")
+			}
+			st.UpdatedAt = now
+			if err := tx.Model(&Story{ID: st.ID}).Select(cols).Updates(st).Error; err != nil {
+				return err
+			}
 		}
 		// The stories the sources leave.
 		var others []uint
@@ -309,8 +318,14 @@ func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
 		var link StorySource
 		err := tx.Where("article_id = ?", a.ID).First(&link).Error
 		if err == nil {
+			// Already in a story; the article may have changed (text, date,
+			// language), so its story's metrics are recomputed.
 			id = link.StoryID
-			return nil
+			if err := tx.Model(&StorySource{}).Where("article_id = ?", a.ID).
+				Updates(map[string]any{"title": a.Title, "site": a.Site}).Error; err != nil {
+				return err
+			}
+			return refreshStory(tx, id, now)
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
@@ -328,7 +343,9 @@ func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
 				return err
 			}
 			for _, c := range cands {
-				if sc := jaccard(words, titleWords(c.Title)); sc >= bestScore {
+				// Candidates come most recently active first; on a tie the
+				// first, the freshest story, keeps it.
+				if sc := jaccard(words, titleWords(c.Title)); sc > bestScore || (id == 0 && sc >= bestScore) {
 					id, bestScore = c.StoryID, sc
 				}
 			}

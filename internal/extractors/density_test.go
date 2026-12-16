@@ -135,3 +135,12 @@ func TestDensitySkipsComments(t *testing.T) {
 		}
 	}
 }
+
+func TestDensityDropsAuthorBox(t *testing.T) {
+	page := `<html><body><div class="entry-content"><p>The mayor said on Monday that the city would open three new libraries before the end of the year.</p>
+<p>` + prose + `</p><div class="authorsure-author-box"><p>Jane Roe is the paper's senior editor and the host of a weekly podcast about the city and its people.</p></div></div></body></html>`
+	got := density(t, page)
+	if strings.Contains(got, "Jane Roe") || !strings.Contains(got, "libraries") {
+		t.Errorf("text:\n%s", got)
+	}
+}

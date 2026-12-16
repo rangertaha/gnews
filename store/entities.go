@@ -184,7 +184,7 @@ func (s *Store) TopEntities(typ string, since time.Time, limit int) ([]Entity, e
 		Select("entities.id, entities.type, entities.key, entities.name, COUNT(*) AS articles, SUM(ae.mentions) AS mentions, entities.first_seen, entities.last_seen").
 		Joins("JOIN article_entities ae ON ae.entity_id = entities.id").
 		Joins("JOIN articles a ON a.id = ae.article_id").
-		Where("a.created_at >= ?", since).
+		Where("julianday(a.created_at) >= julianday(?)", since).
 		Group("entities.id").Order("articles DESC, mentions DESC").Limit(limit)
 	if typ != "" {
 		q = q.Where("entities.type = ?", typ)
