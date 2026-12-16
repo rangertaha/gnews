@@ -83,6 +83,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   keep_starred: true     # starred articles stay past the ttl
 #   keep_matched: true     # articles a watch matched stay past the ttl
 #   sweep: 1h              # how often expired articles are looked for
+#   check_head: true       # stop a link's download at </head> when og:type says it is not an article
 
 # Feeds: the RSS, Atom and JSON feeds and news sitemaps crawls find (and
 # those added with news feeds add), each checked on its own schedule:

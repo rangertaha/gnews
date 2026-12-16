@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gocolly/colly/v2"
@@ -90,13 +91,23 @@ func newFetcherFor(cfg *Config, kind string) *fetcher { return &fetcher{cfg: cfg
 // per fetch keeps per-request callbacks from colliding across concurrent
 // downloads.
 func newCollector(cfg *Config, host string, opts ...colly.CollectorOption) *colly.Collector {
+	return newCollectorVia(cfg, host, nil, opts...)
+}
+
+// newCollectorVia is newCollector with wrap (when not nil) between the
+// page cache and the network.
+func newCollectorVia(cfg *Config, host string, wrap func(http.RoundTripper) http.RoundTripper, opts ...colly.CollectorOption) *colly.Collector {
 	opts = append([]colly.CollectorOption{
 		colly.UserAgent(robotsAgent(cfg.UserAgent, host)),
 		colly.MaxBodySize(int(cfg.MaxBytes)),
 	}, opts...)
 	c := colly.NewCollector(opts...)
 
-	c.WithTransport(newCacheTransport(newFallbackTransport(cfg.InsecureSkipVerify, cfg.UserAgent), cfg))
+	var rt http.RoundTripper = newFallbackTransport(cfg.InsecureSkipVerify, cfg.UserAgent)
+	if wrap != nil {
+		rt = wrap(rt)
+	}
+	c.WithTransport(newCacheTransport(rt, cfg))
 	if cfg.Proxy != "" {
 		if err := c.SetProxy(cfg.Proxy); err != nil {
 			// Fail every request rather than silently connecting directly.
@@ -183,7 +194,14 @@ func (f *fetcher) fetchInto(rawURL string, t *fetchTimes) (*fetchResult, error) 
 	if u, err := url.Parse(rawURL); err == nil {
 		host = u.Hostname()
 	}
-	c := newCollector(f.cfg, host)
+	// An article's download stops after its <head> when that shows it is
+	// not one (Config.SkipNonArticles, MaxArticleAge).
+	var cut atomic.Pointer[string]
+	var wrap func(http.RoundTripper) http.RoundTripper
+	if f.kind == "article" && (f.cfg.SkipNonArticles || f.cfg.MaxArticleAge > 0) {
+		wrap = func(next http.RoundTripper) http.RoundTripper { return headCheck{next: next, cfg: f.cfg, cut: &cut} }
+	}
+	c := newCollectorVia(f.cfg, host, wrap)
 	c.ParseHTTPErrorResponse = true // we judge the status ourselves
 	if f.fresh {
 		c.OnRequest(func(r *colly.Request) { r.Headers.Set("Cache-Control", "no-cache") })
@@ -227,6 +245,9 @@ func (f *fetcher) fetchInto(rawURL string, t *fetchTimes) (*fetchResult, error) 
 		c.Wait()
 	}
 	t.took = time.Since(reqFrom)
+	if why := cut.Load(); why != nil {
+		return nil, fmt.Errorf("fetch %s: %w (%s)", rawURL, ErrNotArticleHead, *why)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", rawURL, err)
 	}

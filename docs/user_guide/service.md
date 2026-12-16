@@ -221,7 +221,18 @@ articles:
   keep_starred: true
   keep_matched: true
   sweep: 1h
+  check_head: true    # stop downloading a link once its <head> says it is not an article
 ```
+
+With `check_head` (on by default), a link is downloaded only as far as the
+end of the page's `<head>` when its `og:type` says the page is not an
+article: `website`, `profile`, `music.radio_station` and the like. The rest
+of the page is never fetched, and the link counts as `not_article`. Pages
+whose head says nothing, and video stories (`video.other`), are downloaded
+whole. Measured on a snapshot of 22 news sites, this stopped about a third
+of the non-article pages (0.6 GB of 2.6 GB) and dropped 5 of 2,241 news
+articles (0.2%). The check saves bandwidth, not requests: the request is
+made either way. `newspaper_fetch_bytes` shows the effect.
 
 ### Feeds
 

@@ -28,6 +28,16 @@ type Config struct {
 	// small; this protects against accidentally downloading a huge file.
 	MaxBytes int64
 
+	// SkipNonArticles stops an article's download after its <head> when
+	// the page's og:type says it is not an article (a section page, a
+	// profile, a radio station...), returning ErrNotArticleHead: the rest
+	// of the page is not downloaded. Pages saying nothing are kept.
+	SkipNonArticles bool
+	// MaxArticleAge, when set, does the same for an article the head says
+	// was published longer ago. Updated stories keep their first date, so
+	// it drops a few current ones too.
+	MaxArticleAge time.Duration
+
 	// Headers are extra request headers merged into every fetch.
 	Headers map[string]string
 

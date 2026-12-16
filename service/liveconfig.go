@@ -30,7 +30,7 @@ var restartOnly = []string{
 	"socket", "listen", "database", "mcp", "timezone", "http_cache",
 	"politeness.workers", "politeness.concurrency", "politeness.timeout", "politeness.obey_robots",
 	"politeness.user_agent", "tracing.file", "tracing.endpoint", "training", "ollama",
-	"run_overdue", "overdue_at_once",
+	"run_overdue", "overdue_at_once", "articles.check_head",
 }
 
 // ErrNoConfigFile is returned by UpdateConfig on a service started without
@@ -213,6 +213,7 @@ func keepStartup(cfg, old *Config) {
 	np, op := &cfg.Politeness, old.Politeness
 	np.Workers, np.Concurrency, np.Timeout, np.ObeyRobots, np.UserAgent = op.Workers, op.Concurrency, op.Timeout, op.ObeyRobots, op.UserAgent
 	cfg.Tracing.File, cfg.Tracing.Endpoint = old.Tracing.File, old.Tracing.Endpoint
+	cfg.Articles.CheckHead = old.Articles.CheckHead
 }
 
 // restartPending lists the restart-only settings that differ between the

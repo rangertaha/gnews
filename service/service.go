@@ -121,6 +121,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		base.UserAgent = cfg.Politeness.UserAgent
 	}
 	base.Throttle = newspaper.NewHostThrottle(cfg.Politeness.PerHost, cfg.Politeness.Delay.D())
+	base.SkipNonArticles = *cfg.Articles.CheckHead
 	base.Throttle.Jitter = max(cfg.Politeness.DelayJitter.D(), 0) // off is negative
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))

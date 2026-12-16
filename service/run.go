@@ -544,7 +544,7 @@ func cause(err error) string {
 		return "blocked"
 	case errors.As(err, &he):
 		return fmt.Sprintf("http_%d", he.StatusCode)
-	case errors.Is(err, errNotArticle), errors.Is(err, newspaper.ErrNoContent):
+	case errors.Is(err, errNotArticle), errors.Is(err, newspaper.ErrNoContent), errors.Is(err, newspaper.ErrNotArticleHead):
 		return "not_article"
 	case errors.Is(err, newspaper.ErrBinaryContent):
 		return "binary"

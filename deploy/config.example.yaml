@@ -29,6 +29,7 @@ articles:
   ttl: 90d          # saved articles are removed after this; "off" keeps them
   keep_starred: true
   keep_matched: true
+  check_head: true  # stop a link's download at </head> when og:type says it is not an article
 
 retry:
   attempts: 3

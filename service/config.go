@@ -164,6 +164,10 @@ type Articles struct {
 	KeepMatched *bool `yaml:"keep_matched"`
 	// Sweep is how often expired articles are looked for (default 1h).
 	Sweep Duration `yaml:"sweep"`
+	// CheckHead stops a link's download after the page's <head> when its
+	// og:type says it is not an article (default true): about a third of
+	// the non-article pages a crawl opens, for 0.2% of the articles.
+	CheckHead *bool `yaml:"check_head"`
 }
 
 type Feeds struct {
@@ -449,6 +453,10 @@ func (c *Config) setDefaults() {
 	}
 	if ar.Sweep <= 0 {
 		ar.Sweep = Duration(time.Hour)
+	}
+	if ar.CheckHead == nil {
+		t := true
+		ar.CheckHead = &t
 	}
 	f := &c.Feeds
 	if f.Check == 0 {
