@@ -258,3 +258,22 @@ func TestSitemapNameRules(t *testing.T) {
 		}
 	}
 }
+
+func TestURLDate(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://www.euronews.com/2026/12/09/austria-extends-service":                 "2026-12-09",
+		"https://www.lemonde.fr/en/international/article/2026/12/15/x_6804514_4.html": "2026-12-15",
+		"https://x.com/news/2026-12-14-storm":                                         "2026-12-14",
+		"https://x.com/news/storm-hits-coast":                                         "",
+		"https://x.com/202612/storm":                                                  "",
+	} {
+		d, ok := urlDate(u)
+		got := ""
+		if ok {
+			got = d.Format("2006-01-02")
+		}
+		if got != want {
+			t.Errorf("urlDate(%s) = %q, want %q", u, got, want)
+		}
+	}
+}

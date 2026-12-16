@@ -85,6 +85,9 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 		if seen[u] || strings.HasSuffix(strings.ToLower(u), ".gz") || !onSite(u) {
 			continue
 		}
+		if low := strings.ToLower(u); !strings.Contains(low, "news") && (notStories.MatchString(low) || datedBefore(low, cutoff)) {
+			continue // lists authors, tags, sections, or an earlier month's stories
+		}
 		if len(s.NewsSitemaps) > 0 && !strings.Contains(strings.ToLower(u), "news") {
 			// A news sitemap already dated the recent stories: the others
 			// list older ones.
@@ -120,6 +123,11 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 				date = sitemapDate(e.LastMod)
 			}
 			if date.IsZero() || date.Before(cutoff) || (!news && !isArticle(link)) {
+				continue
+			}
+			if d, ok := urlDate(link); ok && d.AddDate(0, 0, 1).Before(cutoff) {
+				// The link is dated: a recent lastmod only means an old story
+				// was touched.
 				continue
 			}
 			items = append(items, feedItem{link: link, date: date})
@@ -185,6 +193,20 @@ var sitemapNameDates = []struct {
 	{regexp.MustCompile(`(\d\d)[-_/](\d\d)[-_/](20\d\d)`), "02-01-2006"},
 	{regexp.MustCompile(`(20\d\d)[-_/](\d\d)(?:[^\d]|$)`), "2006-01"},
 	{regexp.MustCompile(`(?:[^\d]|^)(20\d\d)(\d\d)(?:[^\d]|$)`), "2006-01"},
+}
+
+// urlDayPath finds the publication day many sites put in story URLs:
+// /2026/12/09/ or /2026-12-09/.
+var urlDayPath = regexp.MustCompile(`/(20\d\d)[/-](\d\d)[/-](\d\d)(?:/|-|_|$)`)
+
+// urlDate returns the day a story URL names, if it names one.
+func urlDate(u string) (time.Time, bool) {
+	m := urlDayPath.FindStringSubmatch(u)
+	if m == nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse("2006-01-02", m[1]+"-"+m[2]+"-"+m[3])
+	return t, err == nil
 }
 
 // datedBefore reports whether a sitemap's name dates it to a month (or
