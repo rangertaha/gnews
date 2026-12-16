@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -292,6 +293,8 @@ func dbList(_ context.Context, cmd *cli.Command) error {
 			fmt.Fprintf(&b, "%s  %-22s  %s\n            %s\n", date, trimTo(r.Site, 22), r.Title, r.URL)
 		}
 		_, err = io.WriteString(out, b.String())
+	} else if format == "json" || format == "jsonl" {
+		err = writeSaved(out, format, recs)
 	} else {
 		arts := make([]*newspaper.Article, len(recs))
 		for i := range recs {
@@ -313,4 +316,33 @@ func trimTo(s string, n int) string {
 		return string(r[:n-1]) + "…"
 	}
 	return s
+}
+
+// writeSaved writes saved articles as JSON, each with saved_at, when it was
+// saved.
+func writeSaved(w io.Writer, format string, recs []store.Article) error {
+	rows := make([]map[string]any, len(recs))
+	for i := range recs {
+		b, err := json.Marshal(recs[i].Newspaper())
+		if err != nil {
+			return err
+		}
+		var row map[string]any
+		if err := json.Unmarshal(b, &row); err != nil {
+			return err
+		}
+		row["saved_at"] = recs[i].CreatedAt.UTC().Format(time.RFC3339)
+		rows[i] = row
+	}
+	if format == "json" {
+		return writeJSON(w, rows)
+	}
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	for _, row := range rows {
+		if err := enc.Encode(row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
