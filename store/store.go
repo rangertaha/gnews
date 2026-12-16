@@ -111,7 +111,17 @@ func Open(path string) (*Store, error) {
 		}
 		dsn = path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
 	}
-	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Discard})
+	// Opening applies the pragmas; switching a new file to WAL can fail at
+	// once with SQLITE_BUSY (no busy wait) while another process does the
+	// same, so it is retried like the migration.
+	var db *gorm.DB
+	var err error
+	for attempt := 1; attempt <= 20; attempt++ {
+		if db, err = gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Discard}); err == nil || !transient(err) {
+			break
+		}
+		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
