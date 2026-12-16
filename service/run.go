@@ -343,7 +343,7 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 	if err := a.Parse(); err != nil {
 		return false, s.fail(j, a, err)
 	}
-	if !a.IsValidBody() {
+	if !a.IsValidBody() && !paywalledStory(a) {
 		s.keepForTraining(a, "not_article")
 		return false, s.fail(j, a, errNotArticle)
 	}
@@ -456,4 +456,13 @@ func host(rawURL string) string {
 		return ""
 	}
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+}
+
+// paywalledStory reports whether a page that fails the full-article check
+// is a story behind a paywall: it declares it is not free, and shows a
+// headline and a lead of at least 40 words. Such stories are saved, flagged
+// paywalled: their headline, date and lead still tell a reader what
+// happened and where to read it.
+func paywalledStory(a *newspaper.Article) bool {
+	return a.Paywalled && len(strings.Fields(a.Title)) >= 2 && len(strings.Fields(a.Text)) >= 40
 }

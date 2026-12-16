@@ -4,6 +4,7 @@ package extractors
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
@@ -154,4 +155,27 @@ func ldNames(v any) []string {
 		}
 	}
 	return out
+}
+
+// notFree matches schema.org's isAccessibleForFree set to false, as a
+// boolean or a string, in JSON-LD or microdata.
+var notFree = regexp.MustCompile(`(?i)"isAccessibleForFree"\s*:\s*"?false"?`)
+
+// Paywalled reports whether the page declares it is not free to read:
+// isAccessibleForFree false in a JSON-LD block, or in a microdata
+// <meta itemprop="isAccessibleForFree" content="false">.
+func Paywalled(doc *goquery.Document) bool {
+	found := false
+	doc.Find(`script[type="application/ld+json"]`).EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		found = notFree.MatchString(s.Text())
+		return !found
+	})
+	if !found {
+		doc.Find(`[itemprop="isAccessibleForFree"]`).EachWithBreak(func(_ int, s *goquery.Selection) bool {
+			v, _ := s.Attr("content")
+			found = strings.EqualFold(strings.TrimSpace(v), "false")
+			return !found
+		})
+	}
+	return found
 }

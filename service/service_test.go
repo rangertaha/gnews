@@ -445,3 +445,34 @@ func TestRunStopsOnDryStreak(t *testing.T) {
 		t.Errorf("fetched %d story pages after a dry streak of 3", n)
 	}
 }
+
+// A story behind a paywall is saved, flagged, from its lead; a short page
+// that does not declare a paywall is still not an article.
+func TestRunSavesPaywalledLead(t *testing.T) {
+	lead := "<p>" + strings.Repeat("The council met on Monday to discuss the harbour plan in detail. ", 5) + "</p>"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`<html><body><a href="/2026/12/15/harbour-plan-vote-delayed">Harbour</a> <a href="/2026/12/15/short-free-page-here">Short</a></body></html>`))
+		case "/2026/12/15/harbour-plan-vote-delayed":
+			_, _ = w.Write([]byte(`<html><head><title>Harbour plan vote delayed</title><script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":false}</script></head><body><article><h1>Harbour plan vote delayed</h1>` + lead + `<p>Subscribe to read the rest.</p></article></body></html>`))
+		case "/2026/12/15/short-free-page-here":
+			_, _ = w.Write([]byte(`<html><head><title>Short free page</title></head><body><article><h1>Short free page</h1>` + lead + `</article></body></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	s, st := newTestService(t, testConfig(t, fmt.Sprintf("  - {name: pw, site: %q, schedule: '@hourly', only_homepage: true}", srv.URL)))
+	// The fixture's full-article threshold is 50 words: the lead is shorter.
+	s.base.MinBodyWords = 100
+
+	rec := s.run(context.Background(), s.cfg.Jobs[0], "test")
+	if rec.Saved != 1 || rec.Failed != 1 {
+		t.Fatalf("run = %+v", rec)
+	}
+	page, err := st.ListArticles(store.Query{})
+	if err != nil || len(page) != 1 || !page[0].Paywalled || !strings.HasSuffix(page[0].URL, "harbour-plan-vote-delayed") {
+		t.Fatalf("saved %+v, %v", page, err)
+	}
+}

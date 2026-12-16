@@ -96,6 +96,10 @@ type Article struct {
 	Tags         []string
 	MetaImg      string            // og:image / twitter:image
 	MetaData     map[string]string // every named <meta> tag
+	// Paywalled is set when the page declares it is not free to read
+	// (schema.org isAccessibleForFree: false): Text is then usually only
+	// the lead shown before the paywall.
+	Paywalled bool
 
 	// Body and media (filled by Parse).
 	Text        string
@@ -258,6 +262,7 @@ func (a *Article) Parse() error {
 	a.MetaData = md.Data
 	a.MetaLang = md.Language
 	a.metaType = md.Type
+	a.Paywalled = extractors.Paywalled(doc)
 
 	// Resolve the working language: explicit config wins, then the page's own
 	// declaration, then English.
@@ -497,6 +502,11 @@ func (a *Article) MarshalJSON() ([]byte, error) {
 	}
 	if err := write("entities", ents); err != nil {
 		return nil, err
+	}
+	if a.Paywalled {
+		if err := write("paywalled", true); err != nil {
+			return nil, err
+		}
 	}
 	b.WriteByte('}')
 	return []byte(b.String()), nil

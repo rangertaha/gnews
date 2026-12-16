@@ -65,6 +65,8 @@ type Article struct {
 	ArticleHTML   string             `json:"article_html"`
 	WordCount     int                `json:"word_count"`
 	Fingerprint   string             `gorm:"index" json:"fingerprint"`
+	// Paywalled: the page is not free to read, so Text is only its lead.
+	Paywalled bool `gorm:"not null;default:false" json:"paywalled,omitempty"`
 	// Read and Starred are set by the reader; saving the article again keeps
 	// them.
 	Read      bool      `gorm:"index;not null;default:false" json:"read"`
@@ -186,6 +188,7 @@ func FromArticle(a *newspaper.Article) *Article {
 		Keywords: a.Keywords, KeywordScores: a.KeywordScores, Entities: a.Entities,
 		Summary: a.Summary, Text: a.Text, ArticleHTML: a.ArticleHTML,
 		WordCount: len(strings.Fields(a.Text)), Fingerprint: a.Fingerprint(),
+		Paywalled: a.Paywalled,
 	}
 	if !a.PublishDate.IsZero() {
 		t := a.PublishDate.UTC()
