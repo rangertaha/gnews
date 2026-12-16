@@ -105,6 +105,10 @@ type Config struct {
 	// to be articles.
 	MinBodyWords     int
 	MinBodySentences int
+	// MinTypedBodyWords is the fewer words enough for a page that declares
+	// itself an article (og:type article, a JSON-LD Article): short news
+	// and briefs (default 80; 0 holds them to MinBodyWords).
+	MinTypedBodyWords int
 
 	// Truncation limits applied by Parse and NLP. Zero means no limit.
 	MaxTitle   int // characters of Title
@@ -210,6 +214,7 @@ func DefaultConfig() *Config {
 		MinWordCount:      30,
 		MinSentenceLength: 3,
 		MinBodyWords:      300,
+		MinTypedBodyWords: 80,
 		MinBodySentences:  7,
 		MaxTitle:          200,
 		MaxText:           100000,

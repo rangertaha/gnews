@@ -86,8 +86,11 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 	// site can list dozens, and only maxSitemaps are read.
 	slices.SortStableFunc(queue, func(a, b string) int { return sitemapScore(b, section) - sitemapScore(a, section) })
 	if len(queue) == 0 {
-		// robots.txt lists none: the usual places.
-		queue = append(queue, urls.Resolve(home, "/news-sitemap.xml"), urls.Resolve(home, "/sitemap.xml"))
+		// robots.txt lists none: the usual places, news sitemaps first
+		// (Yoast and Rank Math, then two common hand-made names).
+		for _, p := range guessedSitemaps {
+			queue = append(queue, urls.Resolve(home, p))
+		}
 	}
 
 	var items []feedItem
@@ -338,3 +341,7 @@ func sitemapPath(u string) string {
 	}
 	return strings.ToLower(u)
 }
+
+// guessedSitemaps are tried, in order, on a site whose robots.txt lists no
+// sitemap.
+var guessedSitemaps = []string{"/news-sitemap.xml", "/sitemap-google-news.xml", "/sitemap_news.xml", "/sitemap.xml"}

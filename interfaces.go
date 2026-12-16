@@ -61,6 +61,7 @@ type Metadata struct {
 	Tags         []string
 	MetaImage    string            // og:image / twitter:image
 	Type         string            // og:type, e.g. "article"
+	Typed        bool              // declared an article: og:type article or a JSON-LD Article
 	Data         map[string]string // every named <meta> tag
 }
 

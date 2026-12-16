@@ -547,3 +547,27 @@ func TestRunOverdueCapped(t *testing.T) {
 		}
 	}
 }
+
+// In a run over many sites, one site's dry streak stops that site's links
+// only: the others are still fetched.
+func TestDryStreakPerSite(t *testing.T) {
+	site := newFakeSite(t)
+	dead := httptest.NewServer(http.NotFoundHandler())
+	defer dead.Close()
+	cfg := testConfig(t, "")
+	cfg.Politeness.DryStreak, cfg.Politeness.PerHost = 3, 1
+	cfg.Politeness.Concurrency = 1
+	s, st := newTestService(t, cfg)
+	var urls []string
+	for i := range 10 {
+		// localhost: another host than the good site's 127.0.0.1.
+		urls = append(urls, fmt.Sprintf("%s/2026/03/16/missing-story-number-%d", strings.Replace(dead.URL, "127.0.0.1", "localhost", 1), i))
+	}
+	urls = append(urls, site.URL+goodPath)
+	j := Job{Name: "mixed", urls: urls, JobOptions: JobOptions{Limit: 20}}
+	s.conf().jobDefaults(&j)
+	rec := s.run(context.Background(), j, "test")
+	if _, err := st.GetArticle(site.URL + goodPath); err != nil || rec.Saved != 1 {
+		t.Errorf("the good site's story was not saved after another site's dry streak: %+v, %v", rec, err)
+	}
+}

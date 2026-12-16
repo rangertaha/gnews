@@ -89,9 +89,10 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 	cfg := s.base.Clone()
 	cfg.RequestTimeout = s.conf().Politeness.Timeout.D()
 	var (
-		mu    sync.Mutex
-		links []string
-		seen  = map[string]bool{}
+		mu      sync.Mutex
+		links   []string // new items
+		backlog []string // items seen before, maybe never read
+		seen    = map[string]bool{}
 	)
 	sem := make(chan struct{}, s.conf().Politeness.Concurrency)
 	var wg sync.WaitGroup
@@ -104,6 +105,7 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 			defer func() { <-sem }()
 			res, ferr := newspaper.FetchFeed(ctx, f.URL, f.ETag, f.LastModified, cfg)
 			fresh := s.recordFeedCheck(f, res, ferr, s.now())
+			current := inWindow(res, ferr, s.now().Add(-s.conf().Feeds.MaxAge.D()))
 			if ferr == nil {
 				s.metrics.engine.feedNew.Observe(float64(len(fresh)))
 			}
@@ -119,16 +121,73 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 					links = append(links, l)
 				}
 			}
+			for _, l := range current {
+				if !seen[l] {
+					seen[l] = true
+					backlog = append(backlog, l)
+				}
+			}
 		}()
 	}
 	wg.Wait()
 	out := &FeedCheck{Checked: len(due), New: len(links)}
+	// Items of the feeds' current lists that earlier rounds left unread (a
+	// round's limit, a run stopped early) are offered again until they are
+	// saved, given up on, or leave the feed.
+	if more, err := s.unread(backlog); err != nil {
+		s.log.Error("cannot read the feed backlog", "err", err)
+	} else {
+		links = append(links, more...)
+	}
 	if len(links) == 0 || ctx.Err() != nil {
 		return out, ctx.Err()
 	}
 	j := Job{Name: FeedsJob, urls: links, JobOptions: JobOptions{Limit: s.conf().Feeds.Limit}}
 	s.conf().jobDefaults(&j)
 	out.Run = s.run(ctx, j, "feeds")
+	return out, nil
+}
+
+// inWindow returns the links of a fetched feed's items that are not dated
+// before cut: what the feed lists now. A not-modified answer lists nothing.
+func inWindow(res *newspaper.FeedResult, err error, cut time.Time) []string {
+	if err != nil || res == nil || res.NotModified {
+		return nil
+	}
+	var out []string
+	for _, it := range res.Items {
+		if it.Published.IsZero() || !it.Published.Before(cut) {
+			out = append(out, it.Link)
+		}
+	}
+	return out
+}
+
+// unread returns the links neither saved nor failed for good, and not
+// waiting for a retry.
+func (s *Service) unread(links []string) ([]string, error) {
+	if len(links) == 0 {
+		return nil, nil
+	}
+	known, err := s.store.KnownURLs(links)
+	if err != nil {
+		return nil, err
+	}
+	failures, err := s.store.Failures(links)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	var out []string
+	for _, l := range links {
+		if known[l] {
+			continue
+		}
+		if f, ok := failures[l]; ok && (f.GaveUp || f.NextAttempt.After(now)) {
+			continue
+		}
+		out = append(out, l)
+	}
 	return out, nil
 }
 

@@ -198,6 +198,17 @@
 
 ### Fixed
 
+- Feed items a check round left unread (over `feeds.limit`, or a run stopped
+  early) are offered again by later checks while the feed still lists them,
+  instead of being lost once seen.
+- In a run over many sites (the feeds), `politeness.dry_streak` stops only
+  the site that keeps failing; the others go on.
+- A page declaring itself an article (og:type `article`, or a schema.org
+  Article in JSON-LD) is kept from 80 words (`MinTypedBodyWords`), so short
+  news and briefs are no longer dropped as not articles.
+- A site whose robots.txt lists no sitemap also has `/sitemap-google-news.xml`
+  and `/sitemap_news.xml` tried.
+
 - Entity names: page furniture (`Getty Images`, `Independent Membership`,
   `Get ST`), words glued in front (`However Trump`, `Logoff Donald Trump`), a
   title inside the name (`G20 Mr Trump`, `Secretary of State Marco Rubio`)

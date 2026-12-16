@@ -404,3 +404,30 @@ func TestSitemapPathIgnoresHost(t *testing.T) {
 		t.Errorf("path %q", p)
 	}
 }
+
+// A site whose robots.txt lists no sitemap has its news sitemap found at a
+// common hand-made name.
+func TestGuessedNewsSitemap(t *testing.T) {
+	var base string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			_, _ = w.Write([]byte(`<html><body><p>Home</p></body></html>`))
+		case "/sitemap-google-news.xml":
+			fmt.Fprintf(w, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">`+
+				`<url><loc>%s/television/silvia-abril-presenta-la-temporada_7074371_0.html</loc><news:news><news:publication_date>%s</news:publication_date>`+
+				`<news:title>Silvia Abril presenta la temporada</news:title></news:news></url></urlset>`, base, time.Now().UTC().Format(time.RFC3339))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	base = srv.URL
+	s := NewSource(srv.URL)
+	if err := s.BuildWith(BuildOptions{OnlyHomepage: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Articles) != 1 {
+		t.Errorf("articles from a news sitemap at /sitemap-google-news.xml: %d", len(s.Articles))
+	}
+}

@@ -33,6 +33,7 @@ type Meta struct {
 	Tags       []string
 	MetaImage  string            // og:image / twitter:image, resolved
 	Type       string            // og:type, e.g. "article"
+	Typed      bool              // declared an article by og:type or JSON-LD
 	Data       map[string]string // every <meta name|property=…> on the page
 }
 
@@ -40,7 +41,7 @@ type Meta struct {
 // sources from most reliable to least and takes the first hit; see
 // docs/metadata.md. pageURL resolves relative links.
 func ExtractMetadata(doc *goquery.Document, pageURL string) Meta {
-	ld, _ := jsonLDArticle(doc)
+	ld, isLD := jsonLDArticle(doc)
 	m := Meta{
 		Title:        extractTitle(doc, ld),
 		Authors:      extractAuthors(doc, ld),
@@ -55,6 +56,9 @@ func ExtractMetadata(doc *goquery.Document, pageURL string) Meta {
 		Type:         strings.ToLower(firstMeta(doc, "og:type")),
 		Data:         allMeta(doc),
 	}
+	// A page declaring itself an article: og:type article, or a schema.org
+	// Article (NewsArticle, BlogPosting, ...) in its JSON-LD.
+	m.Typed = m.Type == "article" || isLD
 	if v := firstMeta(doc, "og:image", "og:image:url", "twitter:image", "twitter:image:src"); v != "" {
 		m.MetaImage = urls.Resolve(pageURL, v)
 	} else if ld.Image != "" {

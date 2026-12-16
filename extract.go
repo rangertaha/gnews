@@ -90,6 +90,7 @@ func (defaultMetadataExtractor) Extract(doc *goquery.Document, pageURL string) M
 		Tags:         m.Tags,
 		MetaImage:    m.MetaImage,
 		Type:         m.Type,
+		Typed:        m.Typed,
 		Data:         m.Data,
 	}
 }

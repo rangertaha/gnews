@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -146,5 +148,61 @@ func TestAdaptInterval(t *testing.T) {
 	}
 	if got := adaptInterval(5*time.Hour, &newspaper.FeedResult{}, 0, lo, hi); got != hi {
 		t.Errorf("above the maximum: %v", got)
+	}
+}
+
+// Items a round leaves unread (over the round's limit) are offered again by
+// the next check, though the feed lists nothing new.
+func TestFeedBacklogOfferedAgain(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "testdata", "article.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	article := string(b)
+	paths := []string{"/2026/03/14/transit-plan-one", "/2026/03/14/transit-plan-two", "/2026/03/14/transit-plan-three"}
+	var base string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rss.xml" {
+			fmt.Fprint(w, `<rss version="2.0"><channel><title>Feed</title>`)
+			for _, p := range paths {
+				fmt.Fprintf(w, `<item><link>%s%s</link></item>`, base, p)
+			}
+			fmt.Fprint(w, `</channel></rss>`)
+			return
+		}
+		for i, p := range paths {
+			if r.URL.Path == p { // each its own story, so none is a duplicate
+				fmt.Fprint(w, strings.ReplaceAll(strings.ReplaceAll(article, "City Council Approves New Transit Plan",
+					fmt.Sprintf("Council Approves Transit Plan Number %d", i)), "The city council voted on Tuesday",
+					fmt.Sprintf("The city council voted %d times on Tuesday", i+2)))
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	base = srv.URL
+	cfg := testConfig(t, "")
+	cfg.Feeds.Limit = 1
+	s, st := newTestService(t, cfg)
+	ctx := context.Background()
+	if _, err := st.AddFeed(srv.URL+"/rss.xml", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	saved := 0
+	for round := range 3 {
+		if round > 0 {
+			if _, err := st.UpdateFeed(srv.URL+"/rss.xml", nil, nil, time.Now()); err != nil { // due now
+				t.Fatal(err)
+			}
+		}
+		out, err := s.CheckFeeds(ctx)
+		if err != nil || out.Run == nil {
+			t.Fatalf("round %d: %+v, %v", round, out, err)
+		}
+		saved += out.Run.Saved
+	}
+	if saved != 3 {
+		t.Errorf("saved %d of the feed's 3 items over 3 rounds of 1", saved)
 	}
 }

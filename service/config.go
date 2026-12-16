@@ -103,10 +103,11 @@ type Politeness struct {
 	ObeyRobots  bool     `yaml:"obey_robots"`   // obey robots.txt rules (default: read it only for sitemaps)
 	UserAgent   string   `yaml:"user_agent"`
 	Timeout     Duration `yaml:"timeout"` // per request (default 20s)
-	// DryStreak ends a crawl run after this many links in a row saved
-	// nothing (failed, blocked, or not an article): a site that yields
-	// nothing gets no more requests until its next run (default 12; -1
-	// never stops).
+	// DryStreak stops a site's links in a crawl run after this many of
+	// them in a row saved nothing (failed, blocked, or not an article): a
+	// site that yields nothing gets no more requests until its next run,
+	// and in a run of many sites (the feeds) the others go on (default 12;
+	// -1 never stops).
 	DryStreak int `yaml:"dry_streak"`
 }
 

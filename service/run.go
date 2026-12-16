@@ -133,7 +133,12 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	// promising ones first across every running crawl.
 	tasks := &crawlTasks{}
 	blocked := map[string]bool{} // hosts that blocked us during this run
-	dry, stopped := 0, false     // links in a row that saved nothing; the streak ran out
+	// Links in a row that saved nothing, per host: a site's streak running
+	// out stops that site's links only, so one dead site in a run of many
+	// (the feeds, a list of URLs) does not stop the others.
+	dry := map[string]int{}
+	dryHost := map[string]bool{}
+	stopped := false // a site job's streak ran out
 	stop := func() {
 		// The site yields nothing: leave its other links for the next run.
 		if n := s.frontier.drop(tasks); n > 0 {
@@ -152,7 +157,7 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			tr.span("discover", discoverFrom, discoverTo, nil)
 			tr.span("queue_wait", queued, time.Now(), nil)
 			mu.Lock()
-			skip := blocked[h] || stopped || ctx.Err() != nil
+			skip := blocked[h] || dryHost[h] || stopped || ctx.Err() != nil
 			if skip {
 				rec.Skipped++
 			}
@@ -178,10 +183,15 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			}
 			mu.Lock()
 			if saved {
-				dry = 0
-			} else if dry++; s.conf().Politeness.DryStreak > 0 && dry >= s.conf().Politeness.DryStreak && !stopped {
-				stopped = true
-				defer stop() // after unlocking
+				dry[h] = 0
+			} else if dry[h]++; s.conf().Politeness.DryStreak > 0 && dry[h] >= s.conf().Politeness.DryStreak && !dryHost[h] {
+				dryHost[h] = true
+				if j.Site != "" && !stopped { // one site: drop its queue at once
+					stopped = true
+					defer stop() // after unlocking
+				} else {
+					s.log.Info("site stopped in this run: nothing saved", "job", j.Name, "host", h, "in_a_row", dry[h])
+				}
 			}
 			switch {
 			case saved:

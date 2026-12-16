@@ -316,3 +316,28 @@ func TestSourceFreshestFirst(t *testing.T) {
 		}
 	}
 }
+
+// A page declaring itself an article (og:type, JSON-LD) is valid from
+// MinTypedBodyWords words; the same text undeclared is held to MinBodyWords.
+func TestShortTypedArticleValid(t *testing.T) {
+	cfg := DefaultConfig()
+	body := "<article>"
+	for i := 0; i < 6; i++ { // about 96 words
+		body += fmt.Sprintf("<p>The council said on Monday that plan %d would be put to a public vote in the spring.</p>", i)
+	}
+	body += "</article>"
+	for name, head := range map[string]string{
+		"og:type": `<meta property="og:type" content="article">`,
+		"json-ld": `<script type="application/ld+json">{"@type":"NewsArticle","headline":"Council plans a vote"}</script>`,
+		"none":    ``,
+	} {
+		html := "<html><head><title>Council plans a vote</title>" + head + "</head><body>" + body + "</body></html>"
+		a, err := ParseArticle("https://site.example/2026/01/01/short-story", html, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := name != "none"; a.IsValidBody() != want {
+			t.Errorf("%s: valid %v, want %v (%d words)", name, a.IsValidBody(), want, len(strings.Fields(a.Text)))
+		}
+	}
+}

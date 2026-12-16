@@ -129,6 +129,7 @@ type Article struct {
 	doc      *goquery.Document
 	topNode  *goquery.Selection
 	metaType string
+	typed    bool // declared an article by og:type or JSON-LD
 	isParsed bool
 }
 
@@ -266,6 +267,7 @@ func (a *Article) Parse() error {
 	a.MetaData = md.Data
 	a.MetaLang = md.Language
 	a.metaType = md.Type
+	a.typed = md.Typed
 	a.Paywalled = extractors.Paywalled(doc)
 
 	// Resolve the working language: explicit config wins, then the page's own
@@ -377,15 +379,21 @@ func (a *Article) IsMediaNews() bool {
 }
 
 // IsValidBody reports whether the parsed article is substantial enough to be a
-// real article: an og:type of "article" with enough words, or else a two-word
-// title, at least Config.MinBodyWords words and Config.MinBodySentences
-// sentences. Media pages (IsMediaNews) may have no text.
+// real article: a page declaring itself an article (og:type or a JSON-LD
+// Article) with a two-word title and Config.MinTypedBodyWords words, or
+// else a two-word title, at least Config.MinBodyWords words and
+// Config.MinBodySentences sentences. Media pages (IsMediaNews) may have no text.
 func (a *Article) IsValidBody() bool {
 	if !a.isParsed {
 		return false
 	}
 	words := len(strings.Fields(a.Text))
 	if a.metaType == "article" && words > a.cfg.MinBodyWords {
+		return true
+	}
+	// A page declaring itself an article (og:type, JSON-LD) needs fewer
+	// words: short news and briefs are articles.
+	if a.typed && a.cfg.MinTypedBodyWords > 0 && words >= a.cfg.MinTypedBodyWords && len(strings.Fields(a.Title)) >= 2 {
 		return true
 	}
 	if a.Text == "" && !a.IsMediaNews() {
