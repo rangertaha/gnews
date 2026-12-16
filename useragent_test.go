@@ -125,3 +125,46 @@ func TestBuildFollowsRedirectedHost(t *testing.T) {
 		t.Errorf("articles = %d", len(s.Articles))
 	}
 }
+
+func TestRefusedBrowserAgentRetriesNamed(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.UserAgent())
+		mu.Unlock()
+		if strings.HasPrefix(r.UserAgent(), "Mozilla/") || r.URL.Path == "/never" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	host := "127.0.0.1"
+	defer namedHosts.Delete(host)
+	defer namedTried.Delete(host)
+
+	c := &http.Client{Transport: newFallbackTransport(false, UserAgentRandom)}
+	get := func(path string) int {
+		t.Helper()
+		resp, err := c.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := get("/a"); code != http.StatusOK {
+		t.Fatalf("first request: %d, want 200 after the named retry", code)
+	}
+	if code := get("/b"); code != http.StatusOK {
+		t.Fatalf("second request: %d", code)
+	}
+	if !strings.HasPrefix(seen[0], "Mozilla/") || seen[1] != NamedUserAgent() || seen[2] != NamedUserAgent() || len(seen) != 3 {
+		t.Errorf("User-Agents sent: %q", seen)
+	}
+	// Once tried, a 403 under the name isn't retried.
+	if code := get("/never"); code != http.StatusForbidden || len(seen) != 4 {
+		t.Errorf("got %d after %d requests", code, len(seen))
+	}
+}

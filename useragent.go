@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"math/rand/v2"
 	"strings"
+	"sync"
 )
 
 // Special Config.UserAgent values.
@@ -34,6 +35,13 @@ var BrowserUserAgents = []string{
 	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
 }
 
+// namedHosts are the hosts that refused the browser User-Agent and
+// accepted the library's own name: with UserAgentRandom they get
+// NamedUserAgent() from then on, for the life of the process. Some bot
+// protection refuses a browser's User-Agent from a client that doesn't
+// otherwise look like that browser, and lets a named crawler in.
+var namedHosts sync.Map
+
 // uaSeed varies the pick between processes.
 var uaSeed = rand.Uint32()
 
@@ -41,8 +49,12 @@ var uaSeed = rand.Uint32()
 func userAgentFor(ua, host string) string {
 	switch ua {
 	case "", UserAgentRandom:
+		key := strings.TrimPrefix(strings.ToLower(host), "www.")
+		if _, ok := namedHosts.Load(key); ok {
+			return NamedUserAgent()
+		}
 		h := fnv.New32a()
-		_, _ = h.Write([]byte(strings.TrimPrefix(strings.ToLower(host), "www.")))
+		_, _ = h.Write([]byte(key))
 		return BrowserUserAgents[(h.Sum32()^uaSeed)%uint32(len(BrowserUserAgents))]
 	case UserAgentNamed:
 		return NamedUserAgent()

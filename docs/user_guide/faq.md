@@ -28,7 +28,9 @@ It is almost always bot protection or a JavaScript-only page. See
 ## Which User-Agent does it send?
 
 A current desktop browser's, picked at random for each site and kept for it,
-robots.txt requests included. To send the library's own name instead, use `-ua named` (`user_agent: named` in the
+robots.txt requests included. A site that answers 403 to it is asked once more
+under the library's own name, which some bot protection lets through, and
+gets that name from then on if it works. To send the library's own name instead, use `-ua named` (`user_agent: named` in the
 service); any other value is sent as given. Bot-protection services check
 much more than the User-Agent, so neither choice gets past them.
 

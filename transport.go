@@ -18,6 +18,9 @@ var h1Hosts sync.Map
 // stream (some CDNs do so for clients they don't recognise; curl and
 // browsers get a page).
 //
+// A site that answers 403 to the random browser User-Agent is asked once
+// more under the library's own name (see namedHosts).
+//
 // It also sets the User-Agent of requests the crawler makes on its own,
 // such as robots.txt, to the one the page requests send: those carry the
 // name robots.txt rules are looked up under, and some sites stall any
@@ -43,20 +46,56 @@ func newFallbackTransport(insecure bool, ua string) *fallbackTransport {
 }
 
 func (t *fallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	host := req.URL.Host
 	if want := userAgentFor(t.ua, req.URL.Hostname()); req.Header.Get("User-Agent") != want {
 		req = req.Clone(req.Context())
 		req.Header.Set("User-Agent", want)
 	}
+	resp, err := t.send(req)
+	if err != nil || resp.StatusCode != http.StatusForbidden || !retryable(req) ||
+		(t.ua != "" && t.ua != UserAgentRandom) {
+		return resp, err
+	}
+	// Refused with a browser's User-Agent: try once under the library's
+	// own name, and keep it for the host if that gets in.
+	key := strings.TrimPrefix(strings.ToLower(req.URL.Hostname()), "www.")
+	if _, tried := namedTried.LoadOrStore(key, true); tried {
+		return resp, nil // the name was tried for this host already
+	}
+	named := req.Clone(req.Context())
+	named.Header.Set("User-Agent", NamedUserAgent())
+	retry, rerr := t.send(named)
+	if rerr != nil || retry.StatusCode == http.StatusForbidden {
+		if rerr == nil {
+			_ = retry.Body.Close()
+		}
+		return resp, nil
+	}
+	_ = resp.Body.Close()
+	namedHosts.Store(key, true)
+	return retry, nil
+}
+
+// namedTried are the hosts the library's own name has been tried on
+// after a 403, so each host is asked under it at most once.
+var namedTried sync.Map
+
+// send makes one request, over HTTP/1.1 for hosts that reset HTTP/2.
+func (t *fallbackTransport) send(req *http.Request) (*http.Response, error) {
+	host := req.URL.Host
 	if _, ok := h1Hosts.Load(host); ok {
 		return t.h1.RoundTrip(req)
 	}
 	resp, err := t.h2.RoundTrip(req)
-	if err != nil && isHTTP2Reset(err) && req.Body == nil && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+	if err != nil && isHTTP2Reset(err) && retryable(req) {
 		h1Hosts.Store(host, true)
 		return t.h1.RoundTrip(req.Clone(req.Context()))
 	}
 	return resp, err
+}
+
+// retryable reports whether req can be sent again as it is.
+func retryable(req *http.Request) bool {
+	return req.Body == nil && (req.Method == http.MethodGet || req.Method == http.MethodHead)
 }
 
 // isHTTP2Reset reports whether err is the server ending an HTTP/2 stream
