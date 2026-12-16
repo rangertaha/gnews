@@ -104,3 +104,39 @@ func TestHTTPCacheOversized(t *testing.T) {
 		t.Error("an oversized body was cached")
 	}
 }
+
+// A 404 is remembered for notFoundTTL, past the cap on pages' freshness.
+func TestHTTPCacheRemembersNotFound(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	cfg := DefaultConfig()
+	cfg.HTTPCacheDir = t.TempDir()
+	now := time.Now()
+	tr := newCacheTransport(http.DefaultTransport, cfg).(*cacheTransport)
+	tr.now = func() time.Time { return now }
+	c := &http.Client{Transport: tr}
+	status := func() (int, string) {
+		t.Helper()
+		resp, err := c.Get(srv.URL + "/feed")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode, resp.Header.Get("X-Newspaper-Cache")
+	}
+	if code, how := status(); code != http.StatusNotFound || how != "" {
+		t.Fatalf("first: %d %q", code, how)
+	}
+	now = now.Add(2 * time.Hour) // past HTTPCacheMaxTTL (an hour)
+	if code, how := status(); code != http.StatusNotFound || how != "HIT" || asked.Load() != 1 {
+		t.Fatalf("second: %d %q, asked %d", code, how, asked.Load())
+	}
+	now = now.Add(notFoundTTL)
+	if status(); asked.Load() != 2 {
+		t.Errorf("after notFoundTTL, asked %d", asked.Load())
+	}
+}

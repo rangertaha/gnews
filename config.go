@@ -139,7 +139,8 @@ type Config struct {
 	// HTTPCacheMinTTL is how long a page stays fresh when its
 	// Cache-Control max-age says less (or nothing); 0 revalidates every time.
 	HTTPCacheMinTTL time.Duration
-	// HTTPCacheMaxTTL caps how long a page stays fresh (0: no cap).
+	// HTTPCacheMaxTTL caps how long a page stays fresh (0: no cap). A 404
+	// or 410 is kept for six hours regardless.
 	HTTPCacheMaxTTL time.Duration
 
 	// --- Swappable components (the extension seams) -------------------------

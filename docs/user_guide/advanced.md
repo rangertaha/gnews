@@ -124,7 +124,9 @@ cached page is served again without a request while it is fresh: for its
 `Cache-Control: max-age`, capped at `HTTPCacheMaxTTL` (default an hour),
 and at least `HTTPCacheMinTTL` (default 0). Once stale it is revalidated
 with `If-None-Match` and `If-Modified-Since`, so an unchanged page costs a
-304 instead of its body. Responses marked `no-store`, errors and pages over
+304 instead of its body. A missing page (404 or 410) is remembered for
+six hours, whatever the cap, so a site without a `/feed` is not asked for
+it on every crawl. Responses marked `no-store`, other errors and pages over
 `MaxBytes` are not kept, and entries unused for a week are deleted.
 
 ```go

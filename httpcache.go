@@ -137,7 +137,17 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		t.store(meta, body)
 		return cachedResponse(req, meta, body, "REVALIDATED"), nil
 	}
-	if resp.StatusCode != http.StatusOK || strings.Contains(strings.ToLower(resp.Header.Get("Cache-Control")), "no-store") {
+	if strings.Contains(strings.ToLower(resp.Header.Get("Cache-Control")), "no-store") {
+		return resp, nil
+	}
+	if gone := resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone; gone {
+		// A missing page is remembered (RFC 9111 lets a cache keep 404s and
+		// 410s): a site with no /feed is not asked for it on every crawl.
+		t.store(cacheMeta{URL: key, Status: resp.StatusCode, Header: resp.Header.Clone(), StoredAt: t.now(),
+			FreshFor: max(t.freshFor(resp.Header), int64(notFoundTTL/time.Second))}, nil)
+		return resp, nil
+	}
+	if resp.StatusCode != http.StatusOK {
 		return resp, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, t.limit()+1))
@@ -157,6 +167,10 @@ func (t *cacheTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		FreshFor: t.freshFor(resp.Header)}, data)
 	return resp, nil
 }
+
+// notFoundTTL is how long a 404 or 410 stays fresh, whatever the cap on
+// pages' freshness: a missing page rarely appears.
+const notFoundTTL = 6 * time.Hour
 
 func (t *cacheTransport) limit() int64 {
 	if t.maxBytes > 0 {
