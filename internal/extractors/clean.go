@@ -86,6 +86,14 @@ func nodeText(sel *goquery.Selection, opts Options) string {
 		if !isHeading(s.Get(0).Data) && wordCount(text) < opts.MinSentenceLength {
 			return
 		}
+		if tag := s.Get(0).Data; tag == "li" || tag == "tr" {
+			// List items and table rows are body text only when they read
+			// like it: menus, related-story lists and link tables are mostly
+			// links. One holding paragraphs is read through them instead.
+			if s.Find("p").Length() > 0 || float64(linkWordCount(s)) >= 0.3*float64(wordCount(text)) {
+				return
+			}
+		}
 		paras = append(paras, text)
 	})
 

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
 	"golang.org/x/net/html"
@@ -296,6 +297,15 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 		probs[i] = m.Score(BlockFeatures(c, i))
 	}
 	probs = Smooth(probs, SmoothWeight)
+	if chars := utf8.RuneCountInString(c.Density.Text); chars < 150 {
+		// The heuristic found no article container (a page whose text is
+		// in divs and spans between <br>s, with no paragraphs): take the
+		// prose's own container instead. Characters, not words, so that
+		// unspaced scripts (Japanese, Chinese) are measured too.
+		if text := proseFallback(c); utf8.RuneCountInString(text) > chars {
+			return Result{Text: text, TopNode: c.Density.TopNode}
+		}
+	}
 	var parts []string
 	added := false
 	for i, b := range c.Blocks {
@@ -397,4 +407,56 @@ func Smooth(p []float64, w float64) []float64 {
 		out[i] = (1-2*w)*p[i] + w*prev + w*next
 	}
 	return out
+}
+
+// proseFallback finds the article on a page the density heuristic could
+// not read: the deepest element holding 80% of the page's prose (blocks of
+// 10+ words with stopwords and few links), whose blocks, links lists
+// aside, are returned in order. "" when the page has no prose.
+func proseFallback(c BodyContext) string {
+	prose := func(b Block) bool {
+		return b.WordCount >= 10 && b.Stopwords >= 2 && b.LinkDensity() < 0.3
+	}
+	words := map[*html.Node]int{}
+	total := 0
+	for _, b := range c.Blocks {
+		if !prose(b) {
+			continue
+		}
+		total += b.WordCount
+		for n := nodeOf(b.Sel); n != nil; n = n.Parent {
+			words[n] += b.WordCount
+		}
+	}
+	if total < 30 {
+		return ""
+	}
+	depth := func(n *html.Node) int {
+		d := 0
+		for ; n != nil; n = n.Parent {
+			d++
+		}
+		return d
+	}
+	var top *html.Node
+	for n, w := range words {
+		if 10*w >= 8*total && (top == nil || depth(n) > depth(top)) {
+			top = n
+		}
+	}
+	within := func(n *html.Node) bool {
+		for ; n != nil; n = n.Parent {
+			if n == top {
+				return true
+			}
+		}
+		return false
+	}
+	var parts []string
+	for _, b := range c.Blocks {
+		if within(nodeOf(b.Sel)) && b.LinkDensity() < 0.5 && !inComments(b.Sel) {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(dedupeParts(parts), "\n\n")
 }

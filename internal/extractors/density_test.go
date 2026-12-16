@@ -186,3 +186,23 @@ func TestDedupeParts(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A page with no paragraphs, its story in spans between <br>s (old Blogger
+// themes), still yields its text.
+func TestLearnedReadsPageWithoutParagraphs(t *testing.T) {
+	var body strings.Builder
+	for i := range 6 {
+		fmt.Fprintf(&body, `<span style="font-family: Arial">Part %d of the update brings sharing to the desktop client, and the editor now has new effects that many of our users asked for.</span><br /><br />`, i)
+	}
+	html := `<html><body><div id="nav"><a href="/">Home</a> <a href="/about">About</a> <a href="/archive">Archive</a></div>
+		<div class="post"><h3>Picasa 3.9 is out</h3><div class="post-body">` + body.String() + `</div></div>
+		<div class="sidebar"><a href="/a">Older posts</a> <a href="/b">Labels</a></div></body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := Learned(doc, stopwords.For("en"), learn.BodyModel(), AddThreshold, Options{MinWordCount: 10, MinSentenceLength: 3})
+	if !strings.Contains(res.Text, "Part 0 of the update") || !strings.Contains(res.Text, "Part 5 of the update") || strings.Contains(res.Text, "Older posts") {
+		t.Errorf("text = %q", res.Text)
+	}
+}
