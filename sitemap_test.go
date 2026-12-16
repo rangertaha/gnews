@@ -228,3 +228,33 @@ func TestEnoughSkipsSections(t *testing.T) {
 		t.Errorf("too few fresh articles: sections visited %d, want 1", sections.Load())
 	}
 }
+
+func TestSitemapNameRules(t *testing.T) {
+	cutoff := time.Date(2026, 12, 14, 6, 0, 0, 0, time.UTC)
+	for name, want := range map[string]bool{
+		"https://x.com/sitemap/articles-2026-08.xml":         true,
+		"https://x.com/sitemap/articles-2026-12.xml":         false,
+		"https://x.com/live-updates/sitemap-202401.xml":      true,
+		"https://x.com/sitemaps/article-archive/2025/11.xml": true,
+		"https://x.com/sitemaps/article-new/12-12-2026.xml":  true,
+		"https://x.com/sitemaps/article-new/15-12-2026.xml":  false,
+		"https://x.com/sitemaps/sitemap-articles-2026-12-16": false,
+		"https://x.com/news-sitemap.xml":                     false,
+		"https://feeds.x.com/1032/rss.xml":                   false,
+	} {
+		if got := datedBefore(name, cutoff); got != want {
+			t.Errorf("datedBefore(%s) = %v", name, got)
+		}
+	}
+	for name, want := range map[string]bool{
+		"https://x.com/sitemaps/sitemap-authors-a.xml":                            true,
+		"https://x.com/sitemaps/sitemap-sections.xml":                             true,
+		"https://x.com/sitemap/elections/sitemap_elections_legislatives-2017.xml": true,
+		"https://x.com/sitemaps/sitemap-articles-2026-12-16.xml":                  false,
+		"https://x.com/sitemap_news.xml":                                          false,
+	} {
+		if got := notStories.MatchString(name); got != want {
+			t.Errorf("notStories(%s) = %v", name, got)
+		}
+	}
+}

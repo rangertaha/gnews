@@ -72,7 +72,10 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 	// News sitemaps first, the crawled section's before the others': a
 	// site can list dozens, and only maxSitemaps are read.
 	slices.SortStableFunc(queue, func(a, b string) int { return sitemapScore(b, section) - sitemapScore(a, section) })
-	queue = append(queue, urls.Resolve(home, "/news-sitemap.xml"), urls.Resolve(home, "/sitemap.xml"))
+	if len(queue) == 0 {
+		// robots.txt lists none: the usual places.
+		queue = append(queue, urls.Resolve(home, "/news-sitemap.xml"), urls.Resolve(home, "/sitemap.xml"))
+	}
 
 	var items []feedItem
 	seen := map[string]bool{}
@@ -80,6 +83,11 @@ func (s *Source) sitemapItems(home string, onSite func(string) bool, isArticle f
 		u := queue[0]
 		queue = queue[1:]
 		if seen[u] || strings.HasSuffix(strings.ToLower(u), ".gz") || !onSite(u) {
+			continue
+		}
+		if len(s.NewsSitemaps) > 0 && !strings.Contains(strings.ToLower(u), "news") {
+			// A news sitemap already dated the recent stories: the others
+			// list older ones.
 			continue
 		}
 		seen[u] = true
@@ -163,6 +171,43 @@ func sitemapScore(u, section string) int {
 	return n
 }
 
+// notStories matches the names of sitemaps that list pages, not stories.
+var notStories = regexp.MustCompile(`(^|[/_.-])(authors?|sections?|tags?|topics?|categor(y|ies)|elections?|people|pages|static|shows?|podcasts?)([/_.-]|$)`)
+
+// sitemapNameDate finds the date a sitemap is named for: 2026-12-14,
+// 14-12-2026, 2026-12, 202612, or 2026/12. Day is 1 when only a month is
+// given; ok is false when there is none.
+var sitemapNameDates = []struct {
+	re     *regexp.Regexp
+	layout string
+}{
+	{regexp.MustCompile(`(20\d\d)[-_/](\d\d)[-_/](\d\d)`), "2006-01-02"},
+	{regexp.MustCompile(`(\d\d)[-_/](\d\d)[-_/](20\d\d)`), "02-01-2006"},
+	{regexp.MustCompile(`(20\d\d)[-_/](\d\d)(?:[^\d]|$)`), "2006-01"},
+	{regexp.MustCompile(`(?:[^\d]|^)(20\d\d)(\d\d)(?:[^\d]|$)`), "2006-01"},
+}
+
+// datedBefore reports whether a sitemap's name dates it to a month (or
+// day) wholly before cutoff.
+func datedBefore(name string, cutoff time.Time) bool {
+	for _, d := range sitemapNameDates {
+		m := d.re.FindStringSubmatch(name)
+		if m == nil {
+			continue
+		}
+		t, err := time.Parse(d.layout, strings.Join(m[1:], "-"))
+		if err != nil {
+			continue
+		}
+		end := t.AddDate(0, 1, 0) // the month's end
+		if d.layout == "2006-01-02" || d.layout == "02-01-2006" {
+			end = t.AddDate(0, 0, 1)
+		}
+		return end.Before(cutoff)
+	}
+	return false
+}
+
 // pickSitemaps chooses the child sitemaps of an index worth reading: news
 // ones and those changed since cutoff (or named for this month), newest
 // first.
@@ -184,6 +229,10 @@ func pickSitemaps(doc sitemapDoc, cutoff time.Time, section string) []string {
 		switch {
 		case mediaFeed(loc, ""):
 			continue // video and image sitemaps list no stories
+		case notStories.MatchString(low):
+			continue // authors, sections, tags, elections: no new stories
+		case datedBefore(low, cutoff):
+			continue // named for an earlier month or day
 		case strings.Contains(low, "news"):
 			rank = 3
 		case !mod.IsZero() && !mod.Before(cutoff):
