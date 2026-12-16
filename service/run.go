@@ -3,6 +3,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -99,7 +100,15 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 		if c := cause(err); c == "blocked" {
 			s.blockHost(j.Site, err)
 		}
+		if j.Site != "" {
+			s.hostFailed(j.Site, err)
+			s.retrySiteSoon(j, err)
+		}
 		return err
+	}
+	if j.Site != "" {
+		s.hostOK(j.Site)
+		s.siteWorked(j)
 	}
 	rec.Found += len(arts)
 
@@ -147,6 +156,12 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 				return
 			}
 			saved, matched, err := s.fetchAndSave(ctx, j, a)
+			if errors.Is(err, errHostDown) {
+				mu.Lock()
+				rec.Skipped++ // put off until the site is back
+				mu.Unlock()
+				return
+			}
 			// Teach the link model, unless the fetch failed for reasons
 			// that say nothing about the link (a block, a timeout).
 			if saved || err != nil && !transient(err) && cause(err) != "blocked" {
@@ -162,6 +177,9 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			switch {
 			case saved:
 				rec.Saved++
+				if matched {
+					rec.Matched++
+				}
 			case err != nil:
 				rec.Failed++
 				if cause(err) == "blocked" {
@@ -200,10 +218,11 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 			sites = append(sites, src)
 		}
 	}
-	// Sources with watch matches first, then the longest since a crawl.
+	// Highest ranked first (see store.SourceScore), then the longest since a
+	// crawl.
 	slices.SortStableFunc(sites, func(a, b store.NewsSource) int {
-		if a.Matches != b.Matches {
-			return b.Matches - a.Matches
+		if c := cmp.Compare(b.Score, a.Score); c != 0 {
+			return c
 		}
 		switch {
 		case a.LastCrawl == nil && b.LastCrawl != nil:
@@ -241,6 +260,7 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 			rec.Saved += own.Saved
 			rec.Failed += own.Failed
 			rec.Skipped += own.Skipped
+			rec.Matched += own.Matched
 			if err != nil {
 				failed = append(failed, site.Domain+": "+err.Error())
 			}
@@ -267,7 +287,7 @@ func (s *Service) crawlSource(ctx context.Context, j Job, site store.NewsSource,
 		msg = crawlErr.Error()
 		s.log.Warn("source crawl failed", "source", site.Domain, "err", crawlErr)
 	}
-	if err := s.store.MarkSourceCrawled(site.Domain, s.now(), msg); err != nil {
+	if err := s.store.RecordSourceCrawl(site.Domain, s.now(), msg, rec.Saved, rec.Matched); err != nil {
 		s.log.Error("cannot record crawl", "source", site.Domain, "err", err)
 	}
 	return crawlErr
@@ -353,10 +373,20 @@ func (s *Service) fetchAndSave(ctx context.Context, j Job, a *newspaper.Article)
 }
 
 func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, matched *bool) (bool, error) {
+	if until, down := s.hostDown(a.URL); down {
+		s.deferForOutage(j, a.URL, until)
+		return false, errHostDown
+	}
 	var err error
 	wait := s.cfg.Retry.Backoff.D()
 	for attempt := 1; attempt <= s.cfg.Retry.Attempts; attempt++ {
-		if err = a.Download(); err == nil || !transient(err) || attempt == s.cfg.Retry.Attempts {
+		err = a.Download()
+		if err == nil {
+			s.hostOK(a.URL)
+			break
+		}
+		s.hostFailed(a.URL, err)
+		if _, down := s.hostDown(a.URL); down || !transient(err) || attempt == s.cfg.Retry.Attempts {
 			break
 		}
 		s.metrics.retries.WithLabelValues(j.Name).Inc()
@@ -413,12 +443,25 @@ func (s *Service) fail(j Job, a *newspaper.Article, err error) error {
 	f.URL, f.Host, f.Job = a.URL, host(a.URL), j.Name
 	f.Attempts++
 	f.Cause, f.LastError = c, err.Error()
-	f.UpdatedAt = s.now().UTC()
-	// Permanent failures are not retried; the rest back off exponentially
-	// from Retry.Later, up to Retry.MaxAttempts runs.
-	f.GaveUp = permanent(c) || f.Attempts >= s.cfg.Retry.MaxAttempts
+	now := s.now().UTC()
+	f.UpdatedAt = now
+	if f.FailingSince == nil {
+		f.FailingSince = &now
+	}
+	// Permanent failures are not retried. A site that is down is retried,
+	// at least daily, until Retry.GiveUpAfter has passed; other failures
+	// back off from Retry.Later, up to Retry.MaxAttempts runs.
 	backoff := s.cfg.Retry.Later.D() << min(f.Attempts-1, 10)
-	f.NextAttempt = s.now().Add(min(backoff, 7*24*time.Hour)).UTC()
+	switch {
+	case permanent(c):
+		f.GaveUp = true
+	case outageError(err):
+		f.GaveUp = s.outageOver(*f.FailingSince, now)
+		backoff = min(backoff, 24*time.Hour)
+	default:
+		f.GaveUp = f.Attempts >= s.cfg.Retry.MaxAttempts
+	}
+	f.NextAttempt = now.Add(min(backoff, 7*24*time.Hour))
 	if rerr := s.store.RecordFailure(&f); rerr != nil {
 		s.log.Warn("cannot record failure", "url", a.URL, "err", rerr)
 	}

@@ -31,6 +31,7 @@ type Service struct {
 	// frontier is the one queue of article downloads, shared by every
 	// running crawl.
 	frontier *frontier
+	outages  outages // hosts that are down for now
 	cfg      *Config
 	store    *store.Store
 	links    *learn.LinkModel // which links give wanted articles, learned from crawls
@@ -76,6 +77,7 @@ type jobState struct {
 	mu      sync.Mutex
 	running bool
 	started time.Time
+	retries int // start-page retries in a row (see retrySiteSoon)
 }
 
 // New prepares a service. base carries the network settings (proxy, headers,
@@ -107,6 +109,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		base.UserAgent = cfg.Politeness.UserAgent
 	}
 	base.Throttle = newspaper.NewHostThrottle(cfg.Politeness.PerHost, cfg.Politeness.Delay.D())
+	base.Throttle.Jitter = max(cfg.Politeness.DelayJitter.D(), 0) // off is negative
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}

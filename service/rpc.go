@@ -494,7 +494,9 @@ func (in *sourceInfo) proto(x *store.NewsSource) *pb.Source {
 		SentArticles: int32(min(x.Sent, 1<<31-1)), Queries: x.Queries, Country: x.Country,
 		FirstSeenTime: ts(x.FirstSeen), LastSeenTime: ts(x.LastSeen), LastCrawlTime: tsp(x.LastCrawl),
 		LastError: x.LastError, SavedArticles: in.articles[x.Domain], Schedule: x.Schedule,
-		WatchMatches: int32(min(x.Matches, 1<<31-1)), LastMatchTime: tsp(x.LastMatch)}
+		WatchMatches: int32(min(x.Matches, 1<<31-1)), LastMatchTime: tsp(x.LastMatch),
+		Score: x.Score, Crawls: int32(min(x.Crawls, 1<<31-1)), SavedPerCrawl: x.SavedAvg, MatchedPerCrawl: x.MatchedAvg,
+		Reliability: x.Reliability}
 	if b := in.built[x.Domain]; b != nil {
 		p.Brand, p.Description, p.Favicon, p.LogoUrl = b.Brand, b.Description, b.Favicon, b.LogoURL
 		p.Categories, p.Feeds = b.Categories, b.Feeds

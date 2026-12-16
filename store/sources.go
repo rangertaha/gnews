@@ -5,6 +5,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -53,8 +54,16 @@ type NewsSource struct {
 	Schedule  string     `json:"schedule,omitempty"`
 	Matches   int        `json:"matches"` // saved articles from it that a watch matched
 	LastMatch *time.Time `json:"last_match,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	// The site's ranking, updated after each crawl (see RecordSourceCrawl):
+	// running averages of what its crawls brought, each new crawl counting
+	// sourceAlpha, and the score they add up to.
+	Crawls      int       `json:"crawls"`
+	SavedAvg    float64   `json:"saved_avg"`   // articles saved per crawl
+	MatchedAvg  float64   `json:"matched_avg"` // watch matches per crawl
+	Reliability float64   `json:"reliability"` // share of crawls that worked
+	Score       float64   `gorm:"index" json:"score"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // SourceHit is one article a client sent from a news source, so that an
@@ -109,7 +118,7 @@ func (s *Store) RecordSightings(query string, seen []Sighting, now time.Time) ([
 					home = "https://" + p.Domain + "/"
 				}
 				site = NewsSource{Domain: p.Domain, URL: home, Name: p.Name, Country: p.Country,
-					Status: SourceCandidate, Origin: OriginClient, FirstSeen: now}
+					Status: SourceCandidate, Origin: OriginClient, FirstSeen: now, Score: unrankedScore}
 				added++
 			case err != nil:
 				return err
@@ -179,7 +188,7 @@ func (s *Store) ActivateCandidates(threshold int) ([]NewsSource, error) {
 // ListNewsSources returns the news sources with the given status, or all
 // with "": the most articles sent first.
 func (s *Store) ListNewsSources(status string) ([]NewsSource, error) {
-	tx := s.db.Order("sent DESC, domain")
+	tx := s.db.Order("score DESC, sent DESC, domain")
 	if status != "" {
 		tx = tx.Where("status = ?", status)
 	}
@@ -215,7 +224,7 @@ func (s *Store) AddNewsSource(rawURL, name string, now time.Time) (*NewsSource, 
 		if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && u.Scheme != "" && u.Host != "" {
 			home = u.Scheme + "://" + u.Host + "/"
 		}
-		site = &NewsSource{Domain: d, URL: home, Name: name, Origin: OriginManual, FirstSeen: now, LastSeen: now}
+		site = &NewsSource{Domain: d, URL: home, Name: name, Origin: OriginManual, FirstSeen: now, LastSeen: now, Score: unrankedScore}
 	case err != nil:
 		return nil, err
 	default:
@@ -270,8 +279,53 @@ func (s *Store) DeleteNewsSource(domainOrURL string) error {
 
 // MarkSourceCrawled records a crawl of a site and its error, if any.
 func (s *Store) MarkSourceCrawled(domain string, at time.Time, crawlErr string) error {
-	return s.db.Model(&NewsSource{}).Where("domain = ?", domain).
-		Updates(map[string]any{"last_crawl": at, "last_error": crawlErr}).Error
+	return s.RecordSourceCrawl(domain, at, crawlErr, 0, 0)
+}
+
+// sourceAlpha is how much one crawl counts in a site's running averages:
+// recent crawls weigh most, so a site that changes is re-ranked within a
+// few crawls.
+const sourceAlpha = 0.3
+
+// unrankedScore is the score of a site never crawled: about that of a site
+// saving two articles a crawl, so new sites get their turn.
+const unrankedScore = 0.5
+
+// RecordSourceCrawl records a crawl of a site (its error, if any, and the
+// articles it saved and watches matched) and re-ranks the site.
+func (s *Store) RecordSourceCrawl(domain string, at time.Time, crawlErr string, saved, matched int) error {
+	var src NewsSource
+	if err := s.db.Where("domain = ?", domain).First(&src).Error; err != nil {
+		return err
+	}
+	ok := 0.0
+	if crawlErr == "" {
+		ok = 1
+	}
+	if src.Crawls == 0 {
+		src.SavedAvg, src.MatchedAvg, src.Reliability = float64(saved), float64(matched), ok
+	} else {
+		src.SavedAvg += sourceAlpha * (float64(saved) - src.SavedAvg)
+		src.MatchedAvg += sourceAlpha * (float64(matched) - src.MatchedAvg)
+		src.Reliability += sourceAlpha * (ok - src.Reliability)
+	}
+	src.Crawls++
+	return s.db.Model(&NewsSource{}).Where("id = ?", src.ID).Updates(map[string]any{
+		"last_crawl": at, "last_error": crawlErr, "crawls": src.Crawls, "saved_avg": src.SavedAvg,
+		"matched_avg": src.MatchedAvg, "reliability": src.Reliability, "score": SourceScore(src),
+	}).Error
+}
+
+// SourceScore ranks a site: how many watch matches and saved articles its
+// crawls bring, matches counting four times as much, scaled by how often
+// its crawls work, plus a little for each article clients sent from it.
+// A site never crawled scores unrankedScore plus that.
+func SourceScore(src NewsSource) float64 {
+	sent := 0.1 * math.Log1p(float64(max(src.Sent, 0)))
+	if src.Crawls == 0 {
+		return unrankedScore + sent
+	}
+	return src.Reliability*(src.MatchedAvg+0.25*src.SavedAvg) + sent
 }
 
 // SourceSeed is one site of an imported list.
@@ -304,7 +358,7 @@ func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time) (added, exi
 			home = u.Scheme + "://" + u.Host + "/"
 		}
 		rows = append(rows, NewsSource{Domain: d, URL: home, Name: strings.TrimSpace(sd.Name),
-			Country: strings.ToUpper(strings.TrimSpace(sd.Country)), Status: SourceCandidate,
+			Country: strings.ToUpper(strings.TrimSpace(sd.Country)), Status: SourceCandidate, Score: unrankedScore,
 			Origin: OriginImport, FirstSeen: now, LastSeen: now})
 	}
 	err = s.db.Transaction(func(tx *gorm.DB) error {

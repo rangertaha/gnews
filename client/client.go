@@ -674,6 +674,12 @@ type Source struct {
 	// Matches is the saved articles from it that a watch matched.
 	Matches   int
 	LastMatch time.Time
+	// Its ranking: the server crawls the highest Score first.
+	Score           float64
+	Crawls          int
+	SavedPerCrawl   float64
+	MatchedPerCrawl float64
+	Reliability     float64 // share of crawls that worked
 	// What the last crawl learned.
 	Brand       string
 	Description string
@@ -689,7 +695,9 @@ func fromSource(s *pb.Source) Source {
 		FirstSeen: toTime(s.GetFirstSeenTime()), LastSeen: toTime(s.GetLastSeenTime()), LastCrawl: toTime(s.GetLastCrawlTime()),
 		LastError: s.GetLastError(), Brand: s.GetBrand(), Description: s.GetDescription(), Favicon: s.GetFavicon(),
 		LogoURL: s.GetLogoUrl(), Categories: s.GetCategories(), Feeds: s.GetFeeds(), Schedule: s.GetSchedule(),
-		Matches: int(s.GetWatchMatches()), LastMatch: toTime(s.GetLastMatchTime())}
+		Matches: int(s.GetWatchMatches()), LastMatch: toTime(s.GetLastMatchTime()),
+		Score: s.GetScore(), Crawls: int(s.GetCrawls()), SavedPerCrawl: s.GetSavedPerCrawl(),
+		MatchedPerCrawl: s.GetMatchedPerCrawl(), Reliability: s.GetReliability()}
 	for k, v := range sourceStatuses {
 		if v == s.GetStatus() {
 			out.Status = k

@@ -27,6 +27,7 @@ type JobRun struct {
 	Saved      int        `json:"saved"`   // articles saved
 	Failed     int        `json:"failed"`  // downloads or parses that failed
 	Skipped    int        `json:"skipped"` // left for later: retry not due, host blocked, run stopped
+	Matched    int        `json:"matched"` // saved articles a watch matched
 	Error      string     `json:"error,omitempty"`
 	// Stopped is set when the service shut down before the run finished
 	// its work: the next start treats the job as overdue.
@@ -43,7 +44,9 @@ type FetchFailure struct {
 	LastError   string    `json:"last_error"`
 	NextAttempt time.Time `gorm:"index" json:"next_attempt"`
 	GaveUp      bool      `json:"gave_up"` // never retried
-	UpdatedAt   time.Time `json:"updated_at"`
+	// FailingSince is when the URL first failed in this run of failures.
+	FailingSince *time.Time `json:"failing_since,omitempty"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 // HostBlock records a host whose bot protection turned us away.

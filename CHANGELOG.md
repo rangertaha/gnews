@@ -3,6 +3,10 @@
 ## [1.0.0] - Unreleased
 
 ### Added
+- Sites that are down: three timeouts, connection errors, 5xx or 429 in a row pause a site for a minute (doubling per outage, up to 30 minutes), and its queued links wait without a request or a used retry; a site job whose start page fails runs again after 1, 2, 4, 8 and 16 minutes. Pages and feeds on a site that is down are kept and checked at least daily for `retry.give_up_after` (default 30 days) instead of being given up on after a few errors. `newspaper_site_outages_total` counts the pauses
+- Requests to one site are spaced by `politeness.delay` plus a random wait up to `politeness.delay_jitter` (default half the delay), so a site sees no fixed beat; library: `HostThrottle.Jitter`
+- News sources are ranked in the database: each crawl updates a site's running averages of saved articles, watch matches and crawls that worked, and its score; the sources job crawls the highest first, and `news sources list`, `ListSources` and the client show the ranking. Runs record `matched`, the saved articles a watch matched
+- Breaking news first: a link's freshness bonus is 0.7 when just listed and halves every three hours, instead of a flat bonus for anything from the last two days
 - News search providers, as plugins: `SearchProvider`, `RegisterSearchProvider`, `SearchNews`, `CheckSearchQuery` and `Publishers`. Google News is the default provider, `google-news`; GDELT (`gdelt`, the GDELT Project's free DOC 2.0 API) is the second
 - `newspaper search [WORDS]` with `--provider`, replacing `newspaper gnews` (kept as a hidden alias); `--publishers` lists the news sites the results come from, most stories first; `newspaper providers` lists the providers
 - News sources: articles a client sends to a server (`AddArticles`, `FetchArticle`) are saved, and their sites become the server's news sources, crawled on the `sources` schedule once `sources.activate_after` articles have come from them; `newspaper sources` (list, add, schedule, approve, pause, reject, remove); a source added from a client can have its own crawl schedule (`--schedule`), run as its own job, the MCP tools `list_sources`, `add_source`, `set_source_status`, `remove_source`, and the matching client methods
@@ -134,6 +138,7 @@
 - 14 more labelled comparison fixtures: Arc, Hearst and Next.js layouts, a paywalled teaser, a live blog, a ranked list, and Italian, Portuguese, Dutch, Polish, Russian, Japanese, Turkish and Swedish articles
 
 ### Fixed
+- A site's start page is fetched fresh, never from the page cache: a 404 remembered from a passing outage hid the whole site until it expired
 - The CLI now stops cleanly on SIGTERM as well as Ctrl-C
 - Article text dropped live blog posts and list entries that each carry a link
 - Words on either side of a `<br>` were joined together

@@ -87,6 +87,7 @@ type Ollama struct {
 type Politeness struct {
 	PerHost     int      `yaml:"per_host"`      // concurrent requests per host (default 2)
 	Delay       Duration `yaml:"delay"`         // between requests to one host (default 1s)
+	DelayJitter Duration `yaml:"delay_jitter"`  // random extra wait, up to this, added to each delay (default delay/2; off: none)
 	Workers     int      `yaml:"workers"`       // article downloads at once, across every site (default 32)
 	Concurrency int      `yaml:"concurrency"`   // pages fetched at once while finding a site's links (default 4)
 	BlockFor    Duration `yaml:"block_for"`     // skip a host this long after bot protection blocks us (default 6h)
@@ -107,6 +108,11 @@ type Retry struct {
 	Backoff     Duration `yaml:"backoff"`      // first wait within a run, doubled each time (default 2s)
 	MaxAttempts int      `yaml:"max_attempts"` // runs that may retry a URL before giving up (default 5)
 	Later       Duration `yaml:"later"`        // wait before the next run retries, doubled each time (default 1h)
+	// GiveUpAfter is how long a page or feed may stay unreachable (timeouts,
+	// connection errors, 5xx, 429: a site that is down) before it is given
+	// up on; until then it is checked at least daily (default 30d, off:
+	// never). Other errors still give up after MaxAttempts.
+	GiveUpAfter Duration `yaml:"give_up_after"`
 }
 
 // JobOptions are the per-job settings that can also be given as defaults.
@@ -325,6 +331,9 @@ func (c *Config) setDefaults() {
 	if p.Delay == 0 {
 		p.Delay = Duration(time.Second)
 	}
+	if p.DelayJitter == 0 {
+		p.DelayJitter = p.Delay / 2
+	}
 	if p.Concurrency <= 0 {
 		p.Concurrency = 4
 	}
@@ -352,6 +361,9 @@ func (c *Config) setDefaults() {
 	}
 	if r.Later == 0 {
 		r.Later = Duration(time.Hour)
+	}
+	if r.GiveUpAfter == 0 {
+		r.GiveUpAfter = Duration(30 * 24 * time.Hour)
 	}
 	if c.Defaults.MaxAge == 0 {
 		c.Defaults.MaxAge = Duration(7 * 24 * time.Hour)

@@ -230,9 +230,24 @@ func TestRetryLaterBacksOff(t *testing.T) {
 			t.Errorf("attempt %d: %+v, want next %v", want+1, got, exp)
 		}
 	}
+	// A site that is down is not given up on after max_attempts...
+	_ = s.fail(j, art, errTimeout{})
+	if f, _ := st.Failures([]string{art.URL}); f[art.URL].GaveUp || f[art.URL].NextAttempt.Sub(now) > 24*time.Hour {
+		t.Errorf("timeouts past max_attempts: %+v", f[art.URL])
+	}
+	// ...but after retry.give_up_after (30 days by default).
+	now = now.Add(31 * 24 * time.Hour)
 	_ = s.fail(j, art, errTimeout{})
 	if f, _ := st.Failures([]string{art.URL}); !f[art.URL].GaveUp {
-		t.Error("want gave_up after max_attempts")
+		t.Error("want gave_up after give_up_after")
+	}
+	// Other errors still give up after max_attempts.
+	other := newspaper.NewArticle("https://a.example/2026/01/01/other")
+	for range 3 {
+		_ = s.fail(j, other, errors.New("parse: unexpected token"))
+	}
+	if f, _ := st.Failures([]string{other.URL}); !f[other.URL].GaveUp {
+		t.Error("want gave_up after max_attempts for other errors")
 	}
 }
 

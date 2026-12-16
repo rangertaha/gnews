@@ -58,18 +58,34 @@ func (s *Service) saveLinks() {
 }
 
 // priority is how promising a link is: the link model's score, plus 1 if
-// it matches a watch and 0.2 if it was listed in the last two days. It
-// orders a crawl's links and the frontier's downloads across crawls.
+// it matches a watch, plus freshness (see freshBonus). It orders a crawl's
+// links and the frontier's downloads across crawls, so breaking news goes
+// out first everywhere.
 func (s *Service) priority(a *newspaper.Article, now time.Time) float64 {
 	sc := s.links.Score(learn.LinkFeatures(a.URL, a.Listed, now))
 	if s.watchURL(a.URL) || s.watchListed(a.ListedTitle) {
 		sc += 1
 	}
-	if !a.Listed.IsZero() && now.Sub(a.Listed) < 48*time.Hour {
-		sc += 0.2
-	}
-	return sc
+	return sc + freshBonus(a.Listed, now)
 }
+
+// freshBonus favours news as it breaks: 0.6 for a link listed just now,
+// halving every freshHalfLife, plus 0.1 for anything from the last two
+// days. A link dated in the future counts as just listed; one never dated
+// gets nothing.
+func freshBonus(listed, now time.Time) float64 {
+	if listed.IsZero() {
+		return 0
+	}
+	age := max(now.Sub(listed), 0)
+	if age >= 48*time.Hour {
+		return 0
+	}
+	return 0.1 + 0.6*math.Exp2(-age.Hours()/freshHalfLife.Hours())
+}
+
+// freshHalfLife is how fast a link's freshness bonus fades.
+const freshHalfLife = 3 * time.Hour
 
 // rank orders a run's links, best first, and keeps at most limit: links
 // whose words match a watch, then by the link model's score with a bonus

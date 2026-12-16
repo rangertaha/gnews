@@ -59,6 +59,10 @@ type fetchResult struct {
 // Config.Downloader (e.g. a cache, a fixture loader, or a headless browser).
 type fetcher struct {
 	cfg *Config
+	// fresh asks for the page itself, never a cached copy (Cache-Control:
+	// no-cache), as a browser reload does: a site's start page is fetched
+	// so, since a remembered 404 or a stale copy of it would hide the site.
+	fresh bool
 }
 
 func newFetcher(cfg *Config) *fetcher { return &fetcher{cfg: cfg} }
@@ -128,6 +132,9 @@ func (f *fetcher) fetch(rawURL string) (*fetchResult, error) {
 	}
 	c := newCollector(f.cfg, host)
 	c.ParseHTTPErrorResponse = true // we judge the status ourselves
+	if f.fresh {
+		c.OnRequest(func(r *colly.Request) { r.Headers.Set("Cache-Control", "no-cache") })
+	}
 
 	res := &fetchResult{}
 	var fetchErr error

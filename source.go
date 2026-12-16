@@ -157,7 +157,9 @@ func (s *Source) BuildWith(opts BuildOptions) error {
 	html := opts.InputHTML
 	homeURL := s.URL
 	if html == "" {
-		r, err := newFetcher(s.cfg).fetch(s.URL)
+		f := newFetcher(s.cfg)
+		f.fresh = true
+		r, err := f.fetch(s.URL)
 		if err != nil {
 			return err
 		}

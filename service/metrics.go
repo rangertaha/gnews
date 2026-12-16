@@ -15,6 +15,7 @@ type metrics struct {
 	saved         *prometheus.CounterVec
 	failures      *prometheus.CounterVec
 	retries       *prometheus.CounterVec
+	outages       prometheus.Counter
 	runs          *prometheus.CounterVec
 	overlaps      *prometheus.CounterVec
 	duration      *prometheus.HistogramVec
@@ -40,6 +41,9 @@ func newMetrics() *metrics {
 		failures: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: ns, Name: "article_failures_total", Help: "Articles that could not be saved, by cause.",
 		}, []string{"job", "cause"}),
+		outages: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: ns, Name: "site_outages_total", Help: "Times a site was paused after failing several times in a row.",
+		}),
 		retries: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Namespace: ns, Name: "download_retries_total", Help: "Downloads retried after a transient failure.",
 		}, []string{"job"}),
@@ -84,7 +88,7 @@ func newMetrics() *metrics {
 	m.bodyF1 = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: ns, Name: "body_model_f1", Help: "The retrained body model's text F1 on held-out labelled pages (0 while the shipped model is used).",
 	})
-	m.reg.MustRegister(m.saved, m.failures, m.retries, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
+	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
 		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m

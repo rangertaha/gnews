@@ -95,7 +95,8 @@ func TestCheckFeeds(t *testing.T) {
 		t.Errorf("after a 304: interval %v, checks %d, hits %d", f.Interval, f.Checks, hits.Load())
 	}
 	b, _ = st.GetFeed(b.URL)
-	if b.Status != store.FeedFailed || b.Failures != 2 || !strings.Contains(b.LastError, "500") {
+	// A 500 is the site being down: the feed is kept and backs off.
+	if b.Status != store.FeedActive || b.Failures != 2 || b.FailingSince == nil || !strings.Contains(b.LastError, "500") {
 		t.Errorf("broken feed after 2 errors: %+v", b)
 	}
 }

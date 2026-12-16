@@ -278,7 +278,7 @@ func listSources(ctx context.Context, cmd *cli.Command) error {
 		_, err := fmt.Fprintf(w, "No sources on %s yet: send it articles with news search --save, or add sites with news sources add.\n", server)
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "%-28s %-9s %-6s %5s %6s %7s  %-10s %-14s %s\n", "SOURCE", "STATUS", "ORIGIN", "SENT", "SAVED", "MATCHES", "CRAWLED", "SCHEDULE", "NAME"); err != nil {
+	if _, err := fmt.Fprintf(w, "%5s %-28s %-9s %-6s %5s %6s %7s  %-10s %-14s %s\n", "SCORE", "SOURCE", "STATUS", "ORIGIN", "SENT", "SAVED", "MATCHES", "CRAWLED", "SCHEDULE", "NAME"); err != nil {
 		return err
 	}
 	for _, s := range src {
@@ -297,7 +297,7 @@ func listSources(ctx context.Context, cmd *cli.Command) error {
 		if sched == "" {
 			sched = "shared"
 		}
-		if _, err := fmt.Fprintf(w, "%-28s %-9s %-6s %5d %6d %7d  %-10s %-14s %s\n", truncateCell(s.Domain, 28), s.Status, s.Origin,
+		if _, err := fmt.Fprintf(w, "%5.2f %-28s %-9s %-6s %5d %6d %7d  %-10s %-14s %s\n", s.Score, truncateCell(s.Domain, 28), s.Status, s.Origin,
 			s.Sent, s.Saved, s.Matches, crawled, truncateCell(sched, 14), strings.TrimSpace(name)); err != nil {
 			return err
 		}

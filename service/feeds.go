@@ -150,7 +150,15 @@ func (s *Service) recordFeedCheck(f *store.Feed, res *newspaper.FeedResult, err 
 	if err != nil {
 		f.Failures++
 		f.LastError = err.Error()
-		if f.Failures >= fc.GiveUpAfter || errors.Is(err, newspaper.ErrNotFeed) && f.Checks == 1 {
+		if f.FailingSince == nil {
+			f.FailingSince = &now
+		}
+		// A feed whose site is down is kept until Retry.GiveUpAfter has
+		// passed; one that answers with an error gives up after GiveUpAfter
+		// errors in a row.
+		outage := outageError(err) || res != nil && (res.Status >= 500 || res.Status == 429 || res.Status == 408)
+		if errors.Is(err, newspaper.ErrNotFeed) && f.Checks == 1 ||
+			f.Failures >= fc.GiveUpAfter && (!outage || s.outageOver(*f.FailingSince, now)) {
 			f.Status = store.FeedFailed
 		}
 		// Back off: double the wait per error in a row, within the bounds.
@@ -159,7 +167,7 @@ func (s *Service) recordFeedCheck(f *store.Feed, res *newspaper.FeedResult, err 
 		s.scheduleOwn(f, now)
 		return nil
 	}
-	f.Failures, f.LastError = 0, ""
+	f.Failures, f.LastError, f.FailingSince = 0, "", nil
 	if res.Title != "" {
 		f.Title = res.Title
 	}

@@ -43,8 +43,9 @@ type Feed struct {
 	LastModified string     `json:"-"`
 	Seen         []string   `gorm:"serializer:json" json:"-"` // the item links of the last check
 	Checks       int        `json:"checks"`
-	Items        int        `json:"items"`    // new items found, all checks
-	Failures     int        `json:"failures"` // errors in a row
+	Items        int        `json:"items"`                   // new items found, all checks
+	Failures     int        `json:"failures"`                // errors in a row
+	FailingSince *time.Time `json:"failing_since,omitempty"` // first of those errors
 	LastError    string     `json:"last_error,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
@@ -151,7 +152,7 @@ func (s *Store) DueFeeds(now time.Time, limit int) ([]Feed, error) {
 func (s *Store) SaveFeedCheck(f *Feed) error {
 	return s.db.Model(&Feed{}).Where("id = ?", f.ID).Select(
 		"title", "kind", "status", "interval", "next_check", "last_check", "last_new", "e_tag", "last_modified",
-		"seen", "checks", "items", "failures", "last_error").Updates(f).Error
+		"seen", "checks", "items", "failures", "failing_since", "last_error").Updates(f).Error
 }
 
 // UpdateFeed changes a feed's status and schedule; nil leaves either as it
@@ -167,6 +168,7 @@ func (s *Store) UpdateFeed(urlOrID string, status, schedule *string, now time.Ti
 		case FeedActive, FeedPaused:
 			set["status"] = *status
 			set["failures"] = 0
+			set["failing_since"] = nil
 		default:
 			return nil, errors.New("store: a feed's status is active or paused")
 		}

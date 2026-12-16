@@ -2569,8 +2569,16 @@ type Source struct {
 	// Saved articles from it that a watch matched, and the last one.
 	WatchMatches  int32                  `protobuf:"varint,21,opt,name=watch_matches,json=watchMatches,proto3" json:"watch_matches,omitempty"`
 	LastMatchTime *timestamppb.Timestamp `protobuf:"bytes,22,opt,name=last_match_time,json=lastMatchTime,proto3" json:"last_match_time,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Its ranking: the sources job crawls the highest first. Score adds up
+	// its crawls' watch matches and saved articles (running averages over
+	// recent crawls), scaled by the share of crawls that worked.
+	Score           float64 `protobuf:"fixed64,23,opt,name=score,proto3" json:"score,omitempty"`
+	Crawls          int32   `protobuf:"varint,24,opt,name=crawls,proto3" json:"crawls,omitempty"`
+	SavedPerCrawl   float64 `protobuf:"fixed64,25,opt,name=saved_per_crawl,json=savedPerCrawl,proto3" json:"saved_per_crawl,omitempty"`
+	MatchedPerCrawl float64 `protobuf:"fixed64,26,opt,name=matched_per_crawl,json=matchedPerCrawl,proto3" json:"matched_per_crawl,omitempty"`
+	Reliability     float64 `protobuf:"fixed64,27,opt,name=reliability,proto3" json:"reliability,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Source) Reset() {
@@ -2755,6 +2763,41 @@ func (x *Source) GetLastMatchTime() *timestamppb.Timestamp {
 		return x.LastMatchTime
 	}
 	return nil
+}
+
+func (x *Source) GetScore() float64 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+func (x *Source) GetCrawls() int32 {
+	if x != nil {
+		return x.Crawls
+	}
+	return 0
+}
+
+func (x *Source) GetSavedPerCrawl() float64 {
+	if x != nil {
+		return x.SavedPerCrawl
+	}
+	return 0
+}
+
+func (x *Source) GetMatchedPerCrawl() float64 {
+	if x != nil {
+		return x.MatchedPerCrawl
+	}
+	return 0
+}
+
+func (x *Source) GetReliability() float64 {
+	if x != nil {
+		return x.Reliability
+	}
+	return 0
 }
 
 type ListSourcesRequest struct {
@@ -5956,7 +5999,7 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\vnew_sources\x18\x02 \x01(\x05R\n" +
 	"newSources\x12\x1c\n" +
 	"\tactivated\x18\x03 \x01(\x05R\tactivated\x12#\n" +
-	"\x03run\x18\x04 \x01(\v2\x11.newspaper.v1.RunR\x03run\"\xa3\x06\n" +
+	"\x03run\x18\x04 \x01(\v2\x11.newspaper.v1.RunR\x03run\"\xc7\a\n" +
 	"\x06Source\x12\x16\n" +
 	"\x06domain\x18\x01 \x01(\tR\x06domain\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x12\n" +
@@ -5983,7 +6026,12 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x05feeds\x18\x13 \x03(\tR\x05feeds\x12\x1a\n" +
 	"\bschedule\x18\x14 \x01(\tR\bschedule\x12#\n" +
 	"\rwatch_matches\x18\x15 \x01(\x05R\fwatchMatches\x12B\n" +
-	"\x0flast_match_time\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\rlastMatchTime\"H\n" +
+	"\x0flast_match_time\x18\x16 \x01(\v2\x1a.google.protobuf.TimestampR\rlastMatchTime\x12\x14\n" +
+	"\x05score\x18\x17 \x01(\x01R\x05score\x12\x16\n" +
+	"\x06crawls\x18\x18 \x01(\x05R\x06crawls\x12&\n" +
+	"\x0fsaved_per_crawl\x18\x19 \x01(\x01R\rsavedPerCrawl\x12*\n" +
+	"\x11matched_per_crawl\x18\x1a \x01(\x01R\x0fmatchedPerCrawl\x12 \n" +
+	"\vreliability\x18\x1b \x01(\x01R\vreliability\"H\n" +
 	"\x12ListSourcesRequest\x122\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x1a.newspaper.v1.SourceStatusR\x06status\"E\n" +
 	"\x13ListSourcesResponse\x12.\n" +

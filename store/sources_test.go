@@ -5,6 +5,7 @@ package store
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -106,5 +107,54 @@ func TestImportNewsSources(t *testing.T) {
 	dw, _ := s.GetNewsSource("dw.com")
 	if lm.Status != SourceActive || lm.Name != "Le Monde" || dw.Status != SourceCandidate || dw.Country != "DE" || dw.Origin != OriginImport {
 		t.Errorf("lemonde %+v\ndw %+v", lm, dw)
+	}
+}
+
+func TestSourceRanking(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "news.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, d := range []string{"busy.example", "quiet.example", "flaky.example", "new.example"} {
+		if _, err := st.AddNewsSource(d, "", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s, _ := st.GetNewsSource("new.example"); s.Score != unrankedScore || s.Crawls != 0 {
+		t.Fatalf("new site %+v", s)
+	}
+	for i := range 4 {
+		at := now.Add(time.Duration(i) * time.Hour)
+		_ = st.RecordSourceCrawl("busy.example", at, "", 10, 3)
+		_ = st.RecordSourceCrawl("quiet.example", at, "", 1, 0)
+		flakyErr := ""
+		if i%2 == 0 {
+			flakyErr = "timeout"
+		}
+		_ = st.RecordSourceCrawl("flaky.example", at, flakyErr, 10, 3)
+	}
+	list, err := st.ListNewsSources("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, s := range list {
+		order = append(order, s.Domain)
+	}
+	if want := []string{"busy.example", "flaky.example", "new.example", "quiet.example"}; !slices.Equal(order, want) {
+		t.Errorf("ranked %v, want %v", order, want)
+	}
+	busy, _ := st.GetNewsSource("busy.example")
+	if busy.Crawls != 4 || busy.SavedAvg != 10 || busy.MatchedAvg != 3 || busy.Reliability != 1 || busy.Score != 3+0.25*10 {
+		t.Errorf("busy %+v", busy)
+	}
+	// A site that stops working drops quickly.
+	for range 3 {
+		_ = st.RecordSourceCrawl("busy.example", now, "status 503", 0, 0)
+	}
+	if b, _ := st.GetNewsSource("busy.example"); b.Score >= unrankedScore*2 || b.Reliability > 0.4 {
+		t.Errorf("busy after failures %+v", b)
 	}
 }

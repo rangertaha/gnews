@@ -72,6 +72,7 @@ timezone: UTC                     # for the schedules (default: local)
 politeness:
   per_host: 2       # concurrent requests to one site
   delay: 1s         # between requests to one site
+  delay_jitter: 500ms # random extra wait up to this on each delay (default delay/2; off: none)
   workers: 32       # article downloads at once, across every site, best links first
   concurrency: 4    # pages fetched at once while finding a site's links
   block_for: 6h     # skip a site this long after bot protection blocks us
@@ -83,6 +84,7 @@ retry:
   backoff: 2s       # first wait between them, doubled each time
   max_attempts: 5   # runs that may retry a URL before giving up on it
   later: 1h         # wait before the next run retries, doubled each time
+  give_up_after: 30d # how long a site may be down before its pages and feeds are given up on (off: never)
 
 defaults:
   limit: 50         # new articles per run
@@ -265,6 +267,22 @@ runs while crawling: it is background work, off unless `url` is set.
 The taxonomy is © IPTC, used under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+### Which sites are crawled first
+
+Every news source in the database is ranked after each of its crawls. Its
+row keeps running averages of what its crawls brought (each new crawl
+counts 30%, so a site that changes is re-ranked within a few crawls):
+saved articles, watch matches, and the share of crawls that worked. Its
+score is
+
+    reliability × (matches per crawl + 0.25 × saved per crawl) + 0.1 × ln(1 + articles clients sent)
+
+A site never crawled scores 0.5, about a site saving two articles a crawl,
+so new sites get their turn. The sources job crawls the highest score
+first, `at_once` at a time, and `news sources list` shows the score first
+(`ListSources` returns `score`, `crawls`, `saved_per_crawl`,
+`matched_per_crawl` and `reliability`).
+
 ### Which links are fetched first
 
 A crawl finds a site's links on its homepage, sections and feeds, then
@@ -273,9 +291,10 @@ it: a link model (logistic regression over the link's site, section, path
 words, depth and age) is trained from every fetch. A hit is a saved article
 that matched a [watch](#watches) (any saved article if there are no watches)
 and is no older than `max_age`; a page that is not an article, or not
-wanted, is a miss. Links are ranked by the model's chance of a hit, plus a
-bonus for links whose words match a watch and for links dated in the last
-two days. A fifth of the limit goes to the site's freshest other links, so
+wanted, is a miss. Links are ranked by the model's chance of a hit, plus 1
+for links whose words match a watch, plus a freshness bonus so breaking
+news goes first: 0.7 for a link listed just now, fading by half every three
+hours to 0.1, and nothing after two days. A fifth of the limit goes to the site's freshest other links, so
 the model keeps learning from links it would rank low.
 
 The model is kept in the database and improves with every run; each run
@@ -372,7 +391,30 @@ attempt (see `ListFailures` in the [API](#api)):
 | `http_404`, `http_410`, `http_451`, `robots`, `binary`, `not_article` | never |
 | `blocked` (Cloudflare, PerimeterX, …) | the whole host is skipped for `block_for` |
 
-After `max_attempts` runs a URL is given up on.
+After `max_attempts` runs a URL is given up on, except when its site is
+down (`timeout`, `network`, `http_429`, `http_5xx`): then it is retried at
+least daily until `give_up_after` (30 days) has passed since it first
+failed. Feeds follow the same rule: a feed whose site is down backs off to
+one check a day and is kept for `give_up_after`, while one that answers
+with another error is given up after `feeds.give_up_after` errors in a row.
+
+### Sites that are down
+
+Sites go down for minutes at a time (a deploy, an overloaded server) and
+sometimes for days. The service rides it out:
+
+- Three failures in a row that look like an outage (`timeout`, `network`,
+  `http_429`, `http_5xx`) pause the site for a minute, doubled for each
+  outage in a row up to 30 minutes. Its queued links are put off until
+  then, with no request and without using up their retries
+  (`ListFailures` shows them with cause `host_down`).
+- A site job whose start page fails that way, or answers 404 or 410, runs
+  again after 1, 2, 4, 8 and 16 minutes instead of waiting for its next
+  scheduled run. The start page is always fetched fresh, never from the
+  page cache.
+- One success clears the site. The log records `site seems down; pausing
+  it` and `site is back`, and `newspaper_site_outages_total` counts the
+  pauses; an outage never sends a notification.
 
 ## Command line
 

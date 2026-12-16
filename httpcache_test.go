@@ -140,3 +140,37 @@ func TestHTTPCacheRemembersNotFound(t *testing.T) {
 		t.Errorf("after notFoundTTL, asked %d", asked.Load())
 	}
 }
+
+// A site's start page that once answered 404 (an outage, a rate limit
+// dressed as a 404) is asked again on the next build, not served from the
+// remembered 404.
+func TestHomepageSkipsRememberedNotFound(t *testing.T) {
+	var down atomic.Bool
+	down.Store(true)
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		asked.Add(1)
+		if down.Load() {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`<html><body><a href="/2026/12/16/story-one">Story one</a></body></html>`))
+	}))
+	defer srv.Close()
+	cfg := DefaultConfig()
+	cfg.HTTPCacheDir = t.TempDir()
+	if err := NewSourceWithConfig(srv.URL, cfg).BuildWith(BuildOptions{OnlyHomepage: true}); err == nil {
+		t.Fatal("first build: want the 404")
+	}
+	down.Store(false)
+	if err := NewSourceWithConfig(srv.URL, cfg).BuildWith(BuildOptions{OnlyHomepage: true}); err != nil {
+		t.Fatalf("second build: %v", err)
+	}
+	if asked.Load() != 2 {
+		t.Errorf("homepage asked %d times, want 2", asked.Load())
+	}
+}

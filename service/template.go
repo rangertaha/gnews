@@ -38,6 +38,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 # politeness:
 #   per_host: 2       # concurrent requests to one site
 #   delay: 1s         # between requests to one site
+#   delay_jitter: 500ms # random extra wait up to this, so a site sees no fixed beat (default delay/2; off: none)
 #   workers: 32       # article downloads at once, across every site, best links first
 #   concurrency: 4    # pages fetched at once while finding a site's links
 #   block_for: 6h     # skip a site this long after bot protection blocks us
@@ -49,6 +50,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   backoff: 2s       # first wait between them, doubled each time
 #   max_attempts: 5   # runs that may retry a URL before giving up on it
 #   later: 1h         # wait before the next run retries, doubled each time
+#   give_up_after: 30d # how long a site may be down (timeouts, 5xx, 429) before its pages and feeds are given up on (off: never)
 
 # defaults:
 #   limit: 50         # new articles per run

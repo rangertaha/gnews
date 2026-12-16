@@ -17,6 +17,7 @@ timezone: UTC
 politeness:
   per_host: 2       # requests to one site at a time
   delay: 1s         # between their starts
+  delay_jitter: 500ms # plus a random wait up to this (default delay/2)
   workers: 32       # downloads at once across every site, best links first
   concurrency: 4    # pages fetched at once while finding a site's links
   block_for: 6h

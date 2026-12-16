@@ -3,6 +3,7 @@
 package newspaper
 
 import (
+	"math/rand/v2"
 	"net/url"
 	"strings"
 	"sync"
@@ -17,6 +18,9 @@ import (
 type HostThrottle struct {
 	PerHost int           // concurrent requests per host; <= 0 means 1
 	Delay   time.Duration // minimum gap between request starts per host
+	// Jitter adds a random wait of up to Jitter to each gap, so a site
+	// does not see requests on a fixed beat.
+	Jitter time.Duration
 
 	mu    sync.Mutex
 	hosts map[string]*hostSlot
@@ -57,18 +61,27 @@ func (t *HostThrottle) acquire(rawURL string) (release func()) {
 	t.mu.Unlock()
 
 	s.sem <- struct{}{}
-	if t.Delay > 0 {
+	if t.Delay > 0 || t.Jitter > 0 {
 		s.mu.Lock()
 		now := time.Now()
 		start := s.next
 		if start.Before(now) {
 			start = now
 		}
-		s.next = start.Add(t.Delay)
+		s.next = start.Add(t.gap())
 		s.mu.Unlock()
 		time.Sleep(time.Until(start))
 	}
 	return func() { <-s.sem }
+}
+
+// gap is the wait before a host's next request may start: Delay plus up to
+// Jitter.
+func (t *HostThrottle) gap() time.Duration {
+	if t.Jitter <= 0 {
+		return t.Delay
+	}
+	return t.Delay + rand.N(t.Jitter)
 }
 
 // Free reports whether a request to rawURL's host could start now without

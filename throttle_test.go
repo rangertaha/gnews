@@ -80,3 +80,22 @@ func TestHostThrottleFree(t *testing.T) {
 		t.Error("other hosts and a nil throttle are always free")
 	}
 }
+
+func TestHostThrottleJitter(t *testing.T) {
+	th := NewHostThrottle(1, 100*time.Millisecond)
+	if th.gap() != 100*time.Millisecond {
+		t.Fatal("no jitter: want the fixed delay")
+	}
+	th.Jitter = 50 * time.Millisecond
+	seen := map[time.Duration]bool{}
+	for range 200 {
+		g := th.gap()
+		if g < th.Delay || g >= th.Delay+th.Jitter {
+			t.Fatalf("gap %v outside [%v, %v)", g, th.Delay, th.Delay+th.Jitter)
+		}
+		seen[g] = true
+	}
+	if len(seen) < 50 {
+		t.Errorf("only %d distinct gaps in 200", len(seen))
+	}
+}

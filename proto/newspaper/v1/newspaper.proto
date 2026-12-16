@@ -454,6 +454,14 @@ message Source {
   // Saved articles from it that a watch matched, and the last one.
   int32 watch_matches = 21;
   google.protobuf.Timestamp last_match_time = 22;
+  // Its ranking: the sources job crawls the highest first. Score adds up
+  // its crawls' watch matches and saved articles (running averages over
+  // recent crawls), scaled by the share of crawls that worked.
+  double score = 23;
+  int32 crawls = 24;
+  double saved_per_crawl = 25;
+  double matched_per_crawl = 26;
+  double reliability = 27;
 }
 
 message ListSourcesRequest {
