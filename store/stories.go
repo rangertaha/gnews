@@ -408,7 +408,7 @@ func (s *Store) RefreshStory(id uint, now time.Time) error {
 // StoryQuery selects stories.
 type StoryQuery struct {
 	Search     string    // words that must all be in the story's or an article's title
-	Entity     string    // articles mention this named entity (case ignored)
+	Entity     string    // articles mention this named entity: name, alias or "TYPE:name", case ignored
 	Topic      string    // tagged with this IPTC topic code
 	TopicCodes []string  // or any of these (the topic and those under it)
 	Watch      string    // a watch matched it: this one, or "*" for any
@@ -428,9 +428,10 @@ func (s *Store) FindStories(q StoryQuery) ([]Story, error) {
 		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR id IN (SELECT story_id FROM story_sources WHERE title LIKE ? ESCAPE '\'))`, like, like)
 	}
 	if q.Entity != "" {
+		cond, args := entityMatch(ParseEntityQuery(q.Entity))
 		tx = tx.Where(`id IN (SELECT ss.story_id FROM story_sources ss
 			JOIN article_entities ae ON ae.article_id = ss.article_id
-			JOIN entities e ON e.id = ae.entity_id WHERE e.key = ?)`, strings.ToLower(strings.TrimSpace(q.Entity)))
+			JOIN entities e ON e.id = ae.entity_id WHERE `+cond+")", args...)
 	}
 	codes := q.TopicCodes
 	if q.Topic != "" && len(codes) == 0 {

@@ -71,3 +71,50 @@ func TestEntities(t *testing.T) {
 		t.Errorf("after delete: %+v", es)
 	}
 }
+
+func TestEntityKeyAndQuery(t *testing.T) {
+	for in, want := range map[string]string{
+		"U.S.": "us", "US": "us", "Jean-Luc Picard": "jean luc picard", "Jean Luc  Picard": "jean luc picard",
+		"  “Reuters”  ": "reuters", "Ångström Labs": "ångström labs", "東京": "東京",
+	} {
+		if got := EntityKey(in); got != want {
+			t.Errorf("EntityKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if k, typ := ParseEntityQuery("person:John Thune"); k != "john thune" || typ != "PERSON" {
+		t.Errorf("person:John Thune = %q %q", k, typ)
+	}
+	if k, typ := ParseEntityQuery("Re: Thune"); k != "re thune" || typ != "" {
+		t.Errorf("Re: Thune = %q %q", k, typ)
+	}
+}
+
+func TestEntityAliasesAndTimes(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "n.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveArticle(&newspaper.Article{URL: "https://a.com/1", Title: "x", Text: "x",
+		Entities: []newspaper.Entity{{Text: "U.S.", Type: "LOCATION", Count: 1}, {Text: "John Thune", Type: "PERSON", Count: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.Model(&Entity{}).Where("key = ?", "john thune").
+		Update("aliases", `["thune","sen thune"]`).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"US", "Thune", "PERSON:Sen. Thune"} {
+		if got, _ := s.ListArticles(Query{Entity: q}); len(got) != 1 {
+			t.Errorf("query %q: %d articles", q, len(got))
+		}
+	}
+	if got, _ := s.ListArticles(Query{Entity: "ORG:Thune"}); len(got) != 0 {
+		t.Errorf("ORG:Thune matched a person")
+	}
+	var raw string
+	if err := s.db.Raw("SELECT first_seen FROM entities WHERE key = 'us'").Scan(&raw).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := time.Parse(UTCLayout, raw); err != nil || raw[len(raw)-1] != 'Z' {
+		t.Errorf("first_seen stored as %q", raw)
+	}
+}

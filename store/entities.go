@@ -12,16 +12,67 @@ import (
 )
 
 // Entity is one distinct named entity across saved articles: a person,
-// organisation, place or other name, by type and normalised name.
+// organisation, place or other name, by type and key. The schema is shared
+// with newspaper-rs: the same columns, keys (EntityKey) and time format.
 type Entity struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	Type      string    `gorm:"uniqueIndex:idx_entity_key;not null" json:"type"` // PERSON, ORG, LOCATION or MISC
-	Key       string    `gorm:"uniqueIndex:idx_entity_key;not null" json:"key"`  // the name, lower-cased
-	Name      string    `json:"name"`                                            // as most recently written
-	Articles  int       `gorm:"index" json:"articles"`                           // articles that mention it
-	Mentions  int       `json:"mentions"`                                        // mentions over those articles
-	FirstSeen time.Time `gorm:"index" json:"first_seen"`
-	LastSeen  time.Time `gorm:"index" json:"last_seen"`
+	ID          uint           `gorm:"primaryKey" json:"id"`
+	Type        string         `gorm:"uniqueIndex:idx_entity_key;not null" json:"type"` // PERSON, ORG, LOCATION or MISC
+	Key         string         `gorm:"uniqueIndex:idx_entity_key;not null" json:"key"`  // EntityKey(name)
+	Name        string         `gorm:"not null" json:"name"`                            // display name, as most recently written
+	Title       string         `json:"title"`                                           // role or position, e.g. "Senate majority leader"
+	Description string         `json:"description"`                                     // one line
+	Aliases     []string       `gorm:"serializer:json" json:"aliases"`                  // other names (as keys); queries match them too
+	Meta        map[string]any `gorm:"serializer:json" json:"meta"`                     // anything else, e.g. {"wikidata": "Q1340034"}
+	Articles    int            `gorm:"index" json:"articles"`                           // articles that mention it
+	Mentions    int            `json:"mentions"`                                        // mentions over those articles
+	FirstSeen   UTCTime        `gorm:"index" json:"first_seen"`
+	LastSeen    UTCTime        `gorm:"index" json:"last_seen"`
+}
+
+// EntityKey is an entity name's key: lower-cased, dots dropped, and every
+// run of other punctuation or white space made one space, so "U.S." and
+// "US" share "us" and "Jean-Luc Picard" is "jean luc picard".
+func EntityKey(name string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r == '.':
+		case unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r):
+			if space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			space = false
+			b.WriteRune(r)
+		default:
+			space = true
+		}
+	}
+	return b.String()
+}
+
+// ParseEntityQuery splits an entity query, "name" or "TYPE:name" (TYPE one
+// of PERSON, ORG, LOCATION, MISC, case ignored), into its key and type.
+func ParseEntityQuery(q string) (key, typ string) {
+	if t, name, ok := strings.Cut(q, ":"); ok {
+		switch u := strings.ToUpper(strings.TrimSpace(t)); u {
+		case "PERSON", "ORG", "LOCATION", "MISC":
+			return EntityKey(name), u
+		}
+	}
+	return EntityKey(q), ""
+}
+
+// entityMatch is the SQL condition, on table alias e, for an entity whose
+// key or one of whose aliases is key, of type typ if not empty.
+func entityMatch(key, typ string) (string, []any) {
+	cond := "(e.key = ? OR EXISTS (SELECT 1 FROM json_each(e.aliases) a WHERE a.value = ?))"
+	args := []any{key, key}
+	if typ != "" {
+		cond += " AND e.type = ?"
+		args = append(args, typ)
+	}
+	return cond, args
 }
 
 // ArticleEntity links an article to an entity it mentions.
@@ -90,10 +141,14 @@ func indexEntities(tx *gorm.DB, recs []*Article, now time.Time) error {
 			if !ok {
 				continue
 			}
-			ent := Entity{Type: e.Type, Key: strings.ToLower(name), Name: name, FirstSeen: now, LastSeen: now}
+			key := EntityKey(name)
+			if key == "" {
+				continue
+			}
+			ent := Entity{Type: e.Type, Key: key, Name: name, FirstSeen: UTCTime{now}, LastSeen: UTCTime{now}}
 			if err := tx.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "type"}, {Name: "key"}},
-				DoUpdates: clause.Assignments(map[string]any{"name": name, "last_seen": now}),
+				DoUpdates: clause.Assignments(map[string]any{"name": name, "last_seen": UTCTime{now}}),
 			}).Create(&ent).Error; err != nil {
 				return err
 			}
@@ -170,9 +225,15 @@ func (s *Store) FindEntities(text string, limit int) ([]Entity, error) {
 	if limit <= 0 {
 		limit = 20
 	}
+	key, typ := ParseEntityQuery(text)
+	like := "%" + escapeLike(key) + "%"
+	q := s.db.Table("entities AS e").
+		Where(`(e.key LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM json_each(e.aliases) a WHERE a.value LIKE ? ESCAPE '\'))`, like, like)
+	if typ != "" {
+		q = q.Where("e.type = ?", typ)
+	}
 	var out []Entity
-	err := s.db.Where(`key LIKE ? ESCAPE '\'`, "%"+escapeLike(strings.ToLower(strings.TrimSpace(text)))+"%").
-		Order("articles DESC").Limit(limit).Find(&out).Error
+	err := q.Order("e.articles DESC").Limit(limit).Find(&out).Error
 	return out, err
 }
 
@@ -182,10 +243,5 @@ func (s *Store) EntityStories(name string, limit int) ([]Story, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	var out []Story
-	err := s.db.Where(`id IN (SELECT ss.story_id FROM story_sources ss
-			JOIN article_entities ae ON ae.article_id = ss.article_id
-			JOIN entities e ON e.id = ae.entity_id WHERE e.key = ?)`, strings.ToLower(strings.TrimSpace(name))).
-		Order("last_seen DESC").Limit(limit).Find(&out).Error
-	return out, err
+	return s.FindStories(StoryQuery{Entity: name, Limit: limit})
 }

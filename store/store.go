@@ -349,12 +349,12 @@ func (s *Store) filter(q Query) *gorm.DB {
 		tx = tx.Where("id IN (SELECT article_id FROM watch_matches WHERE watch = ?)", q.Watch)
 	}
 	if q.Entity != "" {
-		key := strings.ToLower(strings.TrimSpace(q.Entity))
+		key, typ := ParseEntityQuery(q.Entity)
 		if q.EntityType != "" {
-			tx = tx.Where("id IN (SELECT ae.article_id FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE e.key = ? AND e.type = ?)", key, strings.ToUpper(q.EntityType))
-		} else {
-			tx = tx.Where("id IN (SELECT ae.article_id FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE e.key = ?)", key)
+			typ = strings.ToUpper(q.EntityType)
 		}
+		cond, args := entityMatch(key, typ)
+		tx = tx.Where("id IN (SELECT ae.article_id FROM article_entities ae JOIN entities e ON e.id = ae.entity_id WHERE "+cond+")", args...)
 	}
 	for _, w := range strings.Fields(q.Search) {
 		like := "%" + escapeLike(w) + "%"
