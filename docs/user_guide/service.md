@@ -196,13 +196,24 @@ there. `newspaper watches` lists the watches and their matches, and
 ### Which links are fetched first
 
 A crawl finds a site's links on its homepage, sections and feeds, then
-fetches at most `limit` new ones, in this order:
+fetches at most `limit` new ones. The service learns which links are worth
+it: a link model (logistic regression over the link's site, section, path
+words, depth and age) is trained from every fetch. A hit is a saved article
+that matched a [watch](#watches) (any saved article if there are no watches)
+and is no older than `max_age`; a page that is not an article, or not
+wanted, is a miss. Links are ranked by the model's chance of a hit, plus a
+bonus for links whose words match a watch and for links dated in the last
+two days. A fifth of the limit goes to the site's freshest other links, so
+the model keeps learning from links it would rank low.
 
-1. links whose words match a [watch](#watches);
-2. links dated (by their feed item, else their URL, such as `/2026/12/15/`)
-   in the last two days, newest first;
-3. undated links, homepage first;
-4. older dated links.
+The model is kept in the database and improves with every run; each run
+logs what it learned (`link model learned`: examples, hits, predicted hits,
+log loss), and `newspaper_link_model_examples` and
+`newspaper_link_outcomes_total{outcome}` track it.
+
+Sources list their links freshest first: dated (by their feed item, else
+their URL, such as `/2026/12/15/`) in the last two days, newest first; then
+undated links, homepage first; then older dated links.
 
 Links dated more than `max_age` ago (default `7d`) are skipped; set
 `max_age: off` in `defaults` or on a job to keep them. Articles sent by

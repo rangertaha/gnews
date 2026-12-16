@@ -16,6 +16,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/internal/learn"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -29,6 +30,7 @@ var ErrNoSuchJob = errors.New("no such job")
 type Service struct {
 	cfg     *Config
 	store   *store.Store
+	links   *learn.LinkModel  // which links give wanted articles, learned from crawls
 	base    *newspaper.Config // network settings shared by every job
 	log     *slog.Logger
 	metrics *metrics
@@ -94,6 +96,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	for _, j := range cfg.Jobs {
 		s.jobs[j.Name] = &jobState{job: j}
 	}
+	s.loadLinks()
 	if len(cfg.Watches) > 0 {
 		if cfg.Notify.Desktop != nil {
 			s.desktop = *cfg.Notify.Desktop

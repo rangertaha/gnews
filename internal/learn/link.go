@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: MIT
+
+// Package learn holds the models the service trains from its own crawls.
+package learn
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"hash/fnv"
+	"math"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/rangertaha/newspaper/internal/urls"
+)
+
+// dim is the number of hashed feature weights.
+const dim = 1 << 18
+
+// LinkModel predicts whether fetching a link will give a wanted article: a
+// logistic regression over hashed URL features, trained online with
+// AdaGrad from every fetch's outcome.
+type LinkModel struct {
+	mu   sync.Mutex
+	w    []float32
+	g    []float32 // AdaGrad's sum of squared gradients
+	bias float64
+	gb   float64
+	n    int64 // examples learned
+}
+
+// NewLinkModel returns an untrained model, which scores every link 0.5.
+func NewLinkModel() *LinkModel {
+	return &LinkModel{w: make([]float32, dim), g: make([]float32, dim)}
+}
+
+const (
+	rate = 0.2
+	l2   = 1e-6
+)
+
+// Examples returns how many outcomes the model has learned from.
+func (m *LinkModel) Examples() int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.n
+}
+
+// Features are a link's hashed features.
+type Features []uint32
+
+// LinkFeatures returns the features of a link found on a site, with the
+// date its feed or URL gave it (zero if none), as of now.
+func LinkFeatures(rawURL string, listed, now time.Time) Features {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil
+	}
+	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	segs := strings.FieldsFunc(strings.ToLower(u.Path), func(r rune) bool { return r == '/' })
+	var f []string
+	f = append(f, "host:"+host, "depth:"+strconv.Itoa(min(len(segs), 8)))
+	if len(segs) > 0 {
+		f = append(f, "seg0:"+segs[0], "host+seg0:"+host+"/"+segs[0])
+	}
+	if len(segs) > 1 {
+		f = append(f, "seg1:"+segs[1])
+	}
+	last := ""
+	if len(segs) > 0 {
+		last = segs[len(segs)-1]
+	}
+	if i := strings.LastIndexByte(last, '.'); i >= 0 {
+		f = append(f, "ext:"+last[i+1:])
+	}
+	words := 0
+	for _, s := range segs {
+		for _, t := range strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+			switch {
+			case isNumber(t) && len(t) >= 6:
+				f = append(f, "longid")
+			case isNumber(t):
+			case len([]rune(t)) >= 3 && words < 24:
+				words++
+				f = append(f, "w:"+t)
+			}
+		}
+	}
+	f = append(f, "words:"+strconv.Itoa(min(words, 12)/3))
+	if u.RawQuery != "" {
+		f = append(f, "query")
+	}
+	f = append(f, "age:"+ageBucket(listed, now), "host+age:"+host+"/"+ageBucket(listed, now))
+	if urls.Date(rawURL).IsZero() {
+		f = append(f, "urldate:no")
+	}
+	out := make(Features, len(f))
+	for i, s := range f {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(s))
+		out[i] = h.Sum32() % dim
+	}
+	return out
+}
+
+func isNumber(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+func ageBucket(t, now time.Time) string {
+	if t.IsZero() {
+		return "none"
+	}
+	switch d := now.Sub(t); {
+	case d < 24*time.Hour:
+		return "0d"
+	case d < 48*time.Hour:
+		return "1d"
+	case d < 4*24*time.Hour:
+		return "3d"
+	case d < 8*24*time.Hour:
+		return "7d"
+	case d < 31*24*time.Hour:
+		return "30d"
+	}
+	return "old"
+}
+
+// Score returns the probability that the link gives a wanted article.
+func (m *LinkModel) Score(f Features) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return sigmoid(m.dot(f))
+}
+
+func (m *LinkModel) dot(f Features) float64 {
+	z := m.bias
+	for _, i := range f {
+		z += float64(m.w[i])
+	}
+	return z
+}
+
+func sigmoid(z float64) float64 { return 1 / (1 + math.Exp(-z)) }
+
+// Learn updates the model with one outcome: label 1 for a wanted article,
+// 0 for anything else. It returns the prediction made before the update.
+func (m *LinkModel) Learn(f Features, label float64) float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := sigmoid(m.dot(f))
+	grad := p - label
+	m.gb += grad * grad
+	m.bias -= rate * grad / math.Sqrt(m.gb+1e-8)
+	for _, i := range f {
+		g := grad + l2*float64(m.w[i])
+		m.g[i] += float32(g * g)
+		m.w[i] -= float32(rate * g / math.Sqrt(float64(m.g[i])+1e-8))
+	}
+	m.n++
+	return p
+}
+
+// MarshalBinary encodes the model's non-zero weights.
+func (m *LinkModel) MarshalBinary() ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var b bytes.Buffer
+	b.WriteString("NPL1")
+	_ = binary.Write(&b, binary.LittleEndian, m.n)
+	_ = binary.Write(&b, binary.LittleEndian, m.bias)
+	_ = binary.Write(&b, binary.LittleEndian, m.gb)
+	for i := range m.w {
+		if m.w[i] != 0 || m.g[i] != 0 {
+			_ = binary.Write(&b, binary.LittleEndian, uint32(i))
+			_ = binary.Write(&b, binary.LittleEndian, m.w[i])
+			_ = binary.Write(&b, binary.LittleEndian, m.g[i])
+		}
+	}
+	return b.Bytes(), nil
+}
+
+// UnmarshalBinary decodes what MarshalBinary encoded.
+func (m *LinkModel) UnmarshalBinary(data []byte) error {
+	if !bytes.HasPrefix(data, []byte("NPL1")) {
+		return errors.New("learn: not a link model")
+	}
+	r := bytes.NewReader(data[4:])
+	fresh := NewLinkModel()
+	if err := errors.Join(binary.Read(r, binary.LittleEndian, &fresh.n),
+		binary.Read(r, binary.LittleEndian, &fresh.bias),
+		binary.Read(r, binary.LittleEndian, &fresh.gb)); err != nil {
+		return err
+	}
+	for r.Len() > 0 {
+		var i uint32
+		var w, g float32
+		if err := errors.Join(binary.Read(r, binary.LittleEndian, &i), binary.Read(r, binary.LittleEndian, &w),
+			binary.Read(r, binary.LittleEndian, &g)); err != nil {
+			return err
+		}
+		if i >= dim {
+			return errors.New("learn: weight out of range")
+		}
+		fresh.w[i], fresh.g[i] = w, g
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.w, m.g, m.bias, m.gb, m.n = fresh.w, fresh.g, fresh.bias, fresh.gb, fresh.n
+	return nil
+}

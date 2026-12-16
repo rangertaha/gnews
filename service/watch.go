@@ -208,9 +208,9 @@ func (s *Service) watchURL(rawURL string) bool {
 
 // matchSaved checks a saved article against the watches, records the new
 // matches, credits its news source, and queues the notifications.
-func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) {
+func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 	if len(s.cfg.Watches) == 0 || saved == nil {
-		return
+		return false
 	}
 	var found []store.Match
 	for i := range s.cfg.Watches {
@@ -220,15 +220,15 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) {
 		}
 	}
 	if len(found) == 0 {
-		return
+		return false
 	}
 	added, err := s.store.RecordMatches(saved, found, s.now())
 	if err != nil {
 		s.log.Error("cannot record watch matches", "url", a.URL, "err", err)
-		return
+		return true
 	}
 	if len(added) == 0 {
-		return
+		return true
 	}
 	for _, m := range added {
 		s.metrics.matches.WithLabelValues(m.Watch).Inc()
@@ -251,6 +251,7 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) {
 		}
 	}
 	s.noteMu.Unlock()
+	return true
 }
 
 func (s *Service) watch(name string) *Watch {

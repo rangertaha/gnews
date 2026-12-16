@@ -184,3 +184,28 @@ func TestWatchesCreditSources(t *testing.T) {
 }
 
 func ptrBool(b bool) *bool { return &b }
+
+func TestLinkModelTrainsAndPersists(t *testing.T) {
+	site := newFakeSite(t)
+	cfg := testConfig(t, fmt.Sprintf("  - {name: fake, site: %q, schedule: '@yearly', only_homepage: true}", site.URL)+`
+watches: [{name: harbor, keywords: [harbor cleanup]}]
+notify: {desktop: false}
+`)
+	s, st := newTestService(t, cfg)
+	if s.links.Examples() != 0 {
+		t.Fatalf("new model has %d examples", s.links.Examples())
+	}
+	s.run(context.Background(), cfg.Jobs[0], "test")
+	n := s.links.Examples()
+	if n == 0 {
+		t.Fatal("the run taught the model nothing")
+	}
+	if data, err := st.LoadModel(linkModelName); err != nil || data == nil {
+		t.Fatalf("model not saved: %v", err)
+	}
+	// A new service on the same database starts from what was learned.
+	s2 := New(cfg, st, nil, nil)
+	if s2.links.Examples() != n {
+		t.Errorf("reloaded %d examples, want %d", s2.links.Examples(), n)
+	}
+}

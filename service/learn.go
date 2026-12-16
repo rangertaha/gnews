@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+
+package service
+
+import (
+	"cmp"
+	"math"
+	"math/rand/v2"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/newspaper/internal/learn"
+)
+
+// linkModelName is the link model's name in the store.
+const linkModelName = "links"
+
+// explore is the share of a run's limit given to links in the order the
+// site listed them rather than the model's, so the model keeps seeing
+// links it would rank low and can learn that it was wrong.
+const explore = 0.2
+
+// loadLinks loads the link model, or starts an untrained one.
+func (s *Service) loadLinks() {
+	s.links = learn.NewLinkModel()
+	data, err := s.store.LoadModel(linkModelName)
+	if err != nil {
+		s.log.Error("cannot load the link model", "err", err)
+		return
+	}
+	if data != nil {
+		if err := s.links.UnmarshalBinary(data); err != nil {
+			s.log.Error("cannot read the link model; starting a new one", "err", err)
+			s.links = learn.NewLinkModel()
+		}
+	}
+	s.metrics.linkExamples.Set(float64(s.links.Examples()))
+}
+
+// saveLinks stores the link model.
+func (s *Service) saveLinks() {
+	data, err := s.links.MarshalBinary()
+	if err == nil {
+		err = s.store.SaveModel(linkModelName, data, s.links.Examples())
+	}
+	if err != nil {
+		s.log.Error("cannot save the link model", "err", err)
+	}
+}
+
+// rank orders a run's links, best first, and keeps at most limit: links
+// whose words match a watch, then by the link model's score with a bonus
+// for fresh links. A share of the limit goes to links in the site's own
+// order (freshest first), for exploration.
+func (s *Service) rank(due []*newspaper.Article, limit int) []*newspaper.Article {
+	now := s.now()
+	type scored struct {
+		a     *newspaper.Article
+		score float64
+	}
+	list := make([]scored, len(due))
+	for i, a := range due {
+		sc := s.links.Score(learn.LinkFeatures(a.URL, a.Listed, now))
+		if s.watchURL(a.URL) {
+			sc += 1
+		}
+		switch {
+		case a.Listed.IsZero():
+		case now.Sub(a.Listed) < 48*time.Hour:
+			sc += 0.2
+		}
+		list[i] = scored{a, sc}
+	}
+	if len(list) <= limit {
+		slices.SortStableFunc(list, func(x, y scored) int { return cmp.Compare(y.score, x.score) })
+		out := make([]*newspaper.Article, len(list))
+		for i, x := range list {
+			out[i] = x.a
+		}
+		return out
+	}
+	byScore := slices.Clone(list)
+	slices.SortStableFunc(byScore, func(x, y scored) int { return cmp.Compare(y.score, x.score) })
+	exploit := limit - int(float64(limit)*explore)
+	taken := map[*newspaper.Article]bool{}
+	out := make([]*newspaper.Article, 0, limit)
+	for _, x := range byScore[:exploit] {
+		out = append(out, x.a)
+		taken[x.a] = true
+	}
+	// Exploration: the site's freshest remaining links, with some chance.
+	r := rand.New(rand.NewPCG(uint64(now.UnixNano()), 7))
+	rest := make([]*newspaper.Article, 0, len(list))
+	for _, x := range list {
+		if !taken[x.a] {
+			rest = append(rest, x.a)
+		}
+	}
+	for len(out) < limit && len(rest) > 0 {
+		i := min(r.IntN(3), len(rest)-1) // mostly the freshest
+		out = append(out, rest[i])
+		rest = slices.Delete(rest, i, i+1)
+	}
+	return out
+}
+
+// runLearning counts what one run taught the link model, for the log.
+type runLearning struct {
+	mu        sync.Mutex
+	examples  int
+	hits      int
+	predicted float64 // sum of the predicted chance of a hit
+	logLoss   float64
+}
+
+// learnLink teaches the link model one fetch's outcome: a hit is a saved
+// article that matched a watch (any saved article when there are no
+// watches) and was published within the job's max_age.
+func (s *Service) learnLink(j Job, a *newspaper.Article, saved, matched bool, stats *runLearning) {
+	hit := saved && (matched || len(s.cfg.Watches) == 0)
+	if hit {
+		maxAge := j.MaxAge.D()
+		if maxAge <= 0 {
+			maxAge = 7 * 24 * time.Hour
+		}
+		date := a.PublishDate
+		if date.IsZero() {
+			date = a.Listed
+		}
+		if !date.IsZero() && s.now().Sub(date) > maxAge {
+			hit = false
+		}
+	}
+	label := 0.0
+	if hit {
+		label = 1
+	}
+	p := s.links.Learn(learn.LinkFeatures(a.URL, a.Listed, s.now()), label)
+	s.metrics.linkExamples.Set(float64(s.links.Examples()))
+	outcome := "miss"
+	if hit {
+		outcome = "hit"
+	}
+	s.metrics.linkOutcomes.WithLabelValues(outcome).Inc()
+	stats.mu.Lock()
+	defer stats.mu.Unlock()
+	stats.examples++
+	stats.predicted += p
+	q := min(max(p, 1e-6), 1-1e-6)
+	if hit {
+		stats.hits++
+		stats.logLoss -= logf(q)
+	} else {
+		stats.logLoss -= logf(1 - q)
+	}
+}
+
+func logf(x float64) float64 { return math.Log(x) }

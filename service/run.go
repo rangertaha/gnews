@@ -100,6 +100,16 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	}
 
 	var mu sync.Mutex
+	var learned runLearning
+	defer func() {
+		if learned.examples == 0 {
+			return
+		}
+		s.saveLinks()
+		s.log.Info("link model learned", "job", j.Name, "examples", learned.examples, "hits", learned.hits,
+			"predicted_hits", learned.predicted, "log_loss", learned.logLoss/float64(learned.examples),
+			"total_examples", s.links.Examples())
+	}()
 	work := make(chan *newspaper.Article)
 	var wg sync.WaitGroup
 	blocked := map[string]bool{} // hosts that blocked us during this run
@@ -116,7 +126,12 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 					mu.Unlock()
 					continue
 				}
-				saved, err := s.fetchAndSave(ctx, j, a)
+				saved, matched, err := s.fetchAndSave(ctx, j, a)
+				// Teach the link model, unless the fetch failed for reasons
+				// that say nothing about the link (a block, a timeout).
+				if saved || err != nil && !transient(err) && cause(err) != "blocked" {
+					s.learnLink(j, a, saved, matched, &learned)
+				}
 				mu.Lock()
 				switch {
 				case saved:
@@ -262,28 +277,23 @@ func (s *Service) pending(j Job, arts []*newspaper.Article, rec *store.JobRun) (
 		}
 		due = append(due, a)
 	}
-	// Links whose words match a watch go first, so the limit keeps them.
-	slices.SortStableFunc(due, func(a, b *newspaper.Article) int {
-		wa, wb := s.watchURL(a.URL), s.watchURL(b.URL)
-		switch {
-		case wa && !wb:
-			return -1
-		case wb && !wa:
-			return 1
-		}
-		return 0
-	})
+	// The link model, watches and freshness decide what the limit keeps.
 	if len(due) > j.Limit {
 		rec.Skipped += len(due) - j.Limit
-		due = due[:j.Limit]
 	}
+	due = s.rank(due, j.Limit)
 	return due, nil
 }
 
 // fetchAndSave downloads, parses and saves one article, retrying transient
 // failures with exponential backoff. Failures are recorded so that later runs
 // retry them when due.
-func (s *Service) fetchAndSave(ctx context.Context, j Job, a *newspaper.Article) (bool, error) {
+func (s *Service) fetchAndSave(ctx context.Context, j Job, a *newspaper.Article) (saved, matched bool, err error) {
+	saved, err = s.fetchSave(ctx, j, a, &matched)
+	return saved, matched, err
+}
+
+func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, matched *bool) (bool, error) {
 	var err error
 	wait := s.cfg.Retry.Backoff.D()
 	for attempt := 1; attempt <= s.cfg.Retry.Attempts; attempt++ {
@@ -317,7 +327,7 @@ func (s *Service) fetchAndSave(ctx context.Context, j Job, a *newspaper.Article)
 	if err != nil {
 		return false, fmt.Errorf("saving %s: %w", a.URL, err)
 	}
-	s.matchSaved(a, saved)
+	*matched = s.matchSaved(a, saved)
 	s.metrics.saved.WithLabelValues(j.Name).Inc()
 	if err := s.store.ClearFailure(a.URL); err != nil {
 		s.log.Warn("cannot clear failure", "url", a.URL, "err", err)
