@@ -454,9 +454,13 @@ func proseFallback(c BodyContext) string {
 	}
 	var parts []string
 	for _, b := range c.Blocks {
-		if within(nodeOf(b.Sel)) && b.LinkDensity() < 0.5 && !inComments(b.Sel) {
-			parts = append(parts, b.Text)
+		if !within(nodeOf(b.Sel)) || b.LinkDensity() >= 0.5 || inComments(b.Sel) || b.Sel.Closest(junkSelector).Length() > 0 {
+			continue
 		}
+		if b.WordCount < 4 && !isHeading(b.Tag) {
+			continue // "Search", "Recent Posts": sidebar labels, not text
+		}
+		parts = append(parts, b.Text)
 	}
 	return strings.Join(dedupeParts(parts), "\n\n")
 }
