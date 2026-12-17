@@ -83,3 +83,17 @@ func TestPublicResponsesGzipped(t *testing.T) {
 		}
 	}
 }
+
+// pprof serves Go's profiles only when the setting is on.
+func TestPprofOptIn(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		cfg := testConfig(t, "  []")
+		cfg.Pprof = on
+		s, _ := newTestService(t, cfg)
+		rec := httptest.NewRecorder()
+		s.Handler(nil).ServeHTTP(rec, httptest.NewRequest("GET", "/debug/pprof/goroutine?debug=1", nil))
+		if got := rec.Code == http.StatusOK; got != on {
+			t.Errorf("pprof %v: status %d", on, rec.Code)
+		}
+	}
+}

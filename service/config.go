@@ -36,6 +36,9 @@ type Config struct {
 	Database string `yaml:"database"`
 	// MCP also serves the MCP endpoint at /mcp.
 	MCP bool `yaml:"mcp"`
+	// Pprof serves Go's profiles at /debug/pprof/ on the public listener
+	// (default off): what every goroutine waits on, where CPU goes.
+	Pprof bool `yaml:"pprof"`
 	// Timezone schedules are read in (IANA name, default the local zone).
 	Timezone string `yaml:"timezone"`
 

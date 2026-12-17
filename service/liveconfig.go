@@ -27,7 +27,7 @@ import (
 
 // restartOnly are the settings read once, when the service starts.
 var restartOnly = []string{
-	"socket", "listen", "database", "mcp", "timezone", "http_cache",
+	"socket", "listen", "database", "mcp", "pprof", "timezone", "http_cache",
 	"politeness.workers", "politeness.concurrency", "politeness.timeout", "politeness.obey_robots",
 	"politeness.user_agent", "tracing.file", "tracing.endpoint", "training", "ollama",
 	"run_overdue", "overdue_at_once", "articles.check_head",
@@ -210,7 +210,7 @@ func (s *Service) applyConfig(cfg *Config) {
 func keepStartup(cfg, old *Config) {
 	cfg.Socket, cfg.Listen, cfg.Database, cfg.MCP, cfg.Timezone = old.Socket, old.Listen, old.Database, old.MCP, old.Timezone
 	cfg.HTTPCache, cfg.Training, cfg.Ollama = old.HTTPCache, old.Training, old.Ollama
-	cfg.RunOverdue, cfg.OverdueAtOnce = old.RunOverdue, old.OverdueAtOnce
+	cfg.RunOverdue, cfg.OverdueAtOnce, cfg.Pprof = old.RunOverdue, old.OverdueAtOnce, old.Pprof
 	np, op := &cfg.Politeness, old.Politeness
 	np.Workers, np.Concurrency, np.Timeout, np.ObeyRobots, np.UserAgent = op.Workers, op.Concurrency, op.Timeout, op.ObeyRobots, op.UserAgent
 	cfg.Tracing.File, cfg.Tracing.Endpoint = old.Tracing.File, old.Tracing.Endpoint

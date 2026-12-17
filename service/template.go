@@ -28,6 +28,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 
 # Also serve MCP (streamable HTTP) at /mcp on the socket and the address.
 # mcp: false
+# pprof: false       # Go profiles at /debug/pprof/ on the listener
 
 # The SQLite database (default: news.db in the data directory).
 # database: /var/lib/newspaper/news.db

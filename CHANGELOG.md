@@ -4,6 +4,9 @@
 
 ### Added
 
+- `pprof: true` serves Go's profiles at `/debug/pprof/` on the public
+  listener (off by default).
+
 - The frontier picks the next download from a heap of sites free now and
   a heap of sites waiting out their delay, instead of looking at every
   site with downloads queued. A pick took 6.5 ms at 14,000 sites, which

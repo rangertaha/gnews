@@ -134,7 +134,7 @@ take effect at once:
 - feeds, articles, watches and notifications;
 - the tracing sample.
 
-The settings read only when the server starts (`socket`, `listen`, `mcp`,
+The settings read only when the server starts (`socket`, `listen`, `mcp`, `pprof`,
 `timezone`, `http_cache`, `training`, `ollama`, `run_overdue`, and the politeness
 `workers`, `concurrency`, `timeout`, `obey_robots` and `user_agent`) are
 kept and listed as taking effect at the next start. `database` can only be
