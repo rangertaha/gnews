@@ -272,3 +272,19 @@ func TestFlagsAndSites(t *testing.T) {
 		t.Error("deleted twice")
 	}
 }
+
+// The database commits without waiting for the disk: WAL with
+// synchronous NORMAL (1).
+func TestSynchronousNormal(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "news.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mode int
+	if err := st.db.Raw("PRAGMA synchronous").Scan(&mode).Error; err != nil {
+		t.Fatal(err)
+	}
+	if mode != 1 {
+		t.Errorf("synchronous = %d, want 1 (NORMAL)", mode)
+	}
+}

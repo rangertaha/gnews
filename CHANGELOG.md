@@ -4,6 +4,11 @@
 
 ### Added
 
+- The database commits with `synchronous=NORMAL` (safe with its WAL
+  journal): a commit took 31.7 ms waiting for the disk on a busy machine
+  and now takes 0.02 ms. All writes share one connection, so this capped
+  a crawl at about 30 saves, probe and crawl records a second.
+
 - `pprof: true` serves Go's profiles at `/debug/pprof/` on the public
   listener (off by default).
 
