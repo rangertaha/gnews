@@ -54,7 +54,10 @@ type task struct {
 	seq   uint64
 	url   string
 	owner *crawlTasks
-	run   func() // the download; not called for a dropped task
+	// run is the download; not called for a dropped task. It may call
+	// release once the network part is done: the slot goes to the next
+	// download, and the rest (parsing, saving) runs on without one.
+	run func(release func())
 }
 
 // crawlTasks groups one crawl's tasks, so it can wait for them or drop the
@@ -195,6 +198,11 @@ func (f *frontier) arm(at time.Time) {
 
 // submit queues a download for owner at priority prio (higher first).
 func (f *frontier) submit(owner *crawlTasks, rawURL string, prio float64, run func()) {
+	f.submitR(owner, rawURL, prio, func(func()) { run() })
+}
+
+// submitR is submit for a download that releases its slot early.
+func (f *frontier) submitR(owner *crawlTasks, rawURL string, prio float64, run func(release func())) {
 	h := newspaper.ThrottleHost(rawURL)
 	f.mu.Lock()
 	f.seq++
@@ -303,24 +311,41 @@ func (f *frontier) work(ctx context.Context) {
 			continue
 		}
 		f.signal() // more may be ready: let another worker look
-		f.runTask(t)
-		h := newspaper.ThrottleHost(t.url)
-		f.mu.Lock()
-		if f.running[h]--; f.running[h] <= 0 {
-			delete(f.running, h)
+		handed := false
+		var once sync.Once
+		free := func(early bool) {
+			once.Do(func() {
+				h := newspaper.ThrottleHost(t.url)
+				f.mu.Lock()
+				if f.running[h]--; f.running[h] <= 0 {
+					delete(f.running, h)
+				}
+				f.active--
+				if q := f.hosts[h]; q != nil {
+					f.place(q, time.Now()) // a site that was full can take another
+				}
+				if early && f.ctx != nil {
+					// This worker carries the task on: another takes its
+					// place in the frontier, and this one ends with it.
+					handed = true
+					f.wg.Go(func() { f.work(f.ctx) })
+				}
+				f.mu.Unlock()
+				f.signal()
+			})
 		}
-		f.active--
-		if q := f.hosts[h]; q != nil {
-			f.place(q, time.Now()) // a site that was full can take another
-		}
-		f.mu.Unlock()
+		f.runTask(t, func() { free(true) })
+		free(false)
 		t.owner.wg.Done()
 		f.signal()
+		if handed {
+			return
+		}
 	}
 }
 
 // runTask runs one download; a panic in it ends that download only.
-func (f *frontier) runTask(t *task) {
+func (f *frontier) runTask(t *task, release func()) {
 	defer func() {
 		if v := recover(); v != nil {
 			if f.onPanic == nil {
@@ -329,7 +354,7 @@ func (f *frontier) runTask(t *task) {
 			f.onPanic(t.url, v)
 		}
 	}()
-	t.run()
+	t.run(release)
 }
 
 // saturated reports whether downloads are waiting while every slot the

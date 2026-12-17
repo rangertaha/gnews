@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -84,6 +85,7 @@ type Service struct {
 	// runCtx is cancelled by Stop: jobs finish the article they are on and
 	// leave the rest for the next run.
 	post      postState // writes after saves, off the download path
+	pipe      stages    // the article path after a download
 	runCtx    context.Context
 	cancelRun context.CancelFunc
 }
@@ -158,7 +160,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		loc, _ = time.LoadLocation(cfg.Timezone) // validated by Parse
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{frontier: newFrontier(cfg.Politeness.PerHost, base.Throttle), probeWake: make(chan struct{}, 1),
+	s := &Service{frontier: newFrontier(cfg.Politeness.PerHost, base.Throttle), probeWake: make(chan struct{}, 1), pipe: newStages(),
 		store: st, base: base, log: log, metrics: newMetrics(),
 		cron: cron.New(cron.WithParser(cronParser), cron.WithLocation(loc)),
 		now:  time.Now, jobs: map[string]*jobState{},
@@ -166,6 +168,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	}
 	s.config.Store(cfg)
 	s.metrics.reg.MustRegister(s.frontier.collectors()...)
+	s.metrics.reg.MustRegister(s.pipe.collectors()...)
 	for _, j := range cfg.Jobs {
 		s.jobs[j.Name] = &jobState{job: j}
 	}
@@ -180,6 +183,8 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	s.frontier.limit = func() int { return s.load.scale(s.conf().Politeness.Workers) }
 	s.frontier.onPanic = func(url string, v any) { s.panicked("download", url, v) }
 	s.frontier.start(ctx, cfg.Politeness.Workers, &s.wg)
+	// The stages after a download share the CPU the governor allows.
+	s.pipe.start(ctx, &s.wg, func() int { return s.load.scale(4 * runtime.NumCPU()) })
 	s.wg.Go(func() { s.loadLoop(ctx) })
 	s.loadLinks()
 	s.loadBody()

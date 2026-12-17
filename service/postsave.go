@@ -15,11 +15,10 @@ type postKey struct{}
 // the database keeps.
 const maxPostPending = 4096
 
-// postState runs the writes that follow a save one at a time, off the
-// download path: they share one database connection and a lock, and a
+// postState counts the writes that follow a save, which run on the story
+// stage off the download path: they share one database connection and a lock, and a
 // download holding its slot while it waited for them kept most slots idle.
 type postState struct {
-	mu      sync.Mutex // one write at a time
 	pending sync.Mutex
 	n       int
 }
@@ -42,9 +41,7 @@ func (s *Service) postSave(ctx context.Context, fn func()) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		p.mu.Lock()
-		fn()
-		p.mu.Unlock()
+		_ = s.pipe.story.Do(context.Background(), fn)
 		p.pending.Lock()
 		p.n--
 		p.pending.Unlock()

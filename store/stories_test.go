@@ -4,6 +4,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -210,5 +211,70 @@ func TestResavedArticleRefreshesStory(t *testing.T) {
 	}
 	if w.ID != st.ID || !got.CreatedAt.Equal(created) || got.Words != 5 || got.Body != "The bridge is shut." || len(got.Unsupported) != 1 {
 		t.Errorf("after SaveStory: %+v", got)
+	}
+}
+
+// The in-memory index groups as the query did, follows a deleted story,
+// and an article from days ago still finds its day's story by query.
+func TestStoryIndex(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "n.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	save := func(u, title string, pub *time.Time) *Article {
+		na := &newspaper.Article{URL: u, Title: title, Text: title}
+		if pub != nil {
+			na.PublishDate = *pub
+		}
+		a, err := s.SaveArticle(na)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	s1, _ := s.AssignStory(save("https://a.com/1", "Wildfire forces evacuation near Marseille", nil), now)
+	s2, _ := s.AssignStory(save("https://b.com/1", "Wildfire forces evacuation of towns near Marseille", nil), now)
+	if s1.ID != s2.ID || s.sidx == nil {
+		t.Fatalf("stories %d %d, index %v", s1.ID, s2.ID, s.sidx != nil)
+	}
+	if err := s.DeleteStory(s1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if s.sidx != nil {
+		t.Fatal("the index outlived a deleted story")
+	}
+	s3, _ := s.AssignStory(save("https://c.com/1", "Wildfire forces evacuation near Marseille again", nil), now)
+	if s3.ID == s1.ID || s3.Sources != 1 {
+		t.Errorf("joined the deleted story: %+v", s3)
+	}
+	old := now.Add(-5 * 24 * time.Hour)
+	o1, _ := s.AssignStory(save("https://d.com/1", "Parliament passes the budget bill late", &old), now)
+	o2, _ := s.AssignStory(save("https://e.com/1", "Parliament passes the budget bill", &old), now)
+	if o1.ID != o2.ID {
+		t.Errorf("backfilled articles of one day: stories %d and %d", o1.ID, o2.ID)
+	}
+}
+
+func BenchmarkAssignStory(b *testing.B) {
+	s, err := Open(filepath.Join(b.TempDir(), "n.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	now := time.Now()
+	var arts []*Article
+	for i := range 3000 {
+		a, err := s.SaveArticle(&newspaper.Article{URL: fmt.Sprintf("https://s%d.com/%d", i%50, i),
+			Title: fmt.Sprintf("Event number %d happens somewhere word%d word%d", i, i%97, i%89)})
+		if err != nil {
+			b.Fatal(err)
+		}
+		arts = append(arts, a)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := s.AssignStory(arts[i%len(arts)], now); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

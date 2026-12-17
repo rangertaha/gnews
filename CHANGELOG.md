@@ -285,6 +285,15 @@
 
 ### Fixed
 
+- A download gives its slot to the next one as soon as the page has
+  arrived. Parsing, saving and story grouping run as stages of a small
+  streaming engine (`internal/pipe`): each stage has a queue and replicas
+  that a controller resizes every second from arrival rate × service
+  time, within the load governor's budget, and reports `newspaper_stage_*`
+  metrics; article traces show each stage's queue wait and run. Story
+  grouping keeps recent stories' titles in memory and updates a story's
+  totals as an article joins instead of reading all its sources (7-11 ms
+  to about 2 ms an article).
 - Crawls no longer hold a download slot while the saved article is put
   in its story and its watch matches are recorded: that runs in the
   background, one at a time, and each crawl waits for its own before it

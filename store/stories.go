@@ -132,6 +132,7 @@ func (s *Store) SaveStory(st *Story, sources []Article) error {
 	}
 	s.storyMu.Lock()
 	defer s.storyMu.Unlock()
+	s.sidx = nil // stories change other than by AssignStory
 	now := time.Now()
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if st.ID == 0 {
@@ -251,6 +252,7 @@ func (s *Store) ListStories(limit, offset int) ([]Story, error) {
 func (s *Store) DeleteStory(id uint) error {
 	s.storyMu.Lock()
 	defer s.storyMu.Unlock()
+	s.sidx = nil // stories change other than by AssignStory
 	return s.db.Transaction(func(tx *gorm.DB) error { return deleteStory(tx, id) })
 }
 
@@ -319,8 +321,13 @@ func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
 		at = *a.PublishDate
 	}
 	words := titleWords(a.Title)
+	// Read before the transaction: the database has one connection.
+	idx, err := s.storyIndexFor(at, now)
+	if err != nil {
+		return nil, err
+	}
 	var id uint
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var link StorySource
 		err := tx.Where("article = ?", a.ID).First(&link).Error
 		if err == nil {
@@ -339,7 +346,9 @@ func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
 		// Stories about the article's own time: around its publish date, so
 		// a backfilled article joins the stories of its day.
 		bestScore := sameTitle
-		if len(words) > 0 {
+		if idx != nil && len(words) > 0 {
+			id = idx.best(words, at)
+		} else if len(words) > 0 {
 			var cands []StorySource
 			err := tx.Model(&StorySource{}).Select("members.story, members.title").
 				Joins("JOIN stories ON stories.id = members.story").
@@ -366,12 +375,66 @@ func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
 		if err := tx.Create(&StorySource{StoryID: id, ArticleID: a.ID, URL: a.URL, Site: a.Site, Title: a.Title}).Error; err != nil {
 			return err
 		}
-		return refreshStory(tx, id, now)
+		return joinStory(tx, id, a, now)
 	})
 	if err != nil {
+		s.sidx = nil // it may hold what was rolled back
 		return nil, err
 	}
-	return s.GetStory(id)
+	st, err := s.GetStory(id)
+	if err == nil && s.sidx != nil {
+		s.sidx.add(id, a.ID, a.Title, st.FirstSeen, st.LastSeen)
+	}
+	return st, err
+}
+
+// joinStory updates a story's metrics for one article that joined it,
+// from the story's row and two lookups, instead of reading every source
+// as refreshStory does: it is the same result while sources only join.
+func joinStory(tx *gorm.DB, id uint, a *Article, now time.Time) error {
+	var st Story
+	if err := tx.First(&st, id).Error; err != nil {
+		return err
+	}
+	at := a.CreatedAt
+	if a.PublishDate != nil && !a.PublishDate.IsZero() {
+		at = *a.PublishDate
+	}
+	if at.IsZero() {
+		at = now
+	}
+	var n int64
+	if err := tx.Raw(`SELECT COUNT(*) FROM (SELECT 1 FROM members WHERE story = ? AND site = ? AND article <> ? LIMIT 1)`,
+		id, a.Site, a.ID).Scan(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		st.Sites++
+	}
+	if a.Language != "" {
+		if err := tx.Raw(`SELECT COUNT(*) FROM (SELECT 1 FROM members m JOIN articles x ON x.id = m.article
+			WHERE m.story = ? AND x.language = ? AND m.article <> ? LIMIT 1)`, id, a.Language, a.ID).Scan(&n).Error; err != nil {
+			return err
+		}
+		if n == 0 {
+			st.Languages++
+		}
+	}
+	first, last := at, at
+	if st.Sources > 0 {
+		if st.FirstSeen.Before(first) {
+			first = st.FirstSeen
+		}
+		if st.LastSeen.After(last) {
+			last = st.LastSeen
+		}
+	}
+	st.Sources++
+	rate := float64(st.Sources) / math.Max(last.Sub(first).Hours(), 1)
+	return tx.Model(&Story{}).Where("id = ?", id).Updates(map[string]any{
+		"sources": st.Sources, "sites": st.Sites, "languages": st.Languages, "words": st.Words + a.WordCount,
+		"first": first.UTC(), "last": last.UTC(), "rate": rate, "updated": now,
+	}).Error
 }
 
 // refreshStory recomputes a story's metrics from its sources.

@@ -17,11 +17,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/rangertaha/newspaper/internal/pipe"
 )
 
 // Tracing follows single articles through the pipeline: one trace per
 // article, with spans discover, queue_wait, throttle_wait, fetch, extract,
-// enrich, match and save under a root span "article", each with the site,
+// enrich, match and save (each stage of the article path also with its
+// queue wait, e.g. extract_wait) under a root span "article", each with the site,
 // page_type, outcome and cache. A sampled share of articles (and every one
 // that failed) is kept, written as JSON lines to tracing.file and sent as
 // OTLP/HTTP JSON to tracing.endpoint + /v1/traces. The line format is
@@ -138,6 +141,19 @@ func (at *articleTrace) span(name string, start, end time.Time, attrs map[string
 }
 
 // step times fn as a span.
+// stage runs fn on a stage of the article path, recording the time it
+// waited for a replica as name_wait and its run as name. Stopping the
+// service finishes the article in hand, so the wait is not cancelled.
+func (at *articleTrace) stage(name string, st *pipe.Stage, fn func()) {
+	queued := time.Now()
+	wait, _, _ := st.DoTimed(context.Background(), fn)
+	if at == nil {
+		return
+	}
+	at.span(name+"_wait", queued, queued.Add(wait), nil)
+	at.span(name, queued.Add(wait), time.Now(), nil)
+}
+
 func (at *articleTrace) step(name string, fn func()) {
 	if at == nil {
 		fn()

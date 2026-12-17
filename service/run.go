@@ -158,7 +158,7 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 	now := s.now()
 	for _, a := range todo {
 		queued := time.Now()
-		s.frontier.submit(tasks, a.URL, s.priority(a, now), func() {
+		s.frontier.submitR(tasks, a.URL, s.priority(a, now), func(release func()) {
 			h := host(a.URL)
 			tr := s.tracer.start(a.URL, h, discoverFrom)
 			tr.span("discover", discoverFrom, discoverTo, nil)
@@ -173,7 +173,7 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 				return
 			}
 			score := s.links.Score(learn.LinkFeatures(a.URL, a.Listed, now))
-			saved, matched, err := s.fetchAndSave(ctx, j, a)
+			saved, matched, err := s.fetchAndSave(context.WithValue(ctx, releaseKey{}, release), j, a)
 			outcome := articleOutcome(saved, err)
 			s.metrics.engine.articleDone(outcome, score)
 			tr.finish(outcome, err != nil && outcome != "not_article" && outcome != "host_down")
@@ -441,11 +441,16 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 		wait *= 2
 	}
 	if err != nil {
+		// Known at once: the crawl counts it before the slot frees, so a
+		// failing site's streak stops its links in order.
 		return false, s.fail(j, a, err)
+	}
+	if release, ok := ctx.Value(releaseKey{}).(func()); ok {
+		release() // the page is here: the slot is the next download's
 	}
 	tr := s.tracer.lookup(a.URL)
 	var perr error
-	tr.step("extract", func() { perr = a.Parse() })
+	tr.stage("extract", s.pipe.extract, func() { perr = a.Parse() })
 	if err := perr; err != nil {
 		return false, s.fail(j, a, err)
 	}
@@ -457,14 +462,14 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 	s.autoLabel(a)
 	if *j.NLP {
 		var nerr error
-		tr.step("enrich", func() { nerr = a.NLP() })
+		tr.stage("enrich", s.pipe.extract, func() { nerr = a.NLP() })
 		if nerr != nil {
 			return false, s.fail(j, a, nerr)
 		}
 	}
 	var saved *store.Article
 	var err2 error
-	tr.step("save", func() { saved, err2 = s.store.SaveArticle(a) })
+	tr.stage("save", s.pipe.save, func() { saved, err2 = s.store.SaveArticle(a) })
 	if err2 != nil {
 		return false, fmt.Errorf("saving %s: %w", a.URL, err2)
 	}
@@ -480,6 +485,9 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 	}
 	return true, nil
 }
+
+// releaseKey holds a download's release func in its context.
+type releaseKey struct{}
 
 var errNotArticle = errors.New("page is not a full article")
 

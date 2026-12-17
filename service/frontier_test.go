@@ -424,8 +424,34 @@ func BenchmarkFrontierNext(b *testing.B) {
 				}
 				f.active--
 				f.mu.Unlock()
-				f.submit(own, t.url, t.prio, t.run) // keep the queue's size
+				f.submitR(own, t.url, t.prio, t.run) // keep the queue's size
 			}
 		})
+	}
+}
+
+// A download that releases its slot lets the next one start, on its site
+// and with one worker, while it carries on (parsing, saving).
+func TestFrontierRelease(t *testing.T) {
+	f := newFrontier(1, nil)
+	owner := &crawlTasks{}
+	hold := make(chan struct{})
+	second := make(chan struct{})
+	f.submitR(owner, "https://a.example/1", 2, func(release func()) {
+		release()
+		release() // twice is harmless
+		<-hold
+	})
+	f.submitR(owner, "https://a.example/2", 1, func(func()) { close(second) })
+	startFrontier(t, f, 1)
+	select {
+	case <-second:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the released slot was not used")
+	}
+	close(hold)
+	owner.wg.Wait()
+	if q, a, _, _, _ := f.stats(); q != 0 || a != 0 {
+		t.Errorf("queued %d active %d", q, a)
 	}
 }

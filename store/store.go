@@ -98,7 +98,8 @@ type Source struct {
 // Store is an open database.
 type Store struct {
 	db      *gorm.DB
-	storyMu sync.Mutex // serialises AssignStory
+	storyMu sync.Mutex  // serialises AssignStory
+	sidx    *storyIndex // recent stories in memory; nil until read
 
 	rejMu    sync.Mutex
 	rejected map[string]bool // rejected sites' domains; nil until read
@@ -445,6 +446,7 @@ func (s *Store) DeleteArticleByID(id uint) (bool, error) {
 	var n int64
 	s.storyMu.Lock()
 	defer s.storyMu.Unlock()
+	s.sidx = nil // its story loses a source
 	now := time.Now()
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		// Its entities lose a mention, its story an article.
