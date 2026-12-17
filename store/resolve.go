@@ -303,6 +303,10 @@ type resolution struct {
 
 // resolveGroup picks the entity a group is (steps 2–4), or returns nil
 // for a new one.
+// coOccurWindow is how many of a candidate entity's latest articles its
+// co-occurrence with the other names of an article is counted over.
+const coOccurWindow = 200
+
 func resolveGroup(tx *gorm.DB, g group, sig articleSignals, others []uint) (resolution, error) {
 	var names []EntityName
 	if err := tx.Where("name IN ?", g.forms).Find(&names).Error; err != nil {
@@ -332,9 +336,14 @@ func resolveGroup(tx *gorm.DB, g group, sig articleSignals, others []uint) (reso
 			N  int
 		}
 		var rows []row
-		if err := tx.Raw(`SELECT a.entity AS id, COUNT(DISTINCT b.entity) AS n
-			FROM mentions a JOIN mentions b ON b.article = a.article
-			WHERE a.entity IN ? AND b.entity IN ? GROUP BY a.entity`, ids, others).Scan(&rows).Error; err != nil {
+		// Over each candidate's latest coOccurWindow articles: a name in the
+		// news every day would otherwise join every article it was ever in,
+		// and a save grew slower with every article saved.
+		if err := tx.Raw(`WITH a AS (SELECT entity, article, ROW_NUMBER() OVER (PARTITION BY entity ORDER BY article DESC) AS rn
+				FROM mentions WHERE entity IN ?)
+			SELECT a.entity AS id, COUNT(DISTINCT b.entity) AS n
+			FROM a JOIN mentions b ON b.article = a.article
+			WHERE a.rn <= ? AND b.entity IN ? GROUP BY a.entity`, ids, coOccurWindow, others).Scan(&rows).Error; err != nil {
 			return resolution{}, err
 		}
 		for _, r := range rows {

@@ -295,6 +295,10 @@
   0.07 ms), and the store now gathers planner statistics when it opens
   and at each expiry sweep (`PRAGMA optimize`).
 
+- Linking a name to an entity counts its co-occurrence with the article's
+  other names over the candidate's latest 200 articles, not all of them:
+  on a live database the query took 66 ms instead of 253 ms, and no longer
+  grows with every article saved.
 - The load governor keeps two shares. The CPU share sizes the stages
   after a download; the network share, which follows memory only, sizes
   downloads, probes, feed checks and sites crawled at once, since those
