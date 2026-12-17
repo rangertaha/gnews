@@ -252,6 +252,13 @@
 
 ### Fixed
 
+- Named entities end at punctuation: "Facebook, Instagram, and TikTok"
+  is three names, not the person "Facebook Instagram TikTok", and
+  "Sports | Weather" is two. Paragraphs that are only an audio player's
+  prompt ("Getting your Trinity Audio player ready...", "Listen to this
+  article") are no longer body text: 40 local news sites in the live run
+  carried one, and it became a "person".
+
 - Downloads at once reach the limit the load governor allows: the
   frontier started only `politeness.workers` workers, so however far the
   governor scaled `requests` up, at most 32 downloads ran. It now grows

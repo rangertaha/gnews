@@ -57,3 +57,15 @@ func TestMetadataCleanup(t *testing.T) {
 		t.Errorf("escaped twice: %q", m.Authors)
 	}
 }
+
+// Prompts an embedded audio player puts at the top of articles are not
+// body text (40 local news sites in the live run).
+func TestWidgetLinesDropped(t *testing.T) {
+	parts := []string{"Getting your Trinity Audio player ready...", "Listen to this article",
+		"Local municipalities are being asked to join the regional transit plan before spring.",
+		"Getting your news from many sources helps readers see the whole picture of the council vote."}
+	got := dedupeParts(parts)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "Local") || !strings.HasPrefix(got[1], "Getting your news") {
+		t.Errorf("dedupeParts = %q", got)
+	}
+}

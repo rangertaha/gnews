@@ -110,3 +110,24 @@ func TestEntityCleaning(t *testing.T) {
 		t.Errorf("Olympic Games: %q, want EVENT (%v)", got["Olympic Games"], got)
 	}
 }
+
+// Names listed with commas or set off by punctuation are separate names
+// (cases from the live run: share bars and lists in article text).
+func TestEntitiesEndAtPunctuation(t *testing.T) {
+	text := "Comments on this story were republished on our Facebook, Instagram, and TikTok pages. " +
+		"The Federal Reserve Bank of New York said rates would hold. Sports | Weather | Opinion."
+	got := map[string]string{}
+	for _, e := range Entities(text, "en") {
+		got[e.Text] = e.Type
+	}
+	for _, bad := range []string{"Facebook Instagram", "Facebook Instagram TikTok", "Sports Weather"} {
+		if _, ok := got[bad]; ok {
+			t.Errorf("%q was taken as one name: %v", bad, got)
+		}
+	}
+	for _, want := range []string{"Facebook", "Instagram", "TikTok", "Federal Reserve Bank of New York"} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("%q missing: %v", want, got)
+		}
+	}
+}

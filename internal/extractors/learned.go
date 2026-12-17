@@ -4,6 +4,8 @@ package extractors
 
 import (
 	"math"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -361,6 +363,7 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 // the parts inside it, the inner parts stay when they hold all its text,
 // the container stays otherwise.
 func dedupeParts(parts []string) []string {
+	parts = slices.DeleteFunc(slices.Clone(parts), widgetLine)
 	drop := make([]bool, len(parts))
 	seen := map[string]bool{}
 	for i, p := range parts {
@@ -527,4 +530,19 @@ func blocksWithin(c BodyContext, top *html.Node) string {
 		parts = append(parts, b.Text)
 	}
 	return strings.Join(dedupeParts(parts), "\n\n")
+}
+
+// widgetPrompt matches the text an embedded player or reader tool puts
+// at the top of an article ("Getting your Trinity Audio player ready...",
+// "Listen to this article", "Your browser does not support the audio
+// element"): page furniture, not prose.
+var widgetPrompt = regexp.MustCompile(`(?i)^(getting your [\p{L} ]{0,40}player ready|` +
+	`listen to (this|the) (article|story)\b|your browser does not support the (audio|video)|` +
+	`(this|the) (article|story) is (also )?available (as|in) audio|press play to listen|` +
+	`audio (version|article)( is)? (ai|automatically)[- ]generated)`)
+
+// widgetLine reports a paragraph that is only a player or reader-tool
+// prompt.
+func widgetLine(p string) bool {
+	return len(p) < 200 && widgetPrompt.MatchString(strings.TrimSpace(p))
 }

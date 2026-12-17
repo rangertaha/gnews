@@ -31,6 +31,10 @@ const (
 // allowing an internal apostrophe (O'Brien).
 var wordToken = regexp.MustCompile(`(?:\p{Lu}\.){2,}|[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*`)
 
+// phraseBreaks end a name: "Facebook, Instagram and TikTok" is three
+// names, not one, and "Sports | Weather" is two.
+const phraseBreaks = ",;:|/\\()[]{}\"“”«»•·–—…!?\t"
+
 // Entities performs heuristic, train-free named-entity recognition.
 //
 // The method: within each sentence, find maximal runs of Capitalized words
@@ -52,7 +56,15 @@ func Entities(text, lang string) []Entity {
 	lower := lowercaseWords(text) // words the text also writes in lower case
 
 	for _, sentence := range SplitSentences(text) {
-		toks := wordToken.FindAllString(sentence, -1)
+		spans := wordToken.FindAllStringIndex(sentence, -1)
+		toks := make([]string, len(spans))
+		brk := make([]bool, len(spans)) // punctuation between this word and the one before
+		for k, sp := range spans {
+			toks[k] = sentence[sp[0]:sp[1]]
+			if k > 0 {
+				brk[k] = strings.ContainsAny(sentence[spans[k-1][1]:sp[0]], phraseBreaks)
+			}
+		}
 		for i := 0; i < len(toks); {
 			if !isCapitalized(toks[i]) {
 				i++
@@ -63,13 +75,13 @@ func Entities(text, lang string) []Entity {
 			start := i
 			phrase := []string{toks[i]}
 			j := i + 1
-			for j < len(toks) && !possessive(phrase[len(phrase)-1]) { // "Trump’s G20" is two things
+			for j < len(toks) && !possessive(phrase[len(phrase)-1]) && !brk[j] { // "Trump’s G20" is two things
 				if isCapitalized(toks[j]) {
 					phrase = append(phrase, toks[j])
 					j++
 					continue
 				}
-				if isConnector(toks[j]) && j+1 < len(toks) && isCapitalized(toks[j+1]) {
+				if isConnector(toks[j]) && j+1 < len(toks) && !brk[j+1] && isCapitalized(toks[j+1]) {
 					phrase = append(phrase, toks[j])
 					j++
 					continue
