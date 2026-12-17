@@ -22,7 +22,8 @@
   first) and its declared feeds are saved; a dead one waits a quarter of
   `sources.max_interval`. The `sites` table has a `probed` column, the
   library a `ProbeSite` function, and `newspaper_probes_total{result}`
-  counts them. Probes keep twice the allowed downloads in flight and
+  counts them. Probes keep half the allowed downloads in flight, so
+  crawls keep the other half while thousands of sites are probed, and
   refill each slot as one ends, so a site that never answers holds up only
   its own slot; a homepage is read by streaming its tokens (4.7 ms a page
   on 289 real homepages, against 6.1 ms building the document, same

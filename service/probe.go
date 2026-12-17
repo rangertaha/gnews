@@ -30,10 +30,12 @@ const probePrio = 1.4
 const probeIdle = 30 * time.Second
 
 // probeLoop probes the sites never crawled nor probed until ctx is done,
-// keeping twice the downloads the governor allows in flight (the frontier
-// runs as many as it allows, best first): each finished probe makes room
+// keeping half the downloads the governor allows in flight: probes go
+// first in the frontier, so the other half is what crawls get while an
+// imported list is sorted out (with more probes than downloads, crawls
+// got none until every site was probed). Each finished probe makes room
 // for the next at once, so a site that never answers holds up only its
-// own slot, not the ones beside it.
+// own slot.
 func (s *Service) probeLoop(ctx context.Context) {
 	var mu sync.Mutex
 	inflight := map[string]bool{} // domains being probed
@@ -41,7 +43,7 @@ func (s *Service) probeLoop(ctx context.Context) {
 	tasks := &crawlTasks{}
 	for ctx.Err() == nil {
 		c := s.conf()
-		want := max(2*s.load.scale(c.Politeness.Workers), 8)
+		want := max(s.load.scale(c.Politeness.Workers)/2, 8)
 		mu.Lock()
 		n := len(inflight)
 		mu.Unlock()

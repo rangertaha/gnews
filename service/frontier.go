@@ -28,7 +28,10 @@ type frontier struct {
 	onPanic func(url string, v any)
 
 	mu      sync.Mutex
-	hosts   map[string]*hostQueue
+	hosts   map[string]*hostQueue // sites with downloads queued
+	ready   readyHeap
+	delayed delayedHeap
+	queuedN int            // downloads queued
 	running map[string]int // downloads in progress per host
 	seq     uint64         // submission order, to break ties
 	wake    chan struct{}  // a task was queued or finished, or a site is free again
@@ -59,28 +62,77 @@ type crawlTasks struct {
 }
 
 // hostQueue is one site's queued tasks, best first.
-type hostQueue []*task
-
-func (q hostQueue) Len() int { return len(q) }
-func (q hostQueue) Less(i, j int) bool {
-	if q[i].prio != q[j].prio {
-		return q[i].prio > q[j].prio
-	}
-	return q[i].seq < q[j].seq
+type hostQueue struct {
+	host  string
+	tasks []*task // a heap: best first
+	ri    int     // index in the ready heap, or -1
+	di    int     // index in the delayed heap, or -1
+	at    time.Time
 }
-func (q hostQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
-func (q *hostQueue) Push(x any)   { *q = append(*q, x.(*task)) }
+
+func (q *hostQueue) Len() int { return len(q.tasks) }
+func (q *hostQueue) Less(i, j int) bool {
+	return better(q.tasks[i], q.tasks[j])
+}
+func (q *hostQueue) Swap(i, j int) { q.tasks[i], q.tasks[j] = q.tasks[j], q.tasks[i] }
+func (q *hostQueue) Push(x any)    { q.tasks = append(q.tasks, x.(*task)) }
 func (q *hostQueue) Pop() any {
-	old := *q
+	old := q.tasks
 	t := old[len(old)-1]
 	old[len(old)-1] = nil
-	*q = old[:len(old)-1]
+	q.tasks = old[:len(old)-1]
 	return t
 }
 
-// busyRecheck is how soon a worker looks again when every site with work
-// queued has all its requests in flight elsewhere (a crawl's own page
-// fetches, which do not wake the frontier when they end).
+func better(a, b *task) bool {
+	if a.prio != b.prio {
+		return a.prio > b.prio
+	}
+	return a.seq < b.seq
+}
+
+// readyHeap holds the sites that may take a request now, best top task
+// first; delayedHeap the sites waiting out the throttle's delay, soonest
+// free first. A site with perHost downloads running is in neither until
+// one ends. Picking a download costs O(log sites), not a look at every
+// site with work queued (6.5 ms a pick at 14,000 sites, which held a live
+// crawl of 14,344 sites to a few downloads a second).
+type readyHeap []*hostQueue
+
+func (h readyHeap) Len() int           { return len(h) }
+func (h readyHeap) Less(i, j int) bool { return better(h[i].tasks[0], h[j].tasks[0]) }
+func (h readyHeap) Swap(i, j int) {
+	h[i], h[j] = h[j], h[i]
+	h[i].ri, h[j].ri = i, j
+}
+func (h *readyHeap) Push(x any) { q := x.(*hostQueue); q.ri = len(*h); *h = append(*h, q) }
+func (h *readyHeap) Pop() any {
+	old := *h
+	q := old[len(old)-1]
+	old[len(old)-1] = nil
+	*h = old[:len(old)-1]
+	q.ri = -1
+	return q
+}
+
+type delayedHeap []*hostQueue
+
+func (h delayedHeap) Len() int           { return len(h) }
+func (h delayedHeap) Less(i, j int) bool { return h[i].at.Before(h[j].at) }
+func (h delayedHeap) Swap(i, j int) {
+	h[i], h[j] = h[j], h[i]
+	h[i].di, h[j].di = i, j
+}
+func (h *delayedHeap) Push(x any) { q := x.(*hostQueue); q.di = len(*h); *h = append(*h, q) }
+func (h *delayedHeap) Pop() any {
+	old := *h
+	q := old[len(old)-1]
+	old[len(old)-1] = nil
+	*h = old[:len(old)-1]
+	q.di = -1
+	return q
+}
+
 const busyRecheck = 100 * time.Millisecond
 
 func newFrontier(perHost int, throttle *newspaper.HostThrottle) *frontier {
@@ -146,13 +198,40 @@ func (f *frontier) submit(owner *crawlTasks, rawURL string, prio float64, run fu
 	f.seq++
 	q, ok := f.hosts[h]
 	if !ok {
-		q = &hostQueue{}
+		q = &hostQueue{host: h, ri: -1, di: -1}
 		f.hosts[h] = q
 	}
 	owner.wg.Add(1)
 	heap.Push(q, &task{prio: prio, seq: f.seq, url: rawURL, owner: owner, run: run})
+	f.queuedN++
+	switch {
+	case q.ri >= 0:
+		heap.Fix(&f.ready, q.ri) // its best task may be better now
+	case q.di >= 0:
+	default:
+		f.place(q, time.Now())
+	}
 	f.mu.Unlock()
 	f.signal()
+}
+
+// place files a site with work queued and in no heap: ready if it can take
+// a request now, delayed until the throttle frees it, or in neither while
+// perHost of its downloads run (one ending places it again). f.mu held.
+func (f *frontier) place(q *hostQueue, now time.Time) {
+	if q.Len() == 0 || q.ri >= 0 || q.di >= 0 || f.running[q.host] >= f.perHost {
+		return
+	}
+	at, ok := f.throttle.FreeAt(q.tasks[0].url)
+	if !ok {
+		at = now.Add(busyRecheck) // the throttle's own slots are taken
+	}
+	if at.After(now) {
+		q.at = at
+		heap.Push(&f.delayed, q)
+		return
+	}
+	heap.Push(&f.ready, q)
 }
 
 func (f *frontier) signal() {
@@ -169,46 +248,41 @@ func (f *frontier) next() *task {
 	if f.limit != nil && f.active >= f.limit() {
 		return nil
 	}
-	var best *hostQueue
-	bestHost := ""
 	now := time.Now()
-	var soonest time.Time // when the first throttled site is free again
-	for h, q := range f.hosts {
-		if f.running[h] >= f.perHost {
-			continue // free when one of ours ends, which wakes a worker
+	for len(f.delayed) > 0 && !f.delayed[0].at.After(now) { // free again
+		q := heap.Pop(&f.delayed).(*hostQueue)
+		f.place(q, now)
+	}
+	for len(f.ready) > 0 {
+		q := heap.Pop(&f.ready).(*hostQueue)
+		if f.running[q.host] >= f.perHost {
+			continue // placed again when one of its downloads ends
 		}
-		top := (*q)[0]
-		if best != nil {
-			b := (*best)[0]
-			if top.prio < b.prio || top.prio == b.prio && top.seq > b.seq {
-				continue
-			}
-		}
-		at, ok := f.throttle.FreeAt(top.url)
-		if !ok {
-			at = now.Add(busyRecheck)
-		}
-		if at.After(now) {
-			if soonest.IsZero() || at.Before(soonest) {
-				soonest = at
-			}
+		// The throttle is shared with fetches outside the frontier: check
+		// the site is still free.
+		if at, ok := f.throttle.FreeAt(q.tasks[0].url); !ok || at.After(now) {
+			f.place(q, now)
 			continue
 		}
-		best, bestHost = q, h
-	}
-	if best == nil {
-		if !soonest.IsZero() {
-			f.arm(soonest)
+		t := heap.Pop(q).(*task)
+		f.queuedN--
+		f.running[q.host]++
+		f.active++
+		switch {
+		case q.Len() == 0:
+			delete(f.hosts, q.host)
+		case f.running[q.host] < f.perHost:
+			// Its next request waits for the throttle's delay after this
+			// one, which starts once the download takes its slot.
+			q.at = now.Add(busyRecheck)
+			heap.Push(&f.delayed, q)
 		}
-		return nil
+		return t
 	}
-	t := heap.Pop(best).(*task)
-	if best.Len() == 0 {
-		delete(f.hosts, bestHost)
+	if len(f.delayed) > 0 {
+		f.arm(f.delayed[0].at)
 	}
-	f.running[bestHost]++
-	f.active++
-	return t
+	return nil
 }
 
 func (f *frontier) work(ctx context.Context) {
@@ -230,6 +304,9 @@ func (f *frontier) work(ctx context.Context) {
 			delete(f.running, h)
 		}
 		f.active--
+		if q := f.hosts[h]; q != nil {
+			f.place(q, time.Now()) // a site that was full can take another
+		}
 		f.mu.Unlock()
 		t.owner.wg.Done()
 		f.signal()
@@ -254,7 +331,7 @@ func (f *frontier) runTask(t *task) {
 func (f *frontier) saturated() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.limit != nil && len(f.hosts) > 0 && f.active >= f.limit()
+	return f.limit != nil && f.queuedN > 0 && f.active >= f.limit()
 }
 
 // drop removes owner's queued tasks without running them and returns how
@@ -264,8 +341,8 @@ func (f *frontier) drop(owner *crawlTasks) int {
 	defer f.mu.Unlock()
 	n := 0
 	for h, q := range f.hosts {
-		kept := (*q)[:0]
-		for _, t := range *q {
+		kept := q.tasks[:0]
+		for _, t := range q.tasks {
 			if t.owner == owner {
 				n++
 				t.owner.wg.Done()
@@ -273,28 +350,45 @@ func (f *frontier) drop(owner *crawlTasks) int {
 			}
 			kept = append(kept, t)
 		}
-		*q = kept
+		clear(q.tasks[len(kept):])
+		q.tasks = kept
 		heap.Init(q)
 		if q.Len() == 0 {
 			delete(f.hosts, h)
 		}
 	}
+	f.queuedN -= n
+	if n > 0 {
+		f.rebuild()
+	}
 	return n
 }
 
-// dropAll removes every queued task, so crawls waiting on them return.
+// rebuild files every site with work queued afresh. f.mu held.
+func (f *frontier) rebuild() {
+	f.ready, f.delayed = f.ready[:0], f.delayed[:0]
+	now := time.Now()
+	for _, q := range f.hosts {
+		q.ri, q.di = -1, -1
+	}
+	for _, q := range f.hosts {
+		f.place(q, now)
+	}
+}
+
 func (f *frontier) dropAll() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for h, q := range f.hosts {
-		for _, t := range *q {
+		for _, t := range q.tasks {
 			t.owner.wg.Done()
 		}
 		delete(f.hosts, h)
 	}
+	f.queuedN = 0
+	f.ready, f.delayed = nil, nil
 }
 
-// busy reports whether rawURL's site has downloads queued or in progress.
 func (f *frontier) busy(rawURL string) bool {
 	h := newspaper.ThrottleHost(rawURL)
 	f.mu.Lock()
@@ -306,17 +400,13 @@ func (f *frontier) busy(rawURL string) bool {
 func (f *frontier) queued() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	n := 0
-	for _, q := range f.hosts {
-		n += q.Len()
-	}
-	return n
+	return f.queuedN
 }
 
-// setPerHost changes how many downloads a site may have running at once.
 func (f *frontier) setPerHost(n int) {
 	f.mu.Lock()
 	f.perHost = max(n, 1)
+	f.rebuild() // a larger limit may free a site now
 	f.mu.Unlock()
-	f.signal() // a larger limit may free a site now
+	f.signal()
 }
