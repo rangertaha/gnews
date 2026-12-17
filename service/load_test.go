@@ -11,18 +11,25 @@ import (
 
 const gib = 1 << 30
 
-func TestGovernor(t *testing.T) {
-	cur := sysLoad{avail: 8 * gib, total: 16 * gib, load1: 1, cores: 4}
-	g := newGovernor(func() (sysLoad, bool) { return cur, true })
-	c := LoadLimits{MaxLoadPerCore: 1.5} // floor: max(1.5 GiB, 1.6 GiB) = 1.6 GiB
-	g.step(c, false)
-	if got := g.scale(32); got != 32 {
-		t.Fatalf("healthy: scale(32) = %d", got)
+// steps takes n readings and returns scale(n0) after them.
+func steps(g *governor, c LoadLimits, busy bool, n, n0 int) int {
+	for range n {
+		g.step(c, busy)
 	}
-	cur.avail = 1 * gib // under the floor, over half of it
-	g.step(c, false)
-	if got := g.scale(32); got != 16 {
-		t.Errorf("short of memory: scale(32) = %d, want 16", got)
+	return g.scale(n0)
+}
+
+func TestGovernor(t *testing.T) {
+	// 4 cores, max_load_per_core 1.5: the CPU target is 4.5 tasks running.
+	cur := sysLoad{avail: 8 * gib, total: 16 * gib, load1: 1, running: 2, cores: 4}
+	g := newGovernor(func() (sysLoad, bool) { return cur, true })
+	c := LoadLimits{MaxLoadPerCore: 1.5, MaxScale: 4} // floor: 1.6 GiB
+	if got := steps(g, c, false, 5, 32); got != 32 {
+		t.Fatalf("healthy, nothing waiting: scale(32) = %d", got)
+	}
+	cur.avail = 2 * gib // under twice the floor, and not for its own use: yields
+	if got := steps(g, c, false, 30, 32); got >= 16 {
+		t.Errorf("short of memory: scale(32) = %d, want under 16", got)
 	}
 	cur.avail = gib / 2 // under half the floor: pause
 	if !g.step(c, false) {
@@ -32,25 +39,19 @@ func TestGovernor(t *testing.T) {
 		t.Errorf("paused: scale(32) = %d", got)
 	}
 	cur.avail = 1 * gib // still under the floor: stays paused
-	g.step(c, false)
-	if got := g.scale(32); got != 0 {
+	if got := steps(g, c, false, 1, 32); got != 0 {
 		t.Errorf("under the floor after a pause: scale(32) = %d", got)
 	}
 	cur.avail = 8 * gib
-	g.step(c, false)
-	if got := g.scale(32); got == 0 || got == 32 {
+	if got := steps(g, c, false, 1, 32); got == 0 || got == 32 {
 		t.Errorf("recovering: scale(32) = %d, want between", got)
 	}
-	for range 20 {
-		g.step(c, false)
-	}
-	if got := g.scale(32); got != 32 {
+	if got := steps(g, c, false, 60, 32); got != 32 {
 		t.Errorf("recovered: scale(32) = %d", got)
 	}
-	cur.load1 = 7 // over 1.5 × 4 cores
-	g.step(c, false)
-	if got := g.scale(32); got != 16 {
-		t.Errorf("busy CPU: scale(32) = %d, want 16", got)
+	cur.running = 9 // twice the CPU target, others' load: yields
+	if got := steps(g, c, true, 60, 32); got >= 16 || got == 0 {
+		t.Errorf("busy CPU: scale(32) = %d, want under 16, still running", got)
 	}
 	// Both checks off: never backs off.
 	off := LoadLimits{MinFreeMemoryMB: -1, MaxLoadPerCore: -1}
@@ -66,28 +67,31 @@ func TestGovernor(t *testing.T) {
 	}
 }
 
+// With work waiting and room on the machine it grows past the configured
+// numbers, up to max_scale; it settles where the CPU is at its target, not
+// at a fixed cap; idle, it drifts back to the configured numbers.
 func TestGovernorGrowsPastConfigWithRoom(t *testing.T) {
-	cur := sysLoad{avail: 12 * gib, total: 16 * gib, load1: 1, cores: 4}
+	cur := sysLoad{avail: 12 * gib, total: 16 * gib, running: 1, cores: 4}
 	g := newGovernor(func() (sysLoad, bool) { return cur, true })
 	c := LoadLimits{MaxLoadPerCore: 1.5, MaxScale: 2}
-	for range 30 {
-		g.step(c, false)
-	}
-	if got := g.scale(10); got != 10 {
+	if got := steps(g, c, false, 30, 10); got != 10 {
 		t.Fatalf("idle: scale(10) = %d, want the configured 10", got)
 	}
-	for range 30 {
-		g.step(c, true)
-	}
-	if got := g.scale(10); got != 20 {
+	if got := steps(g, c, true, 60, 10); got != 20 {
 		t.Fatalf("busy with room: scale(10) = %d, want 20 (max_scale 2)", got)
 	}
-	cur.avail = 2 * gib // above the 1.6 GiB floor, under twice it: no room
-	for range 30 {
-		g.step(c, true)
+	// The crawl itself loads the CPU: tasks running grow with the share.
+	g = newGovernor(func() (sysLoad, bool) { cur.running = 0.5 + 0.4*g.share; return cur, true })
+	c.MaxScale = 16
+	got := steps(g, c, true, 200, 10)
+	if got < 80 || got > 120 { // 0.5 + 0.4 × share = 4.5 at share 10
+		t.Errorf("busy, CPU-bound: scale(10) = %d, want about 100 (the CPU target)", got)
 	}
-	if got := g.scale(10); got != 10 {
-		t.Errorf("no room: scale(10) = %d, want back to 10", got)
+	g = newGovernor(func() (sysLoad, bool) { return cur, true })
+	cur.running = 1
+	steps(g, c, true, 100, 10)
+	if got := steps(g, c, false, 100, 10); got != 10 {
+		t.Errorf("idle after growing: scale(10) = %d, want back to 10", got)
 	}
 }
 
@@ -201,17 +205,17 @@ func TestLoadStepScalesEveryLimit(t *testing.T) {
 	if r, si, f, ph := limits(); r != 32 || si != 16 || f != 8 || ph != 4 {
 		t.Fatalf("healthy: %d %d %d %d, want 32 16 8 4", r, si, f, ph)
 	}
-	cur.load1 = 20 // busy: every limit halves each tick, to one
-	for range 3 {
+	cur.running = 40 // far over the CPU target: every limit shrinks, to one
+	for range 80 {
 		s.loadStep()
 	}
-	if r, si, f, ph := limits(); r != 4 || si != 2 || f != 1 || ph != 1 {
-		t.Errorf("busy: %d %d %d %d, want 4 2 1 1", r, si, f, ph)
+	if r, si, f, ph := limits(); r != 1 || si != 1 || f != 1 || ph != 1 {
+		t.Errorf("busy: %d %d %d %d, want 1 1 1 1", r, si, f, ph)
 	}
-	cur.load1 = 0.5 // room again, with work waiting: grow past the config
+	cur.running = 0.5 // room again, with work waiting: grow past the config
 	s.load.waiting.Add(1)
 	defer s.load.waiting.Add(-1)
-	for range 40 {
+	for range 120 {
 		s.loadStep()
 	}
 	if r, si, f, ph := limits(); r != 64 || si != 32 || f != 16 || ph != 4 {

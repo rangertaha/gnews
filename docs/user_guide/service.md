@@ -528,26 +528,27 @@ sometimes for days. The service rides it out:
 
 ### Staying within the machine
 
-The server watches the machine it runs on and backs off before it can run it
-out of memory or CPU. Every 2 seconds it reads the available memory and the
-1-minute load average:
+The server watches the machine it runs on and sizes its work to the room
+there is. Every 2 seconds it reads the available memory (or its cgroup's
+memory limit, in a container) and the number of tasks running on the
+machine right now, smoothed over about 10 seconds, and scales every
+concurrency limit by one share: requests in total (`politeness.workers`),
+sites crawled at once (`sources.at_once`), feed checks at once
+(`politeness.concurrency`), overdue jobs at once, and requests to one site
+at once (`politeness.per_host`, only ever down).
 
-- **Short of memory or CPU** (available memory under `min_free_memory_mb`, or
-  load over `max_load_per_core` × cores): it halves every concurrency
-  limit, down to one of each: requests in total (`politeness.workers`),
-  sites crawled at once (`sources.at_once`), feed checks at once
-  (`politeness.concurrency`), overdue jobs at once, and requests to one site
-  at once (`politeness.per_host`).
+- Each resource gives a factor, its target over its use: memory, the
+  available memory over twice the floor (`min_free_memory_mb`); CPU, three
+  quarters of `max_load_per_core` × cores over the tasks running. The share
+  heads a fifth of the way to share × the smaller factor on each reading.
+- So it grows while work is waiting and there is room, up to `max_scale`
+  times the configured numbers; shrinks in proportion to how far a
+  resource is over its target, to one of each when others need the machine;
+  and settles where the machine is busy but not overloaded. With no work
+  waiting it stays at the configured numbers.
 - **Memory critically low** (under half the floor): it pauses. No new crawl
   or download starts, and scheduled runs are skipped, until memory is back
   above the floor.
-- **Otherwise** it grows back by a tenth of the configured numbers every
-  reading, up to the configured numbers. While work is waiting for a slot
-  and the machine has room to spare (twice the memory floor free, load under
-  3/4 of the limit), it keeps growing past them, up to `max_scale` times;
-  when the room goes it drifts back down to the configured numbers. Requests
-  to one site never grow past `per_host`: a site's share does not depend on
-  the crawler's machine.
 
 Work already running always finishes. The settings apply live:
 

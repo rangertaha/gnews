@@ -4,6 +4,14 @@
 
 ### Added
 
+- The load governor is proportional: each reading moves its share a fifth
+  of the way to what the room on the machine allows (memory over twice
+  the floor, CPU target over the tasks running now), instead of halving
+  over a limit and creeping back by tenths. It reads the instant run
+  queue, smoothed over ~10 s, not the 1-minute load average, so it yields
+  to other work on the machine within seconds and settles at the CPU
+  target rather than at a fixed cap.
+
 - Sites imported or added as active are crawled at once: the sources job
   starts then instead of waiting for its next scheduled run.
 - The load governor counts a cgroup memory limit (a container, a systemd

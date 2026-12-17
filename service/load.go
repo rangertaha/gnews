@@ -43,6 +43,7 @@ const loadTick = 2 * time.Second
 type sysLoad struct {
 	avail, total uint64  // bytes
 	load1        float64 // 1-minute load average
+	running      float64 // tasks running or ready to run right now (no average)
 	cores        int
 	limited      bool // total is a cgroup's memory limit, not the machine's
 }
@@ -69,8 +70,11 @@ func readSysLoad() (l sysLoad, ok bool) {
 		}
 	}
 	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
-		if f := strings.Fields(string(b)); len(f) > 0 {
+		if f := strings.Fields(string(b)); len(f) > 3 {
 			l.load1, _ = strconv.ParseFloat(f[0], 64)
+			if n, _, ok := strings.Cut(f[3], "/"); ok {
+				l.running, _ = strconv.ParseFloat(n, 64)
+			}
 		}
 	}
 	l.capTo(cgroupMemory("/proc/self/cgroup", "/sys/fs/cgroup"))
@@ -138,11 +142,12 @@ func cgroupMemory(self, root string) (limit, used uint64) {
 type governor struct {
 	read func() (sysLoad, bool)
 
-	mu     sync.Mutex
-	share  float64 // 0 < share <= max_scale
-	paused bool
-	last   sysLoad
-	wake   chan struct{} // closed and replaced whenever share or paused changes
+	mu      sync.Mutex
+	share   float64 // 0 < share <= max_scale
+	paused  bool
+	busyCPU float64 // runnable tasks, smoothed over ~10 s (0: no reading yet)
+	last    sysLoad
+	wake    chan struct{} // closed and replaced whenever share or paused changes
 
 	waiting atomic.Int32 // gate holders waiting for a slot: work is held back
 }
@@ -177,28 +182,12 @@ func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
 	} else {
 		g.last = l
 		floor := c.floor(l)
-		over := c.MaxLoadPerCore > 0 && l.load1 > c.MaxLoadPerCore*float64(max(l.cores, 1))
-		switch {
-		case floor > 0 && l.avail < floor/2:
+		if floor > 0 && l.avail < floor/2 { // critically low: pause, the one hard rule
 			g.paused = true
 			g.share = math.Max(g.share/2, 0.01)
-		case floor > 0 && l.avail < floor || over:
+		} else {
 			g.paused = g.paused && l.avail < floor
-			g.share = math.Max(g.share/2, 0.01)
-		default:
-			g.paused = false
-			room := (floor == 0 || l.avail >= 2*floor) &&
-				(c.MaxLoadPerCore <= 0 || l.load1 <= 0.75*c.MaxLoadPerCore*float64(max(l.cores, 1)))
-			top := math.Max(c.MaxScale, 1)
-			switch {
-			case g.share < 1:
-				g.share = math.Min(g.share+0.1, 1)
-			case !room:
-				g.share = math.Max(g.share-0.1, 1)
-			case busy:
-				g.share = math.Min(g.share+0.1, top)
-			}
-			g.share = math.Min(g.share, top)
+			g.share = g.next(c, l, floor, busy)
 		}
 	}
 	if g.share != share || g.paused != wasPaused {
@@ -206,6 +195,50 @@ func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
 		g.wake = make(chan struct{})
 	}
 	return g.paused && !wasPaused
+}
+
+// next moves the share toward what the machine has room for: each
+// resource gives a factor, its target over its use (memory: available over
+// twice the floor; CPU: three quarters of max_load_per_core × cores over the
+// tasks running now, smoothed over ~10 s), and the share heads a fifth of
+// the way to share × the smallest factor on each reading. So it grows
+// while there is room and work waiting, shrinks in proportion to how far a
+// resource is over its target, and settles where the machine is used but
+// not overloaded. Without work waiting it does not grow past the
+// configured numbers (1).
+func (g *governor) next(c LoadLimits, l sysLoad, floor uint64, busy bool) float64 {
+	factor := math.Inf(1)
+	if floor > 0 {
+		factor = float64(l.avail) / float64(2*floor)
+	}
+	if c.MaxLoadPerCore > 0 {
+		run := l.running
+		if run <= 0 { // no instant reading: the 1-minute average
+			run = l.load1
+		}
+		if g.busyCPU == 0 {
+			g.busyCPU = run
+		} else {
+			g.busyCPU += (run - g.busyCPU) / 5
+		}
+		target := 0.75 * c.MaxLoadPerCore * float64(max(l.cores, 1))
+		factor = math.Min(factor, target/math.Max(g.busyCPU, 0.05))
+	}
+	if math.IsInf(factor, 1) {
+		factor = 1
+	}
+	want := g.share * factor
+	if !busy {
+		want = math.Min(want, math.Max(g.share, 1))
+		if g.share > 1 { // idle above the configured numbers: drift back
+			want = math.Min(want, 1)
+		}
+	}
+	want = math.Min(math.Max(want, 0.01), math.Max(c.MaxScale, 1))
+	if math.Abs(want-g.share) < 0.01*want { // close enough: arrive
+		return want
+	}
+	return g.share + (want-g.share)/5
 }
 
 // scale is n scaled by the share, or 0 while paused. Shrunk, it rounds up
