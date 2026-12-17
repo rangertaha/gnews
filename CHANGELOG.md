@@ -304,6 +304,11 @@
   the network share allows, so the cap on downloads while articles wait
   to be saved no longer holds them back: in a live run at that cap, Go
   probed 430 of 14,344 sites in 18 minutes.
+- The network share also follows the kernel's memory pressure (PSI
+  "full avg10", `newspaper_memory_stall_percent`): past 5% of the time with
+  every task waiting for memory it shrinks in proportion. On a live
+  machine swapping 2-5 MB/s beside two compilers, MemAvailable still read
+  4.5 GB and Go kept its downloads.
 - Article bodies drop account and paywall prompts ("Already a
   subscriber? Log in here", "Join or sign in") and the reCAPTCHA notice a
   sign-up form leaves, whichever way the body was found.

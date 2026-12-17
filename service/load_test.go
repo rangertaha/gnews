@@ -344,3 +344,34 @@ func TestDownloadsFollowBacklog(t *testing.T) {
 		t.Errorf("far behind: %d downloads, want 2", n)
 	}
 }
+
+// A swapping machine shrinks the network share though MemAvailable looks
+// healthy: PSI's memory stall says every task is waiting.
+func TestMemoryStallShrinksNetShare(t *testing.T) {
+	dir := t.TempDir()
+	p := dir + "/memory"
+	if err := os.WriteFile(p, []byte("some avg10=40.21 avg60=27.31 avg300=16.96 total=1\nfull avg10=10.29 avg60=9.76 avg300=6.01 total=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := memoryStall(p); got != 10.29 {
+		t.Fatalf("memoryStall = %v", got)
+	}
+	if got := memoryStall(dir + "/none"); got != -1 {
+		t.Fatalf("no file: %v", got)
+	}
+	g := newGovernor(nil)
+	c := LoadLimits{MinFreeMemoryMB: 1024, MaxLoadPerCore: 1.5, MaxScale: 4}
+	healthy := sysLoad{avail: 8 * gib, total: 16 * gib, cores: 4, memStall: 0}
+	stalled := healthy
+	stalled.memStall = 20
+	if n := g.nextNet(c, healthy, 1<<30, true); n < 1 {
+		t.Errorf("healthy: %v", n)
+	}
+	g.netShare = 1
+	for range 40 {
+		g.netShare = g.nextNet(c, stalled, 1<<30, true)
+	}
+	if g.netShare > 0.05 {
+		t.Errorf("stalled at 20%%: share %v, want it shrunk toward 0.01", g.netShare)
+	}
+}

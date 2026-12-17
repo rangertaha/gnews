@@ -550,7 +550,10 @@ machine right now, smoothed over about 10 seconds, and keeps two shares:
   requests in total (`politeness.workers`), sites crawled at once
   (`sources.at_once`), feed checks at once (`politeness.concurrency`), and
   requests to one site at once (`politeness.per_host`, only ever down). It
-  follows memory only; when more than 256 downloaded articles wait to be
+  follows memory only: the available memory, and the kernel's memory
+  pressure (PSI) where there is one, as a machine swapping can show plenty
+  available: past 5% of the time with every task waiting for memory, it
+  shrinks in proportion; when more than 256 downloaded articles wait to be
   parsed, saved or grouped into stories, requests in total are held to 8,
   and past 1,024 to 2, so articles do not pile up in memory.
 
@@ -596,7 +599,8 @@ use (0 while paused),
 `newspaper_concurrency_limit{kind}` the limits in force now (`requests`,
 `sites`, `feeds`, `per_host`),
 `newspaper_load_pauses_total` counts pauses, and
-`newspaper_memory_available_bytes` is the last reading. Rust `newspaperd` has
+`newspaper_memory_available_bytes` is the last reading,
+`newspaper_memory_stall_percent` the memory pressure. Rust `newspaperd` has
 the same settings and defaults.
 
 ## Command line

@@ -48,6 +48,10 @@ type sysLoad struct {
 	limited      bool      // total is a cgroup's memory limit, not the machine's
 	cpu          float64   // CPU seconds this process has used, user and system
 	at           time.Time // when cpu was read (zero: no reading)
+	// memStall is the share of the last 10 s in which every task waited
+	// for memory (PSI "full avg10", in percent): the machine swapping or
+	// reclaiming, however much MemAvailable says is free. -1: no reading.
+	memStall float64
 }
 
 // readSysLoad reads /proc; ok is false where there is none (not Linux).
@@ -79,12 +83,39 @@ func readSysLoad() (l sysLoad, ok bool) {
 			}
 		}
 	}
+	l.memStall = memoryStall("/proc/pressure/memory")
 	l.capTo(cgroupMemory("/proc/self/cgroup", "/sys/fs/cgroup"))
 	if cpu, ok := processCPU("/proc/self/stat"); ok {
 		l.cpu, l.at = cpu, time.Now()
 	}
 	return l, l.total > 0
 }
+
+// memoryStall reads the "full avg10" figure of a PSI file, or -1.
+func memoryStall(path string) float64 {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return -1
+	}
+	for line := range strings.Lines(string(b)) {
+		if !strings.HasPrefix(line, "full ") {
+			continue
+		}
+		for _, f := range strings.Fields(line) {
+			if v, ok := strings.CutPrefix(f, "avg10="); ok {
+				if x, err := strconv.ParseFloat(v, 64); err == nil {
+					return x
+				}
+			}
+		}
+	}
+	return -1
+}
+
+// maxMemStall is the memory stall (percent of time every task waits for
+// memory) above which the network share shrinks in proportion: past it the
+// machine is swapping, and more downloads in flight only add to it.
+const maxMemStall = 5.0
 
 // processCPU is the CPU seconds a process has used, from its
 // /proc/<pid>/stat: utime and stime, in clock ticks of 1/100 s.
@@ -325,6 +356,9 @@ func (g *governor) nextNet(c LoadLimits, l sysLoad, floor uint64, busy bool) flo
 	if floor > 0 {
 		factor = float64(l.avail) / float64(2*floor)
 	}
+	if l.memStall > maxMemStall {
+		factor = math.Min(factor, maxMemStall/l.memStall)
+	}
 	want := g.netShare * factor
 	if !busy {
 		want = math.Min(want, math.Max(g.netShare, 1))
@@ -428,6 +462,7 @@ func (s *Service) loadStep() {
 		s.metrics.loadShare.Set(0)
 	}
 	s.metrics.memAvailable.Set(float64(l.avail))
+	s.metrics.memStall.Set(l.memStall)
 	s.frontier.signal()
 }
 
