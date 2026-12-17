@@ -35,8 +35,9 @@ func newFallbackTransport(insecure bool, ua string) *fallbackTransport {
 	if insecure {
 		tc = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // opt-in
 	}
-	h2 := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: tc, ForceAttemptHTTP2: true}
-	h1 := &http.Transport{Proxy: http.ProxyFromEnvironment,
+	h2 := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: tc, ForceAttemptHTTP2: true,
+		DialContext: sharedResolver.dial}
+	h1 := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: sharedResolver.dial,
 		// A non-nil, empty TLSNextProto turns HTTP/2 off.
 		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}}
 	if tc != nil {

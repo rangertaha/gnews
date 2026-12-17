@@ -16,7 +16,16 @@
   refill each slot as one ends, so a site that never answers holds up only
   its own slot; a homepage is read by streaming its tokens (4.7 ms a page
   on 289 real homepages, against 6.1 ms building the document, same
-  links and feeds).
+  links and feeds). A probe asks the resolver again after 2 s when it
+  failed (SERVFAIL, timeout) rather than the name, and tries plain http
+  when https fails its TLS handshake or is not served: in the live run
+  40 of 43 sites Go called dead on DNS resolved fine minutes later.
+- Fetches share one resolver that caches answers (and names that do not
+  exist) for 5 minutes and keeps a number of lookups in flight sized like
+  a TCP window: halved when the resolver times out or fails, grown by one
+  per window of answers, between 4 and 256. With 512 downloads at once
+  a home router's resolver timed out on 2,140 lookups in 7 minutes and
+  live sites were called dead.
 
 - The load governor is proportional: each reading moves its share a fifth
   of the way to what the room on the machine allows (memory over twice

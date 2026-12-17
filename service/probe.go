@@ -39,7 +39,6 @@ func (s *Service) probeLoop(ctx context.Context) {
 	inflight := map[string]bool{} // domains being probed
 	done := make(chan struct{}, 1)
 	tasks := &crawlTasks{}
-	cfg := s.base.Clone()
 	for ctx.Err() == nil {
 		c := s.conf()
 		want := max(2*s.load.scale(c.Politeness.Workers), 8)
@@ -53,6 +52,10 @@ func (s *Service) probeLoop(ctx context.Context) {
 				s.log.Error("cannot list sites to probe", "err", err)
 			}
 			listed = len(sites)
+			var cfg *newspaper.Config
+			if len(sites) > 0 {
+				cfg = s.base.Clone() // read only with sites to probe
+			}
 			for _, site := range sites {
 				mu.Lock()
 				skip := inflight[site.Domain] || n+submitted >= want

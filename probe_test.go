@@ -3,6 +3,8 @@
 package newspaper
 
 import (
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -94,5 +96,31 @@ func TestProbePageMatchesDOM(t *testing.T) {
 	}
 	if len(got.Articles) != 3 || len(got.Feeds) == 0 {
 		t.Errorf("found %+v", got)
+	}
+}
+
+// A site whose https fails its TLS handshake is probed over plain http,
+// as a browser told the bare domain would find it.
+func TestProbeSiteFallsBackToHTTP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html><body><a href="/2026/12/16/storm-hits-the-coast-overnight">Storm</a></body></html>`))
+	}))
+	defer srv.Close()
+	// https:// to a plain HTTP server: the handshake fails.
+	p, err := ProbeSite("https://"+strings.TrimPrefix(srv.URL, "http://"), DefaultConfig())
+	if err != nil || len(p.Articles) != 1 || !strings.HasPrefix(p.FinalURL, "http://") {
+		t.Fatalf("probe = %+v, %v; want the http homepage", p, err)
+	}
+}
+
+func TestProbeErrorKinds(t *testing.T) {
+	servfail := &net.DNSError{Err: "server misbehaving", Name: "a.example", IsTemporary: true}
+	nx := &net.DNSError{Err: "no such host", Name: "a.example", IsNotFound: true}
+	if !dnsTemporary(fmt.Errorf("get: %w", servfail)) || dnsTemporary(nx) {
+		t.Error("dnsTemporary: SERVFAIL is temporary, NXDOMAIN is not")
+	}
+	if !tlsFailed(errors.New(`Get "https://a.example/": tls: first record does not look like a TLS handshake`)) ||
+		!tlsFailed(errors.New("x509: certificate signed by unknown authority")) || tlsFailed(errors.New("connection refused")) {
+		t.Error("tlsFailed")
 	}
 }

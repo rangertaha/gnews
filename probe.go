@@ -3,8 +3,12 @@
 package newspaper
 
 import (
+	"crypto/tls"
+	"errors"
+	"net"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rangertaha/newspaper/internal/urls"
 	"golang.org/x/net/html"
@@ -28,10 +32,49 @@ func ProbeSite(siteURL string, cfg *Config) (*SiteProbe, error) {
 	}
 	f := newFetcherFor(cfg, "homepage")
 	r, err := f.fetch(siteURL)
+	if err != nil && dnsTemporary(err) { // the resolver failed, not the name
+		time.Sleep(probeDNSRetry)
+		r, err = f.fetch(siteURL)
+	}
+	if err != nil && tlsFailed(err) && strings.HasPrefix(siteURL, "https://") {
+		// Many small sites serve a broken certificate but plain HTTP fine.
+		if r2, err2 := f.fetch("http://" + strings.TrimPrefix(siteURL, "https://")); err2 == nil {
+			r, err = r2, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 	return probePage(toUTF8(r.HTML), r.FinalURL, siteURL, cfg), nil
+}
+
+// probeDNSRetry is how long a probe waits before asking the resolver
+// again after it failed (not the name): a home router answers SERVFAIL
+// for a moment under a burst of lookups.
+var probeDNSRetry = 2 * time.Second
+
+// dnsTemporary reports a lookup the resolver failed (SERVFAIL, timeout),
+// as opposed to a name that does not exist.
+func dnsTemporary(err error) bool {
+	var de *net.DNSError
+	if errors.As(err, &de) {
+		return !de.IsNotFound && (de.IsTemporary || de.IsTimeout || strings.Contains(de.Err, "misbehaving"))
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "server misbehaving") || strings.Contains(msg, "lookup") && strings.Contains(msg, "timeout")
+}
+
+// tlsFailed reports a failed TLS handshake or certificate check, or a
+// server that answers https in plain HTTP.
+func tlsFailed(err error) bool {
+	var ce *tls.CertificateVerificationError
+	var re tls.RecordHeaderError
+	if errors.As(err, &ce) || errors.As(err, &re) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "x509:") || strings.Contains(msg, "tls:") || strings.Contains(msg, "certificate") ||
+		strings.Contains(msg, "http response to https client") // https not served at all
 }
 
 // probePage reads a homepage's article links and feeds the way a crawl
