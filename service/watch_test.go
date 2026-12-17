@@ -12,6 +12,7 @@ import (
 
 	"github.com/rangertaha/newspaper"
 	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
+	"github.com/rangertaha/newspaper/internal/learn"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -192,16 +193,19 @@ watches: [{name: harbor, keywords: [harbor cleanup]}]
 notify: {desktop: false}
 `)
 	s, st := newTestService(t, cfg)
-	if s.links.Examples() != 0 {
-		t.Fatalf("new model has %d examples", s.links.Examples())
+	shipped := learn.ShippedLinkModel().Examples() // a new service starts from the shipped model
+	if s.links.Examples() != shipped || s.general.Examples() != shipped {
+		t.Fatalf("new models have %d and %d examples, want the shipped %d", s.links.Examples(), s.general.Examples(), shipped)
 	}
 	s.run(context.Background(), cfg.Jobs[0], "test")
 	n := s.links.Examples()
-	if n == 0 {
-		t.Fatal("the run taught the model nothing")
+	if n == shipped || s.general.Examples() != n {
+		t.Fatalf("the run taught the models %d and %d examples", n-shipped, s.general.Examples()-shipped)
 	}
-	if data, err := st.LoadModel(linkModelName); err != nil || data == nil {
-		t.Fatalf("model not saved: %v", err)
+	for _, name := range []string{linkModelName, generalModelName} {
+		if data, err := st.LoadModel(name); err != nil || data == nil {
+			t.Fatalf("model %s not saved: %v", name, err)
+		}
 	}
 	// A new service on the same database starts from what was learned.
 	s2 := New(cfg, st, nil, nil)

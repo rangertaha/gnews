@@ -4,6 +4,16 @@
 
 ### Added
 
+- The shipped models are trained by crawling as well as from labelled
+  pages. The body model is the one the service retrained over an hour's
+  crawl of the 14,344 GNS sites (F1 0.955 against 0.953 on the 30 pages
+  of the competition's frozen learning set, 0.906 either way on 300 other
+  Dragnet pages). The service also learns a general link model from
+  features naming no site, which is saved beside the per-site one and
+  ships in `internal/learn/links.model` once trained; a new service
+  starts both link models from it. `tools/evalbody` scores body models
+  on labelled pages with the competition's token F1.
+
 - Probes: the server looks once at the homepage of each site it never
   crawled before crawling it. One request, where a crawl takes about
   twenty, tells the live from the dead, so an imported list of thousands
@@ -23,7 +33,8 @@
 - Fetches share one resolver that caches answers (and names that do not
   exist) for 5 minutes and keeps a number of lookups in flight sized like
   a TCP window: halved when the resolver times out or fails, grown by one
-  per window of answers, between 4 and 256. With 512 downloads at once
+  per window of answers, between 4 and 256; lookups that fail together
+  cut it once, as TCP cuts once per round. With 512 downloads at once
   a home router's resolver timed out on 2,140 lookups in 7 minutes and
   live sites were called dead. `newspaper_dns_window` and
   `newspaper_dns_{answers,no_name,resolver_failures,cached}_total` show

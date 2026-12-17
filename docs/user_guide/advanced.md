@@ -140,6 +140,21 @@ Keep `MaxConcurrency` low for sites you don't own.
   position and its neighbours; it is trained by `tools/trainbody` from
   labelled pages and shipped in the binary. In cross-validation over 232
   labelled pages it raised text F1 from 0.857 to 0.903.
+
+  The models the binary ships are also trained by crawling. The service
+  retrains the body model from pages it labels itself, and learns two
+  link models: one with features naming each site, and a general one
+  from features that hold on any site (`learn.GeneralLinkFeatures`). A
+  new service starts both link models from the shipped general one. The
+  general link model and the retrained body model are committed to
+  `internal/learn` (`links.model`, `body.model`) from a crawl of the
+  14,344 GNS news sites, a body model only when `tools/evalbody` scores
+  it at least as high as the one it replaces on labelled pages neither
+  saw:
+
+  ```
+  go run ./tools/evalbody -manifest pages.jsonl shipped candidate.model
+  ```
 - `newspaper.ExtractorDensity`: newspaper's stopword-density
   heuristic, extended to merge bodies split across sibling blocks. See
   [Content extraction](../internals/extraction.md).

@@ -5,6 +5,7 @@ package learn
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 )
@@ -55,5 +56,27 @@ func TestLinkModelLearns(t *testing.T) {
 	}
 	if err := m2.UnmarshalBinary([]byte("junk")); err == nil {
 		t.Error("junk decoded")
+	}
+}
+
+// General link features name no site: the same path on two sites gives
+// the same features, which LinkFeatures tells apart.
+func TestGeneralLinkFeaturesNameNoSite(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	a, b := "https://one.example/news/2026/12/16/storm-hits-coast", "https://www.two.example/news/2026/12/16/storm-hits-coast"
+	ga, gb := GeneralLinkFeatures(a, now, now), GeneralLinkFeatures(b, now, now)
+	slices.Sort(ga)
+	slices.Sort(gb)
+	if !slices.Equal(ga, gb) {
+		t.Errorf("general features differ between sites:\n%v\n%v", ga, gb)
+	}
+	la, lb := LinkFeatures(a, now, now), LinkFeatures(b, now, now)
+	slices.Sort(la)
+	slices.Sort(lb)
+	if slices.Equal(la, lb) || len(la) != len(ga)+3 {
+		t.Errorf("LinkFeatures should add the 3 site features: %d general, %d full", len(ga), len(la))
+	}
+	if ShippedLinkModel() == nil {
+		t.Error("no shipped link model")
 	}
 }

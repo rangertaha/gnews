@@ -16,8 +16,9 @@ import (
 // thousands of names at once, and a home router's resolver answers that
 // with timeouts and SERVFAIL, so live sites look dead. The resolver keeps
 // a number of lookups in flight sized like a TCP window: it halves when
-// the resolver fails (not the name: a timeout or SERVFAIL) and grows by one
-// per window of answers, between minLookups and maxLookups. Answers are
+// the resolver fails (not the name: a timeout or SERVFAIL), at most once for
+// the lookups that were in flight together, and grows by one per window of
+// answers, between minLookups and maxLookups. Answers are
 // kept for dnsTTL, names that do not exist too, so a site's sections,
 // feeds and articles cost one lookup.
 
@@ -40,6 +41,7 @@ type resolver struct {
 	mu     sync.Mutex
 	stats  DNSStats
 	limit  float64 // lookups at once
+	cuts   int     // times the limit was cut: a failure cuts it once per round
 	active int
 	free   chan struct{} // closed and replaced when a lookup ends
 	cache  map[string]dnsEntry
@@ -77,6 +79,7 @@ func (r *resolver) resolve(ctx context.Context, host string) ([]string, error) {
 		r.mu.Lock()
 	}
 	r.active++
+	round := r.cuts
 	r.mu.Unlock()
 
 	ips, err := r.lookup(ctx, host)
@@ -98,7 +101,12 @@ func (r *resolver) resolve(ctx context.Context, host string) ([]string, error) {
 		r.limit = min(r.limit+1/r.limit, maxLookups) // the resolver answered
 	case ctx.Err() == nil: // the resolver failed: ask less at once
 		r.stats.ResolverFailures++
-		r.limit = max(r.limit/2, minLookups)
+		// Once per round, as TCP does: lookups sent before the last cut
+		// failing too say nothing new.
+		if round == r.cuts {
+			r.limit = max(r.limit/2, minLookups)
+			r.cuts++
+		}
 	}
 	if len(r.cache) > 100000 { // a very long crawl: start over
 		clear(r.cache)

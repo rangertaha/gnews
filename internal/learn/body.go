@@ -7,8 +7,12 @@ import (
 	"sync"
 )
 
-// body.model is trained by tools/trainbody from labelled pages
-// (ScrapingHub's benchmark, scored Dragnet pages, e2e/compare's fixtures).
+// body.model was trained by tools/trainbody from labelled pages
+// (ScrapingHub's benchmark, scored Dragnet pages, e2e/compare's fixtures),
+// then retrained by the service over a live crawl of 14,344 news sites
+// from pages it labelled itself. A retrained model ships only when
+// tools/evalbody scores it at least as high as the one it replaces on
+// pages neither saw.
 //
 //go:embed body.model
 var bodyModel []byte

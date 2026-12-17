@@ -50,6 +50,7 @@ type Service struct {
 	started    bool       // Start has run (under jobsMu)
 	store      *store.Store
 	links      *learn.LinkModel // which links give wanted articles, learned from crawls
+	general    *learn.LinkModel // the same from features naming no site: what can ship in the binary
 
 	bodyMu   sync.Mutex
 	body     *learn.Model // the body model the service trained; nil for the shipped one

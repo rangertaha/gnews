@@ -71,7 +71,9 @@ func TestResolverAdapts(t *testing.T) {
 		t.Errorf("peak lookups at once = %d, over the limit", p)
 	}
 	failing.Store(true)
-	run("bad", 40)
+	for i := range 6 { // failures in successive rounds: each one cuts
+		_, _ = r.resolve(context.Background(), "bad"+string(rune('a'+i))+".example")
+	}
 	r.mu.Lock()
 	low := r.limit
 	r.mu.Unlock()
@@ -87,7 +89,7 @@ func TestResolverAdapts(t *testing.T) {
 		t.Errorf("limit did not grow back while answers came: %.1f", back)
 	}
 	// A failed lookup is not kept: asked again, it can succeed.
-	if _, err := r.resolve(context.Background(), "badaa.example"); err != nil {
+	if _, err := r.resolve(context.Background(), "bada.example"); err != nil {
 		t.Errorf("a name whose lookup failed stays failed: %v", err)
 	}
 }
@@ -123,5 +125,30 @@ func TestResolverDial(t *testing.T) {
 	var de *net.DNSError
 	if !errors.As(err, &de) || !de.IsNotFound {
 		t.Errorf("dial a name that does not exist: %v, want a DNS not-found error", err)
+	}
+}
+
+// Lookups failing together cut the limit once, not once each: 30 lookups
+// in flight that all time out halve 64 to 32, not to the floor.
+func TestResolverCutsOncePerRound(t *testing.T) {
+	release := make(chan struct{})
+	var started sync.WaitGroup
+	r := newResolver(func(ctx context.Context, host string) ([]string, error) {
+		started.Done()
+		<-release
+		return nil, &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true}
+	})
+	var wg sync.WaitGroup
+	started.Add(30)
+	for i := range 30 {
+		wg.Go(func() {
+			_, _ = r.resolve(context.Background(), string(rune('a'+i%26))+string(rune('a'+i/26))+".example")
+		})
+	}
+	started.Wait()
+	close(release)
+	wg.Wait()
+	if r.limit != 32 {
+		t.Errorf("limit after 30 failures in one round = %.1f, want 32", r.limit)
 	}
 }

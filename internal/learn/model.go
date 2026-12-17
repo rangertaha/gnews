@@ -66,6 +66,18 @@ type Features []uint32
 // LinkFeatures returns the features of a link found on a site, with the
 // date its feed or URL gave it (zero if none), as of now.
 func LinkFeatures(rawURL string, listed, now time.Time) Features {
+	return Hash(linkFeatureNames(rawURL, listed, now, true))
+}
+
+// GeneralLinkFeatures are LinkFeatures without the ones naming the site
+// (host, host with first segment, host with age): what holds on any site,
+// so a model learned from them can ship in the binary without knowing
+// the sites it was trained on.
+func GeneralLinkFeatures(rawURL string, listed, now time.Time) Features {
+	return Hash(linkFeatureNames(rawURL, listed, now, false))
+}
+
+func linkFeatureNames(rawURL string, listed, now time.Time, site bool) []string {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil
@@ -73,9 +85,15 @@ func LinkFeatures(rawURL string, listed, now time.Time) Features {
 	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 	segs := strings.FieldsFunc(strings.ToLower(u.Path), func(r rune) bool { return r == '/' })
 	var f []string
-	f = append(f, "host:"+host, "depth:"+strconv.Itoa(min(len(segs), 8)))
+	if site {
+		f = append(f, "host:"+host)
+	}
+	f = append(f, "depth:"+strconv.Itoa(min(len(segs), 8)))
 	if len(segs) > 0 {
-		f = append(f, "seg0:"+segs[0], "host+seg0:"+host+"/"+segs[0])
+		f = append(f, "seg0:"+segs[0])
+		if site {
+			f = append(f, "host+seg0:"+host+"/"+segs[0])
+		}
 	}
 	if len(segs) > 1 {
 		f = append(f, "seg1:"+segs[1])
@@ -104,11 +122,14 @@ func LinkFeatures(rawURL string, listed, now time.Time) Features {
 	if u.RawQuery != "" {
 		f = append(f, "query")
 	}
-	f = append(f, "age:"+ageBucket(listed, now), "host+age:"+host+"/"+ageBucket(listed, now))
+	f = append(f, "age:"+ageBucket(listed, now))
+	if site {
+		f = append(f, "host+age:"+host+"/"+ageBucket(listed, now))
+	}
 	if urls.Date(rawURL).IsZero() {
 		f = append(f, "urldate:no")
 	}
-	return Hash(f)
+	return f
 }
 
 // Hash turns named features into hashed ones.

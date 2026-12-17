@@ -24,36 +24,49 @@ import (
 // linkModelName is the link model's name in the store.
 const linkModelName = "links"
 
+// generalModelName is the stored general link model (see
+// learn.GeneralLinkFeatures), exported for the next build to ship.
+const generalModelName = "general"
+
 // explore is the share of a run's limit given to links in the order the
 // site listed them rather than the model's, so the model keeps seeing
 // links it would rank low and can learn that it was wrong.
 const explore = 0.2
 
-// loadLinks loads the link model, or starts an untrained one.
+// loadLinks loads the link models, or starts both from the general model
+// the binary ships (untrained when none does): its weights hold on any
+// site, and the per-site ones are learned on top.
 func (s *Service) loadLinks() {
-	s.links = learn.NewLinkModel()
-	data, err := s.store.LoadModel(linkModelName)
-	if err != nil {
-		s.log.Error("cannot load the link model", "err", err)
-		return
-	}
-	if data != nil {
-		if err := s.links.UnmarshalBinary(data); err != nil {
-			s.log.Error("cannot read the link model; starting a new one", "err", err)
-			s.links = learn.NewLinkModel()
-		}
-	}
+	s.links = s.loadLinkModel(linkModelName)
+	s.general = s.loadLinkModel(generalModelName)
 	s.metrics.linkExamples.Set(float64(s.links.Examples()))
 }
 
-// saveLinks stores the link model.
-func (s *Service) saveLinks() {
-	data, err := s.links.MarshalBinary()
-	if err == nil {
-		err = s.store.SaveModel(linkModelName, data, s.links.Examples())
-	}
+func (s *Service) loadLinkModel(name string) *learn.LinkModel {
+	data, err := s.store.LoadModel(name)
 	if err != nil {
-		s.log.Error("cannot save the link model", "err", err)
+		s.log.Error("cannot load a link model", "model", name, "err", err)
+	}
+	if data != nil {
+		m := learn.NewLinkModel()
+		if err := m.UnmarshalBinary(data); err == nil {
+			return m
+		}
+		s.log.Error("cannot read a link model; starting from the shipped one", "model", name, "err", err)
+	}
+	return learn.ShippedLinkModel()
+}
+
+// saveLinks stores the link models.
+func (s *Service) saveLinks() {
+	for name, m := range map[string]*learn.LinkModel{linkModelName: s.links, generalModelName: s.general} {
+		data, err := m.MarshalBinary()
+		if err == nil {
+			err = s.store.SaveModel(name, data, m.Examples())
+		}
+		if err != nil {
+			s.log.Error("cannot save a link model", "model", name, "err", err)
+		}
 	}
 }
 
@@ -166,6 +179,7 @@ func (s *Service) learnLink(j Job, a *newspaper.Article, saved, matched bool, st
 		label = 1
 	}
 	p := s.links.Learn(learn.LinkFeatures(a.URL, a.Listed, s.now()), label)
+	s.general.Learn(learn.GeneralLinkFeatures(a.URL, a.Listed, s.now()), label)
 	s.metrics.linkExamples.Set(float64(s.links.Examples()))
 	outcome := "miss"
 	if hit {
