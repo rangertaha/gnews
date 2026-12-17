@@ -20,22 +20,17 @@ import (
 // ranked by what its homepage promises (see probePrior), so the crawls go
 // to the best sites first; a dead one waits before it is tried again.
 
-// probePrio is a probe's priority among downloads, in the frontier's units
-// (an article link's chance of being wanted, plus bonuses): about what one
-// look at an unknown site is worth, the two articles unrankedScore stands
-// for from a site that answers seven times in ten.
-const probePrio = 1.4
-
 // probeIdle is how long the probe loop waits when no site needs a look.
 const probeIdle = 30 * time.Second
 
 // probeLoop probes the sites never crawled nor probed until ctx is done,
-// keeping half the downloads the governor allows in flight: probes go
-// first in the frontier, so the other half is what crawls get while an
-// imported list is sorted out (with more probes than downloads, crawls
-// got none until every site was probed). Each finished probe makes room
-// for the next at once, so a site that never answers holds up only its
-// own slot.
+// keeping half the downloads the network share allows in flight. Probes
+// run beside the frontier, not in it: the frontier's downloads are held
+// back while articles wait to be saved, and a probe saves none (in the
+// frontier, at that limit, Go probed 430 of 14,344 sites in 18 minutes).
+// The shared throttle still paces each site. Each finished probe makes
+// room for the next at once, so a site that never answers holds up only
+// its own slot.
 func (s *Service) probeLoop(ctx context.Context) {
 	var mu sync.Mutex
 	inflight := map[string]bool{} // domains being probed
@@ -43,7 +38,11 @@ func (s *Service) probeLoop(ctx context.Context) {
 	tasks := &crawlTasks{}
 	for ctx.Err() == nil {
 		c := s.conf()
-		want := max(s.downloads()/2, 8)
+		// Half the downloads the network share allows, outside the
+		// frontier's limit: a probe makes no article for the stages after
+		// it, so their backlog, which holds crawls back, does not hold
+		// probes back too.
+		want := max(s.load.scaleNet(c.Politeness.Workers)/2, 8)
 		mu.Lock()
 		n := len(inflight)
 		mu.Unlock()
@@ -71,7 +70,9 @@ func (s *Service) probeLoop(ctx context.Context) {
 				if skip {
 					continue
 				}
-				s.frontier.submit(tasks, site.URL, probePrio, func() {
+				tasks.wg.Add(1)
+				s.wg.Go(func() {
+					defer tasks.wg.Done()
 					defer func() {
 						mu.Lock()
 						delete(inflight, site.Domain)
