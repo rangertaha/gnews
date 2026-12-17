@@ -140,3 +140,23 @@ func TestAdaptiveThrottle(t *testing.T) {
 		t.Errorf("ParseRetryAfter = %v", d)
 	}
 }
+
+func TestThrottleFreeAt(t *testing.T) {
+	th := NewHostThrottle(1, time.Hour)
+	if _, ok := th.FreeAt("https://a.example/x"); !ok {
+		t.Fatal("unseen host: not free")
+	}
+	release := th.acquire("https://a.example/x")
+	if _, ok := th.FreeAt("https://a.example/y"); ok {
+		t.Error("host at its limit: reported free")
+	}
+	release()
+	at, ok := th.FreeAt("https://a.example/y")
+	if !ok || time.Until(at) < 50*time.Minute {
+		t.Errorf("after one request: free at %v (ok %v), want about an hour from now", at, ok)
+	}
+	var nilT *HostThrottle
+	if _, ok := nilT.FreeAt("https://a.example/"); !ok {
+		t.Error("nil throttle: not free")
+	}
+}

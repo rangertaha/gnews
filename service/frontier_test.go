@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -312,4 +313,41 @@ func TestFrontierRecoversPanic(t *testing.T) {
 	if len(panicked) != 1 || panicked[0] != "https://a.example/1" {
 		t.Errorf("panics told: %v", panicked)
 	}
+}
+
+// The governor can allow more downloads at once than the workers started
+// with: the frontier grows its workers to match, so the limit is reached.
+func TestFrontierGrowsWorkers(t *testing.T) {
+	f := newFrontier(1, nil)
+	var limit atomic.Int32
+	limit.Store(2)
+	f.limit = func() int { return int(limit.Load()) }
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	f.start(ctx, 2, &wg)
+	release := make(chan struct{})
+	var running atomic.Int32
+	tasks := &crawlTasks{}
+	for i := range 8 {
+		f.submit(tasks, fmt.Sprintf("https://site%d.example/", i), 1, func() {
+			running.Add(1)
+			<-release
+		})
+	}
+	until := func(n int32) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); running.Load() != n; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("downloads at once = %d, want %d", running.Load(), n)
+			}
+		}
+	}
+	until(2)
+	limit.Store(6)
+	f.ensure(6)
+	f.signal()
+	until(6)
+	close(release)
+	tasks.wg.Wait()
 }

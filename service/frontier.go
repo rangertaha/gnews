@@ -31,7 +31,16 @@ type frontier struct {
 	hosts   map[string]*hostQueue
 	running map[string]int // downloads in progress per host
 	seq     uint64         // submission order, to break ties
-	wake    chan struct{}  // a task was queued or finished
+	wake    chan struct{}  // a task was queued or finished, or a site is free again
+
+	// Workers wait for wake, never poll: one timer wakes one of them when
+	// the soonest throttled site is free again.
+	timer   *time.Timer
+	timerAt time.Time // when timer fires; zero: not armed
+
+	ctx     context.Context // set by start; workers added later run until it is done
+	wg      *sync.WaitGroup
+	workers int // started
 }
 
 // task is one queued download.
@@ -69,9 +78,10 @@ func (q *hostQueue) Pop() any {
 	return t
 }
 
-// idleWait is how long an idle worker sleeps before looking again when
-// every queued site is busy or within its delay.
-const idleWait = 20 * time.Millisecond
+// busyRecheck is how soon a worker looks again when every site with work
+// queued has all its requests in flight elsewhere (a crawl's own page
+// fetches, which do not wake the frontier when they end).
+const busyRecheck = 100 * time.Millisecond
 
 func newFrontier(perHost int, throttle *newspaper.HostThrottle) *frontier {
 	return &frontier{
@@ -85,13 +95,48 @@ func newFrontier(perHost int, throttle *newspaper.HostThrottle) *frontier {
 
 // start runs workers until ctx is done; then tasks still queued are dropped.
 func (f *frontier) start(ctx context.Context, workers int, wg *sync.WaitGroup) {
-	for range max(workers, 1) {
-		wg.Go(func() { f.work(ctx) })
-	}
+	f.mu.Lock()
+	f.ctx, f.wg = ctx, wg
+	f.mu.Unlock()
+	f.ensure(workers)
 	wg.Go(func() {
 		<-ctx.Done()
 		f.dropAll()
 	})
+}
+
+// ensure starts workers until there are n: as many as the limit allows
+// downloads at once, so a limit the governor raises is not held back by
+// the workers started with the configured number. Idle workers only wait.
+func (f *frontier) ensure(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ctx == nil {
+		return
+	}
+	for ; f.workers < max(n, 1); f.workers++ {
+		f.wg.Go(func() { f.work(f.ctx) })
+	}
+}
+
+// arm makes the timer wake a worker at `at`, unless it already will
+// sooner. f.mu is held.
+func (f *frontier) arm(at time.Time) {
+	if !f.timerAt.IsZero() && !at.Before(f.timerAt) {
+		return
+	}
+	f.timerAt = at
+	d := max(time.Until(at), time.Millisecond)
+	if f.timer == nil {
+		f.timer = time.AfterFunc(d, func() {
+			f.mu.Lock()
+			f.timerAt = time.Time{}
+			f.mu.Unlock()
+			f.signal()
+		})
+		return
+	}
+	f.timer.Reset(d)
 }
 
 // submit queues a download for owner at priority prio (higher first).
@@ -126,9 +171,11 @@ func (f *frontier) next() *task {
 	}
 	var best *hostQueue
 	bestHost := ""
+	now := time.Now()
+	var soonest time.Time // when the first throttled site is free again
 	for h, q := range f.hosts {
 		if f.running[h] >= f.perHost {
-			continue
+			continue // free when one of ours ends, which wakes a worker
 		}
 		top := (*q)[0]
 		if best != nil {
@@ -137,12 +184,22 @@ func (f *frontier) next() *task {
 				continue
 			}
 		}
-		if !f.throttle.Free(top.url) {
+		at, ok := f.throttle.FreeAt(top.url)
+		if !ok {
+			at = now.Add(busyRecheck)
+		}
+		if at.After(now) {
+			if soonest.IsZero() || at.Before(soonest) {
+				soonest = at
+			}
 			continue
 		}
 		best, bestHost = q, h
 	}
 	if best == nil {
+		if !soonest.IsZero() {
+			f.arm(soonest)
+		}
 		return nil
 	}
 	t := heap.Pop(best).(*task)
@@ -155,20 +212,17 @@ func (f *frontier) next() *task {
 }
 
 func (f *frontier) work(ctx context.Context) {
-	timer := time.NewTimer(idleWait)
-	defer timer.Stop()
 	for ctx.Err() == nil {
 		t := f.next()
 		if t == nil {
-			timer.Reset(idleWait)
 			select {
 			case <-ctx.Done():
 				return
 			case <-f.wake:
-			case <-timer.C:
 			}
 			continue
 		}
+		f.signal() // more may be ready: let another worker look
 		f.runTask(t)
 		h := newspaper.ThrottleHost(t.url)
 		f.mu.Lock()

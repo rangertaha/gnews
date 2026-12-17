@@ -372,6 +372,7 @@ func (s *Service) loadStep() {
 	// with the machine's room.
 	perHost := max(min(c.Politeness.PerHost, s.load.scale(c.Politeness.PerHost)), 1)
 	s.frontier.setPerHost(perHost)
+	s.frontier.ensure(s.load.scale(c.Politeness.Workers))
 	s.metrics.limits.WithLabelValues("requests").Set(float64(s.load.scale(c.Politeness.Workers)))
 	s.metrics.limits.WithLabelValues("sites").Set(float64(s.load.scale(c.Sources.AtOnce)))
 	s.metrics.limits.WithLabelValues("feeds").Set(float64(s.load.scale(c.Politeness.Concurrency)))

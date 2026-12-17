@@ -162,6 +162,28 @@ func (t *HostThrottle) Free(rawURL string) bool {
 	return !s.next.After(time.Now())
 }
 
+// FreeAt is when a request to rawURL's host could start without waiting:
+// now, or when its delay since the last start ends. ok is false while
+// PerHost requests to it are in flight: it is free when one of them ends.
+func (t *HostThrottle) FreeAt(rawURL string) (at time.Time, ok bool) {
+	host := throttleHost(rawURL)
+	if t == nil || host == "" {
+		return time.Time{}, true
+	}
+	t.mu.Lock()
+	s, found := t.hosts[host]
+	t.mu.Unlock()
+	if !found {
+		return time.Time{}, true
+	}
+	if len(s.sem) >= cap(s.sem) {
+		return time.Time{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.next, true
+}
+
 // Observe tells an Adaptive throttle how a request to rawURL's host went:
 // its HTTP status (0 when none came back), how long it took and the
 // Retry-After the server sent (0 for none).

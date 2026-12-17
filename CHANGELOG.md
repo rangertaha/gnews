@@ -227,6 +227,13 @@
 
 ### Fixed
 
+- Downloads at once reach the limit the load governor allows: the
+  frontier started only `politeness.workers` workers, so however far the
+  governor scaled `requests` up, at most 32 downloads ran. It now grows
+  its workers to the limit, and idle workers wait for work instead of
+  looking for it every 20 ms (512 idle workers: under 0.1 ms of CPU in
+  2 s); one timer wakes a worker when the next throttled site is free.
+
 - A page whose head holds bytes that grow when lower-cased (invalid UTF-8,
   "İ") crashed the service while its head was checked: the `</head>`
   offset ran past what was read.
