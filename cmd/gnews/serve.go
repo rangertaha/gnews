@@ -125,7 +125,13 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 		return cli.Exit(fmt.Sprintf("%s: %v", cfgPath, err), exitUsage)
 	}
 	if cmd.Bool("once") {
-		return svc.RunAll(ctx)
+		err := svc.RunAll(ctx)
+		// Its background loops (probes, feeds, expiry) stop before the
+		// store they use is closed.
+		stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = svc.Stop(stop)
+		return err
 	}
 
 	var mcpHandler http.Handler

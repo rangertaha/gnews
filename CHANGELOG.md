@@ -285,6 +285,15 @@
 
 ### Fixed
 
+- `gnews server --once` stops the service's background loops before it
+  exits, instead of leaving them to use a closed database.
+
+- Saving an article no longer spends most of its time deciding whether a
+  one-word name is a known person's surname: SQLite looked it up through
+  the index every person shares (12 ms a name on a live database, now
+  0.07 ms), and the store now gathers planner statistics when it opens
+  and at each expiry sweep (`PRAGMA optimize`).
+
 - A download gives its slot to the next one as soon as the page has
   arrived. Parsing, saving and story grouping run as stages of a small
   streaming engine (`internal/pipe`): each stage has a queue and replicas

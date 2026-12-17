@@ -5,6 +5,7 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "github.com/glebarez/go-sqlite"
@@ -71,11 +72,11 @@ func TestLegacyNamesMigrated(t *testing.T) {
 		var cols []struct{ Name string }
 		st.db.Raw(`PRAGMA table_info("` + n + `")`).Scan(&cols)
 		for _, c := range cols {
-			if n != "sqlite_sequence" && containsUnderscore(c.Name) {
+			if !strings.HasPrefix(n, "sqlite_") && containsUnderscore(c.Name) {
 				t.Errorf("%s.%s is not one word", n, c.Name)
 			}
 		}
-		if n != "sqlite_sequence" && containsUnderscore(n) {
+		if !strings.HasPrefix(n, "sqlite_") && containsUnderscore(n) { // SQLite's own tables
 			t.Errorf("table %s is not one word", n)
 		}
 	}

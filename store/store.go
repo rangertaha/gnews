@@ -150,7 +150,19 @@ func Open(path string) (*Store, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
-	return &Store{db: db}, nil
+	st := &Store{db: db}
+	st.Optimize()
+	return st, nil
+}
+
+// Optimize lets SQLite gather the statistics its query planner needs,
+// within a bounded amount of work. Without them it may pick an index on a
+// column most rows share (names.type) over a selective one, and a lookup
+// of a few rows reads thousands. Opening the store does it; a long-running
+// service repeats it as tables grow.
+func (s *Store) Optimize() {
+	_ = s.db.Exec("PRAGMA analysis_limit=1000").Error
+	_ = s.db.Exec("PRAGMA optimize=0x10002").Error
 }
 
 // migrate brings the schema up to date. Several processes opening a new

@@ -18,6 +18,7 @@ func (s *Service) expireLoop(ctx context.Context) {
 		if _, err := s.ExpireArticles(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("cannot remove expired articles", "err", err)
 		}
+		s.store.Optimize() // keep the planner's statistics current as tables grow
 		select {
 		case <-ctx.Done():
 			return

@@ -754,9 +754,11 @@ func soleSurname(tx *gorm.DB, key string) bool {
 	if len([]rune(key)) < 3 {
 		return false
 	}
+	// Looked up by name only (the unary + keeps SQLite off the type index,
+	// which every person shares), and two are enough to say "not one":
+	// this ran on every save and was most of its time.
 	var n int64
-	tx.Model(&EntityName{}).Joins("JOIN entities e ON e.id = names.entity").
-		Where("names.name = ? AND names.type = 'PERSON' AND e.key LIKE '% %'", key).
-		Distinct("names.entity").Count(&n)
+	tx.Raw(`SELECT COUNT(*) FROM (SELECT DISTINCT n.entity FROM names n JOIN entities e ON e.id = n.entity
+		WHERE n.name = ? AND +n.type = 'PERSON' AND e.key LIKE '% %' LIMIT 2)`, key).Scan(&n)
 	return n == 1
 }
