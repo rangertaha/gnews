@@ -267,6 +267,19 @@ func (s *Store) SaveArticles(arts []*newspaper.Article) error {
 	return s.upsertArticles(recs)
 }
 
+// SaveArticleBatch saves several articles in one transaction and returns
+// their rows in order. The URLs must differ.
+func (s *Store) SaveArticleBatch(arts []*newspaper.Article) ([]*Article, error) {
+	recs := make([]*Article, len(arts))
+	for i, a := range arts {
+		recs[i] = FromArticle(a)
+	}
+	if err := s.upsertArticles(recs); err != nil {
+		return nil, err
+	}
+	return recs, nil
+}
+
 func (s *Store) upsertArticles(recs []*Article) error {
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.OnConflict{

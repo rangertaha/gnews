@@ -86,6 +86,7 @@ type Service struct {
 	// leave the rest for the next run.
 	post      postState // writes after saves, off the download path
 	pipe      stages    // the article path after a download
+	saves     saveBatch // saves waiting to be written together
 	runCtx    context.Context
 	cancelRun context.CancelFunc
 }

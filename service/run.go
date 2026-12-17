@@ -469,7 +469,7 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 	}
 	var saved *store.Article
 	var err2 error
-	tr.stage("save", s.pipe.save, func() { saved, err2 = s.store.SaveArticle(a) })
+	tr.step("save", func() { saved, err2 = s.saveArticle(context.WithoutCancel(ctx), a) })
 	if err2 != nil {
 		return false, fmt.Errorf("saving %s: %w", a.URL, err2)
 	}

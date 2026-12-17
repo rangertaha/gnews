@@ -295,6 +295,10 @@
   0.07 ms), and the store now gathers planner statistics when it opens
   and at each expiry sweep (`PRAGMA optimize`).
 
+- Articles are saved in batches: whichever save reaches the save stage
+  first writes every article queued by then, up to 32, in one
+  transaction (`newspaper_save_batch_articles`). With one database
+  connection a save spent most of its time waiting for it.
 - A download gives its slot to the next one as soon as the page has
   arrived. Parsing, saving and story grouping run as stages of a small
   streaming engine (`internal/pipe`): each stage has a queue and replicas
