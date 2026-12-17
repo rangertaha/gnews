@@ -306,9 +306,9 @@
 - The load governor keeps two shares. The CPU share sizes the stages
   after a download; the network share, which follows memory only, sizes
   downloads, probes, feed checks and sites crawled at once, since those
-  wait on the network. When more than 256 pages wait to be parsed or
-  saved, downloads follow the CPU share too, and past 1,024 run one at a
-  time: each waiting page holds its HTML. On a machine at load 15-22 the
+  wait on the network. When more than 256 articles wait to be parsed,
+  saved or grouped into stories, downloads are held to 8 at once, and
+  past 1,024 to 2: each waiting article holds its page. On a machine at load 15-22 the
   single share had cut Go to 17 downloads and 8 probes, so probing 14,344
   sites took most of an hour (`newspaper_load_net_share`).
 - Feed rounds check up to 500 due feeds (`feeds.batch`, was 20) and save

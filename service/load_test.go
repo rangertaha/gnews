@@ -320,7 +320,7 @@ func TestProcessCPU(t *testing.T) {
 }
 
 // Pages waiting to be saved hold downloads back, as pages waiting to be
-// parsed do: first to the CPU share, then to one at a time.
+// parsed do: to eight at once, then to two.
 func TestDownloadsFollowBacklog(t *testing.T) {
 	cfg := testConfig(t, "")
 	cfg.Politeness.Workers = 32
@@ -340,7 +340,7 @@ func TestDownloadsFollowBacklog(t *testing.T) {
 	for s.pipe.save.Stats().Waiting < 4*maxParseBacklog+1 {
 		time.Sleep(time.Millisecond)
 	}
-	if n := s.downloads(); n != 1 {
-		t.Errorf("far behind: %d downloads, want 1", n)
+	if n := s.downloads(); n != 2 {
+		t.Errorf("far behind: %d downloads, want 2", n)
 	}
 }
