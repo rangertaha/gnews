@@ -97,7 +97,13 @@ type Source struct {
 
 // Store is an open database.
 type Store struct {
-	db      *gorm.DB
+	db *gorm.DB
+	// rdb reads beside the writer: a pool of query-only connections, as
+	// WAL lets readers run while a transaction writes. Lookups during a
+	// crawl (failures, known URLs, feeds, the next site) waited for the
+	// one connection behind every save. Nil for an in-memory database,
+	// which a second connection would not see.
+	rdb     *gorm.DB
 	storyMu sync.Mutex  // serialises AssignStory
 	sidx    *storyIndex // recent stories in memory; nil until read
 
@@ -151,8 +157,32 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
 	st := &Store{db: db}
+	if path != ":memory:" {
+		rdb, err := gorm.Open(sqlite.Open(dsn+"&_pragma=query_only(1)"), &gorm.Config{Logger: logger.Discard, NamingStrategy: namer{}})
+		if err != nil {
+			_ = sqlDB.Close()
+			return nil, fmt.Errorf("store: open %s for reading: %w", path, err)
+		}
+		if r, err := rdb.DB(); err == nil {
+			r.SetMaxOpenConns(readConns)
+			r.SetMaxIdleConns(readConns)
+		}
+		st.rdb = rdb
+	}
 	st.Optimize()
 	return st, nil
+}
+
+// readConns is how many connections read beside the writer.
+const readConns = 4
+
+// read is the handle for a query that only reads: the reader pool, or the
+// writer's connection for an in-memory database.
+func (s *Store) read() *gorm.DB {
+	if s.rdb != nil {
+		return s.rdb
+	}
+	return s.db
 }
 
 // Optimize lets SQLite gather the statistics its query planner needs,
@@ -203,6 +233,11 @@ func (s *Store) DB() *gorm.DB { return s.db }
 
 // Close closes the database.
 func (s *Store) Close() error {
+	if s.rdb != nil {
+		if r, err := s.rdb.DB(); err == nil {
+			_ = r.Close()
+		}
+	}
 	sqlDB, err := s.db.DB()
 	if err != nil {
 		return err

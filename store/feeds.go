@@ -159,7 +159,7 @@ func (s *Store) ListFeeds(domain, status string) ([]Feed, error) {
 // crawl to start from.
 func (s *Store) FeedURLs(domain string) ([]string, error) {
 	var out []string
-	err := s.db.Model(&Feed{}).Where("domain = ? AND status <> ?", strings.TrimPrefix(strings.ToLower(domain), "www."), FeedFailed).
+	err := s.read().Model(&Feed{}).Where("domain = ? AND status <> ?", strings.TrimPrefix(strings.ToLower(domain), "www."), FeedFailed).
 		Order("url").Pluck("url", &out).Error
 	return out, err
 }
@@ -168,7 +168,7 @@ func (s *Store) FeedURLs(domain string) ([]string, error) {
 // overdue first.
 func (s *Store) DueFeeds(now time.Time, limit int) ([]Feed, error) {
 	var out []Feed
-	return out, s.db.Where("status = ? AND due <= ?", FeedActive, now).Order("due").Limit(limit).Find(&out).Error
+	return out, s.read().Where("status = ? AND due <= ?", FeedActive, now).Order("due").Limit(limit).Find(&out).Error
 }
 
 // SaveFeedCheck stores the outcome of a check: f as the checker updated it.

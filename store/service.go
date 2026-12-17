@@ -75,7 +75,7 @@ func (s *Store) KnownURLs(urls []string) (map[string]bool, error) {
 	for i := 0; i < len(urls); i += batch {
 		part := urls[i:min(i+batch, len(urls))]
 		var rows []Article
-		err := s.db.Select("url", "canonical").
+		err := s.read().Select("url", "canonical").
 			Where("url IN ? OR canonical IN ?", part, part).Find(&rows).Error
 		if err != nil {
 			return nil, err
@@ -141,7 +141,7 @@ func (s *Store) Failures(urls []string) (map[string]FetchFailure, error) {
 	const batch = 400
 	for i := 0; i < len(urls); i += batch {
 		var rows []FetchFailure
-		if err := s.db.Where("url IN ?", urls[i:min(i+batch, len(urls))]).Find(&rows).Error; err != nil {
+		if err := s.read().Where("url IN ?", urls[i:min(i+batch, len(urls))]).Find(&rows).Error; err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
@@ -187,7 +187,7 @@ func (s *Store) BlockHost(host, protection string, until time.Time) error {
 // BlockedHosts returns the hosts still blocked at now, keyed by host.
 func (s *Store) BlockedHosts(now time.Time) (map[string]HostBlock, error) {
 	var rows []HostBlock
-	if err := s.db.Where("until > ?", now.UTC()).Find(&rows).Error; err != nil {
+	if err := s.read().Where("until > ?", now.UTC()).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make(map[string]HostBlock, len(rows))

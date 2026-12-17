@@ -223,7 +223,7 @@ func (s *Store) StoryFor(articleIDs []uint) (*Story, error) {
 // GetStory returns one story.
 func (s *Store) GetStory(id uint) (*Story, error) {
 	var st Story
-	err := s.db.First(&st, id).Error
+	err := s.read().First(&st, id).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrStoryNotFound
 	}
@@ -233,7 +233,7 @@ func (s *Store) GetStory(id uint) (*Story, error) {
 // StorySources returns the articles a story summarises, as linked.
 func (s *Store) StorySources(id uint) ([]StorySource, error) {
 	var out []StorySource
-	err := s.db.Where("story = ?", id).Order("article").Find(&out).Error
+	err := s.read().Where("story = ?", id).Order("article").Find(&out).Error
 	return out, err
 }
 
@@ -243,7 +243,7 @@ func (s *Store) ListStories(limit, offset int) ([]Story, error) {
 		limit = 50
 	}
 	var out []Story
-	err := s.db.Order("updated DESC").Limit(limit).Offset(offset).Find(&out).Error
+	err := s.read().Order("updated DESC").Limit(limit).Offset(offset).Find(&out).Error
 	return out, err
 }
 

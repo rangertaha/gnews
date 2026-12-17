@@ -295,6 +295,11 @@
   0.07 ms), and the store now gathers planner statistics when it opens
   and at each expiry sweep (`PRAGMA optimize`).
 
+- The store reads beside its writer: four query-only connections serve
+  lookups during crawls (failures, known URLs, feeds, blocked hosts, the
+  next site to crawl or probe) and story reads, which WAL lets run while
+  a save writes. A live blocking profile had them waiting behind every
+  save for the one connection.
 - Probes of sites never seen run beside the frontier, half the downloads
   the network share allows, so the cap on downloads while articles wait
   to be saved no longer holds them back: in a live run at that cap, Go

@@ -412,7 +412,7 @@ func (s *Store) MarkSourceCrawled(domain string, at time.Time, crawlErr string) 
 // skip (those being crawled); ErrNotFound if none is due. The sites table
 // is the queue: due ones only, highest score first, longest due first.
 func (s *Store) NextDueSource(now time.Time, skip []string) (*NewsSource, error) {
-	tx := s.db.Where("status = ? AND schedule = '' AND (due IS NULL OR due <= ?)", SourceActive, now)
+	tx := s.read().Where("status = ? AND schedule = '' AND (due IS NULL OR due <= ?)", SourceActive, now)
 	if len(skip) > 0 {
 		tx = tx.Where("domain NOT IN ?", skip)
 	}
@@ -543,7 +543,7 @@ func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time, approve boo
 // never crawled nor probed, in the order they were added.
 func (s *Store) NextUnprobed(n int) ([]NewsSource, error) {
 	var out []NewsSource
-	err := s.db.Where("status = ? AND schedule = '' AND crawls = 0 AND probed IS NULL", SourceActive).
+	err := s.read().Where("status = ? AND schedule = '' AND crawls = 0 AND probed IS NULL", SourceActive).
 		Order("id").Limit(max(n, 1)).Find(&out).Error
 	return out, err
 }
