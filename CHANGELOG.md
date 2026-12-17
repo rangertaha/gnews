@@ -10,7 +10,8 @@
   a crawl at about 30 saves, probe and crawl records a second.
 
 - `pprof: true` serves Go's profiles at `/debug/pprof/` on the public
-  listener (off by default).
+  listener (off by default), with sampled lock (`mutex`) and blocking
+  (`block`) profiles.
 
 - The frontier picks the next download from a heap of sites free now and
   a heap of sites waiting out their delay, instead of looking at every
