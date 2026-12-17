@@ -215,6 +215,16 @@
 
 ### Fixed
 
+- A page whose head holds bytes that grow when lower-cased (invalid UTF-8,
+  "İ") crashed the service while its head was checked: the `</head>`
+  offset ran past what was read.
+- A panic in one download, site crawl, feed check or job no longer stops
+  the service: that piece fails, logged with its stack and counted in
+  `newspaper_panics_total{where}`.
+- A site whose page goes through a redirect back to a URL already in the
+  same chain (bare domain to www, an ID service, back to www) is fetched
+  instead of failing as "already visited".
+
 - `gnews sources import` reads a plain list whose `#` comment lines contain
   commas (it took the comment for a CSV header), and skips `#` lines in a
   CSV.

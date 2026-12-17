@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -173,6 +174,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	}
 	s.load = newGovernor(readSysLoad)
 	s.frontier.limit = func() int { return s.load.scale(s.conf().Politeness.Workers) }
+	s.frontier.onPanic = func(url string, v any) { s.panicked("download", url, v) }
 	s.frontier.start(ctx, cfg.Politeness.Workers, &s.wg)
 	s.wg.Go(func() { s.loadLoop(ctx) })
 	s.loadLinks()
@@ -424,9 +426,30 @@ func (s *Service) startThen(name, trigger string, done func()) error {
 				done()
 			}
 		}()
-		js.idleRun(s.run(s.runCtx, js.job, trigger))
+		_ = s.guarded("job", js.job.Name, func() error {
+			js.idleRun(s.run(s.runCtx, js.job, trigger))
+			return nil
+		})
 	}()
 	return nil
+}
+
+// guarded runs fn, turning a panic in it into an error: logged with its
+// stack and counted, so one bad page or site never stops the service.
+func (s *Service) guarded(where, what string, fn func() error) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			s.panicked(where, what, v)
+			err = fmt.Errorf("panic: %v", v)
+		}
+	}()
+	return fn()
+}
+
+func (s *Service) panicked(where, what string, v any) {
+	s.metrics.panics.WithLabelValues(where).Inc()
+	s.log.Error("recovered from a panic", "where", where, "what", what, "panic", fmt.Sprint(v),
+		"stack", string(debug.Stack()))
 }
 
 // JobStatus describes a job for the API.

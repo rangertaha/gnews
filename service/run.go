@@ -261,7 +261,7 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 			defer slots.leave()
 			// Each source counts into its own record, added to the run's.
 			own := &store.JobRun{}
-			err := s.crawlSource(ctx, j, *site, own)
+			err := s.guarded("site", site.Domain, func() error { return s.crawlSource(ctx, j, *site, own) })
 			mu.Lock()
 			defer mu.Unlock()
 			delete(busy, site.Domain)

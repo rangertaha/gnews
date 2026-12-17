@@ -282,3 +282,34 @@ func TestImportWakesSources(t *testing.T) {
 		t.Fatal("the imported site was not crawled")
 	}
 }
+
+// A download that panics fails alone: the worker goes on to the next one
+// and the service is told.
+func TestFrontierRecoversPanic(t *testing.T) {
+	f := newFrontier(2, nil)
+	var mu sync.Mutex
+	var panicked []string
+	f.onPanic = func(url string, v any) {
+		mu.Lock()
+		panicked = append(panicked, url)
+		mu.Unlock()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	f.start(ctx, 1, &wg)
+	owner := &crawlTasks{}
+	ran := make(chan string, 2)
+	f.submit(owner, "https://a.example/1", 2, func() { panic("bad page") })
+	f.submit(owner, "https://a.example/2", 1, func() { ran <- "second" })
+	select {
+	case <-ran:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the worker stopped after a panic")
+	}
+	owner.wg.Wait()
+	cancel()
+	wg.Wait()
+	if len(panicked) != 1 || panicked[0] != "https://a.example/1" {
+		t.Errorf("panics told: %v", panicked)
+	}
+}

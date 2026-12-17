@@ -3,7 +3,6 @@
 package newspaper
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"net/http"
@@ -100,7 +99,7 @@ func (b *headReader) Read(p []byte) (int, error) {
 		return n, err
 	}
 	b.seen = append(b.seen, p[:n]...)
-	if i := bytes.Index(bytes.ToLower(b.seen), []byte("</head>")); i >= 0 {
+	if i := indexFoldASCII(b.seen, "</head>"); i >= 0 {
 		b.done = true
 		if why := headRejects(string(b.seen[:i]), b.h.cfg, time.Now()); why != "" {
 			b.h.cut.Store(&why)
@@ -115,3 +114,25 @@ func (b *headReader) Read(p []byte) (int, error) {
 }
 
 func (b *headReader) Close() error { return b.r.Close() }
+
+// indexFoldASCII is the offset of the ASCII word in b, matched without
+// regard to ASCII case. Unlike lowering b first, it keeps offsets into b
+// exact: lowering can change the length of non-ASCII or invalid bytes.
+func indexFoldASCII(b []byte, word string) int {
+	for i := 0; i+len(word) <= len(b); i++ {
+		j := 0
+		for ; j < len(word); j++ {
+			c := b[i+j]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != word[j] {
+				break
+			}
+		}
+		if j == len(word) {
+			return i
+		}
+	}
+	return -1
+}

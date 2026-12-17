@@ -23,6 +23,9 @@ type frontier struct {
 	limit    func() int              // downloads at once right now (nil: no limit beyond the workers)
 	active   int                     // downloads in progress
 	throttle *newspaper.HostThrottle // nil: no delay between a host's requests
+	// onPanic is told of a download that panicked (recovered: the worker
+	// goes on); nil re-panics.
+	onPanic func(url string, v any)
 
 	mu      sync.Mutex
 	hosts   map[string]*hostQueue
@@ -166,7 +169,7 @@ func (f *frontier) work(ctx context.Context) {
 			}
 			continue
 		}
-		t.run()
+		f.runTask(t)
 		h := newspaper.ThrottleHost(t.url)
 		f.mu.Lock()
 		if f.running[h]--; f.running[h] <= 0 {
@@ -177,6 +180,19 @@ func (f *frontier) work(ctx context.Context) {
 		t.owner.wg.Done()
 		f.signal()
 	}
+}
+
+// runTask runs one download; a panic in it ends that download only.
+func (f *frontier) runTask(t *task) {
+	defer func() {
+		if v := recover(); v != nil {
+			if f.onPanic == nil {
+				panic(v)
+			}
+			f.onPanic(t.url, v)
+		}
+	}()
+	t.run()
 }
 
 // saturated reports whether downloads are waiting while every slot the

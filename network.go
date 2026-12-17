@@ -100,6 +100,11 @@ func newCollectorVia(cfg *Config, host string, wrap func(http.RoundTripper) http
 	opts = append([]colly.CollectorOption{
 		colly.UserAgent(robotsAgent(cfg.UserAgent, host)),
 		colly.MaxBodySize(int(cfg.MaxBytes)),
+		// One collector per fetch: its visited set would only refuse a
+		// redirect back to a URL of the same chain (a site setting a
+		// cookie and sending the page to itself). The HTTP client still
+		// stops a redirect loop.
+		colly.AllowURLRevisit(),
 	}, opts...)
 	c := colly.NewCollector(opts...)
 

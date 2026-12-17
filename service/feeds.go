@@ -106,6 +106,11 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 		go func() {
 			defer wg.Done()
 			defer slots.leave()
+			defer func() {
+				if v := recover(); v != nil {
+					s.panicked("feed", f.URL, v)
+				}
+			}()
 			res, ferr := newspaper.FetchFeed(ctx, f.URL, f.ETag, f.LastModified, cfg)
 			fresh := s.recordFeedCheck(f, res, ferr, s.now())
 			current := inWindow(res, ferr, s.now().Add(-s.conf().Feeds.MaxAge.D()))
