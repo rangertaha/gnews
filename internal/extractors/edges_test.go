@@ -32,3 +32,28 @@ func TestBodyEdges(t *testing.T) {
 		t.Errorf("sentence ends trimmed: %q", got)
 	}
 }
+
+func TestAccountPromptLines(t *testing.T) {
+	for _, p := range []string{
+		"Already a subscriber? Log in here",
+		"Already a subscriber to AWST or an AWIN customer? Log in with your existing email and password.",
+		"Join or sign in",
+		"You also acknowledge that this site is protected by reCAPTCHA, and that our Privacy Policy and Terms of Service apply.",
+	} {
+		if !widgetLine(p) {
+			// The reCAPTCHA line starts with other words: it is matched
+			// anywhere below.
+			if !accountLine(p) {
+				t.Errorf("kept %q", p)
+			}
+		}
+	}
+	for _, p := range []string{
+		"Members who already subscribe to the union's newsletter said the vote was close.",
+		"He told reporters he would sign in at the clinic on Monday.",
+	} {
+		if widgetLine(p) || accountLine(p) {
+			t.Errorf("dropped prose %q", p)
+		}
+	}
+}

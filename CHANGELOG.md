@@ -304,6 +304,9 @@
   the network share allows, so the cap on downloads while articles wait
   to be saved no longer holds them back: in a live run at that cap, Go
   probed 430 of 14,344 sites in 18 minutes.
+- Article bodies drop account and paywall prompts ("Already a
+  subscriber? Log in here", "Join or sign in") and the reCAPTCHA notice a
+  sign-up form leaves, whichever way the body was found.
 - Article bodies drop short paragraphs that are almost all link text
   (related and most-read headlines, between or after the paragraphs), a
   menu of very short items at their start, and up to two headline-shaped

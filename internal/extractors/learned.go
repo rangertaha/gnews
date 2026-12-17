@@ -356,9 +356,21 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 		}
 	}
 	if !added {
-		return c.Density
+		return dropWidgetLines(c.Density)
 	}
 	return Result{Text: strings.Join(trimHeadlineTail(trimNavRun(dedupeParts(parts))), "\n\n"), TopNode: c.Density.TopNode}
+}
+
+// dropWidgetLines removes player, reader-tool and account prompts from a
+// body taken whole from the density heuristic.
+func dropWidgetLines(r Result) Result {
+	parts := strings.Split(r.Text, "\n\n")
+	kept := slices.DeleteFunc(slices.Clone(parts), widgetLine)
+	if len(kept) == len(parts) || len(kept) == 0 {
+		return r
+	}
+	r.Text = strings.Join(kept, "\n\n")
+	return r
 }
 
 // linkTeaser reports a short block that is almost all link text: a
@@ -590,10 +602,24 @@ func blocksWithin(c BodyContext, top *html.Node) string {
 var widgetPrompt = regexp.MustCompile(`(?i)^(getting your [\p{L} ]{0,40}player ready|` +
 	`listen to (this|the) (article|story)\b|your browser does not support the (audio|video)|` +
 	`(this|the) (article|story) is (also )?available (as|in) audio|press play to listen|` +
-	`audio (version|article)( is)? (ai|automatically)[- ]generated)`)
+	`audio (version|article)( is)? (ai|automatically)[- ]generated|` +
+	// Account and paywall prompts, and the reCAPTCHA notice a sign-up
+	// form leaves: a live sample found them kept as paragraphs.
+	`already (a |an )?(subscriber|member|registered)\b|join or sign in\b|(log|sign) ?in (here|to (continue|read|comment))\b|` +
+	`(this site|this form) is protected by recaptcha|create (a )?free account\b|subscribe (now )?to (continue|keep) reading)`)
 
 // widgetLine reports a paragraph that is only a player or reader-tool
 // prompt.
 func widgetLine(p string) bool {
-	return len(p) < 200 && widgetPrompt.MatchString(strings.TrimSpace(p))
+	return len(p) < 200 && (widgetPrompt.MatchString(strings.TrimSpace(p)) || accountLine(p))
+}
+
+// accountNotice matches notices a sign-up or comment form leaves anywhere
+// in a short line ("You also acknowledge that this site is protected by
+// reCAPTCHA...").
+var accountNotice = regexp.MustCompile(`(?i)\bprotected by recaptcha\b|\bgoogle privacy policy and terms of service apply\b`)
+
+// accountLine reports a short line that is only such a notice.
+func accountLine(p string) bool {
+	return len(p) < 200 && accountNotice.MatchString(p)
 }
