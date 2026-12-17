@@ -304,6 +304,12 @@
   the network share allows, so the cap on downloads while articles wait
   to be saved no longer holds them back: in a live run at that cap, Go
   probed 430 of 14,344 sites in 18 minutes.
+- Article bodies keep the text a page ships hidden behind a paywall
+  script: BLOX CMS (hundreds of local papers) sends the whole story with
+  all but its first paragraphs in div.subscriber-only style="display:none",
+  and Go kept only those first paragraphs (63 of 276 words on a Gazette
+  Record article, 125 of about 1,200 on 27east). Hidden blocks with
+  paragraphs inside a marked body (itemprop=articleBody) are kept too.
 - The network share also follows the kernel's memory pressure (PSI
   "full avg10", `newspaper_memory_stall_percent`): past 5% of the time with
   every task waiting for memory it shrinks in proportion. On a live

@@ -4,7 +4,12 @@ package extractors
 
 import (
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/PuerkitoBio/goquery"
+
+	"github.com/rangertaha/newspaper/internal/stopwords"
 )
 
 func TestBodyEdges(t *testing.T) {
@@ -55,5 +60,31 @@ func TestAccountPromptLines(t *testing.T) {
 		if widgetLine(p) || accountLine(p) {
 			t.Errorf("dropped prose %q", p)
 		}
+	}
+}
+
+// BLOX CMS ships the whole story with all but the first paragraphs hidden
+// in div.subscriber-only: the body keeps them.
+func TestHiddenSubscriberText(t *testing.T) {
+	para := func(s string) string {
+		return "<p>" + s + " The council said the plan would be reviewed by the board in the spring and that residents could comment on it at the meeting.</p>"
+	}
+	page := `<html><body><nav><a href="/">Home</a></nav><div id="article-body" itemprop="articleBody">` +
+		`<div class="subscriber-preview">` + para("First.") + `</div>` +
+		`<div class="subscriber-only" style="display:none">` + para("Second.") + `</div>` +
+		`<div class="subscriber-only" style="display:none">` + para("Third.") + `</div>` +
+		`</div><div style="display:none"><p>Hidden promo text that is not part of the article at all, and should stay out of the body.</p></div></body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Density(doc, stopwords.For("en"), Options{}).Text
+	for _, w := range []string{"First.", "Second.", "Third."} {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %q in %q", w, got)
+		}
+	}
+	if strings.Contains(got, "Hidden promo") {
+		t.Errorf("revealed text outside the body: %q", got)
 	}
 }

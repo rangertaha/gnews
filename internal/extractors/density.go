@@ -23,6 +23,7 @@ import (
 // This is faithful to the original algorithm, including its positional boost
 // (rewarding early paragraphs) and end-of-article penalty.
 func Density(doc *goquery.Document, set *stopwords.Set, opts Options) Result {
+	revealHiddenBody(doc)
 	// 1+2. Gather candidate nodes and keep those that look like prose: more than
 	// two stopwords and not dominated by links.
 	texty := proseParagraphs(doc, set)
@@ -133,6 +134,29 @@ var commentToken = regexp.MustCompile(`^([a-z0-9]+[-_]comments|comments?|comment
 // unseenSelector matches text a reader never sees as the article: CAPTCHA
 // prompts and hidden boxes.
 const unseenSelector = `[id*="captcha"], [class*="captcha"], .hiddenBox, [style*="display:none"], [style*="display: none"]`
+
+// hiddenBodySelector matches article text a page ships hidden behind a
+// paywall script: BLOX CMS (hundreds of local papers) sends the whole
+// story with all but the first paragraphs in div.subscriber-only
+// style="display:none", and other pages hide the rest of a marked body
+// (itemprop=articleBody) the same way.
+const hiddenBodySelector = `.subscriber-only[style*="display:none"], .subscriber-only[style*="display: none"], ` +
+	`[itemprop="articleBody"] [style*="display:none"], [itemprop="articleBody"] [style*="display: none"]`
+
+// revealHiddenBody drops the hiding style from hidden article text that
+// holds paragraphs, so the passes that skip hidden boxes (unseenSelector)
+// keep it. Idempotent; the document is shared by the extractors.
+func revealHiddenBody(doc *goquery.Document) {
+	doc.Find(hiddenBodySelector).Each(func(_ int, s *goquery.Selection) {
+		if s.Find("p").Length() == 0 && !s.Is("p") {
+			return
+		}
+		if s.Closest(`[id*="captcha"], [class*="captcha"], .hiddenBox`).Length() > 0 {
+			return
+		}
+		s.RemoveAttr("style")
+	})
+}
 
 // authorBoxWords are in the class and id words of author boxes: the
 // "about the author" panel under an article.
