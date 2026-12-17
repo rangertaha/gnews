@@ -4,6 +4,19 @@
 
 ### Added
 
+- The frontier picks the next download from a heap of sites free now and
+  a heap of sites waiting out their delay, instead of looking at every
+  site with downloads queued. A pick took 6.5 ms at 14,000 sites, which
+  held a crawl of the 14,344 GNS sites to 4–9 downloads in flight against
+  a limit of 200–480; it now costs about the same at any size. Gauges:
+  `newspaper_frontier_{queued,active,ready_sites,delayed_sites,sites}`.
+
+- Every fetch shares one pair of HTTP transports (one for
+  `insecure_skip_verify`), with a TLS session cache, at most two idle
+  connections a site and 1,024 in all, closed after 30 s idle. A pair
+  per page reused no connection and left each open until the server
+  closed it.
+
 - The shipped models are trained by crawling as well as from labelled
   pages. The body model is the one the service retrained over an hour's
   crawl of the 14,344 GNS sites (F1 0.955 against 0.953 on the 30 pages

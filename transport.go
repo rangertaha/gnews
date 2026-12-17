@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // h1Hosts are the hosts that reset an HTTP/2 request: they are fetched
@@ -31,19 +32,44 @@ type fallbackTransport struct {
 }
 
 func newFallbackTransport(insecure bool, ua string) *fallbackTransport {
-	var tc *tls.Config
+	pair := &sharedTransports[0]
 	if insecure {
-		tc = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // opt-in
+		pair = &sharedTransports[1]
 	}
-	h2 := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: tc, ForceAttemptHTTP2: true,
-		DialContext: sharedResolver.dial}
-	h1 := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: sharedResolver.dial,
-		// A non-nil, empty TLSNextProto turns HTTP/2 off.
-		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}}
-	if tc != nil {
-		h1.TLSClientConfig = tc.Clone()
+	pair.once.Do(func() { pair.h2, pair.h1 = buildTransports(insecure) })
+	return &fallbackTransport{h2: pair.h2, h1: pair.h1, ua: ua}
+}
+
+// sharedTransports are the process's two transport pairs, one verifying
+// certificates and one not. Every fetch shares them, so connections and
+// TLS sessions are reused across pages and crawls; a pair per page
+// reused nothing and left each connection open until the server closed
+// it (about 950 at once in a crawl of 14,000 sites).
+var sharedTransports [2]struct {
+	once   sync.Once
+	h2, h1 *http.Transport
+}
+
+func buildTransports(insecure bool) (h2, h1 *http.Transport) {
+	tc := &tls.Config{ClientSessionCache: tls.NewLRUClientSessionCache(4096)}
+	if insecure {
+		tc.InsecureSkipVerify = true //nolint:gosec // opt-in
 	}
-	return &fallbackTransport{h2: h2, h1: h1, ua: ua}
+	pool := func(t *http.Transport) *http.Transport {
+		t.Proxy = http.ProxyFromEnvironment
+		t.DialContext = sharedResolver.dial
+		t.MaxIdleConns = 1024     // across all sites
+		t.MaxIdleConnsPerHost = 2 // a site gets few requests in a row
+		t.IdleConnTimeout = 30 * time.Second
+		t.TLSHandshakeTimeout = 10 * time.Second
+		t.ExpectContinueTimeout = time.Second
+		return t
+	}
+	h2 = pool(&http.Transport{TLSClientConfig: tc, ForceAttemptHTTP2: true})
+	h1 = pool(&http.Transport{TLSClientConfig: tc.Clone(),
+		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}})
+	h1.TLSClientConfig.ClientSessionCache = tc.ClientSessionCache
+	return h2, h1
 }
 
 func (t *fallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
