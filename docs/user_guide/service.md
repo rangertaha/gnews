@@ -386,8 +386,19 @@ score is
 
     reliability × (matches per crawl + 0.25 × saved per crawl) + 0.1 × ln(1 + articles clients sent)
 
-A site never crawled scores 0.5, about a site saving two articles a crawl,
-so new sites get their turn. The sources job crawls the due sources highest
+Before a site is first crawled, the server looks at its homepage once (a
+probe). One request tells a live site from a dead one, where a crawl takes
+about twenty, and sites are different hosts, so probes go out side by side,
+as many at once as the load governor allows downloads: a list of thousands
+of sites is sorted out in minutes. A site that answers is scored from what
+its homepage promises, on the same scale: 0.25 × the articles a crawl is
+expected to save, the link model's chance summed over the homepage's
+article links and capped at `limit`. Its declared feeds are saved, and it is
+due at once. One that does not answer keeps the error, scores 0 and is
+tried again in a quarter of `max_interval` (within `min_interval` when it
+only timed out or was overloaded). A site neither probed nor crawled scores
+0.5, about a site saving two articles a crawl, so new sites get their
+turn. The sources job crawls the due sources highest
 score first, `at_once` at a time, the score sets how soon each comes round
 again (see [News sources](#news-sources)), and `gnews sources list` shows the score first
 (`ListSources` returns `score`, `crawls`, `saved_per_crawl`,
@@ -768,6 +779,7 @@ These say where requests and time go and how good the crawl's choices are:
 | `newspaper_feed_new_items` | histogram | | new items per feed check: 0 means checked too often, many means items may be missed |
 | `newspaper_link_calibration_total` | counter | `bucket` (link score `0.0` … `0.9`), `article` (`true`, `false`) | whether link scores mean what they say: the article share per bucket should rise with the score |
 | `newspaper_article_fields_missing_total` | counter | `field` (`title`, `authors`, `publish_date`, `image`) | extraction gaps |
+| `newspaper_probes_total` | counter | `result` (`live`, `dead`) | sites sorted out by one look at their homepage, before any crawl |
 | `newspaper_extraction_drift_total` | counter | | sites whose body length or field fill rate fell by half against their own average: a changed layout (the site is logged) |
 
 plus the standard `go_*` and `process_*` metrics. A job that has stopped

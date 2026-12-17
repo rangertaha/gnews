@@ -294,6 +294,14 @@ func (f *frontier) dropAll() {
 	}
 }
 
+// busy reports whether rawURL's site has downloads queued or in progress.
+func (f *frontier) busy(rawURL string) bool {
+	h := newspaper.ThrottleHost(rawURL)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.running[h] > 0 || f.hosts[h] != nil
+}
+
 // queued is how many tasks are waiting, for metrics and tests.
 func (f *frontier) queued() int {
 	f.mu.Lock()

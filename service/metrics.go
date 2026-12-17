@@ -22,6 +22,7 @@ type metrics struct {
 	limits        *prometheus.GaugeVec // the concurrency limits in force now, by kind
 	loadPauses    prometheus.Counter
 	panics        *prometheus.CounterVec // panics recovered, by where
+	probes        *prometheus.CounterVec // homepage probes, by result (live, dead)
 	memAvailable  prometheus.Gauge
 	payload       *payloadMetrics // API message sizes (see payload.go)
 	runs          *prometheus.CounterVec
@@ -62,6 +63,10 @@ func newMetrics() *metrics {
 			Namespace: "newspaper", Name: "panics_total",
 			Help: "Panics recovered: the piece of work failed, the service kept running (download, site, feed, job).",
 		}, []string{"where"}),
+		probes: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Namespace: "newspaper", Name: "probes_total",
+			Help: "Homepages of sites never crawled looked at once, by result: live (answered with a page) or dead.",
+		}, []string{"result"}),
 		loadPauses: prometheus.NewCounter(prometheus.CounterOpts{
 			Namespace: "newspaper", Name: "load_pauses_total",
 			Help: "Times new work was paused because memory was critically low.",
@@ -124,7 +129,7 @@ func newMetrics() *metrics {
 	m.bodyF1 = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: ns, Name: "body_model_f1", Help: "The retrained body model's text F1 on held-out labelled pages (0 while the shipped model is used).",
 	})
-	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.expired, m.idleSkips, m.loadShare, m.limits, m.panics, m.loadPauses, m.memAvailable, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
+	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.expired, m.idleSkips, m.loadShare, m.limits, m.panics, m.probes, m.loadPauses, m.memAvailable, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
 		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound)
 	m.engine = newEngineMetrics()
 	m.reg.MustRegister(m.engine.collectors()...)

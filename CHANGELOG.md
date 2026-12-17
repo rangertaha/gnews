@@ -4,6 +4,16 @@
 
 ### Added
 
+- Probes: the server looks once at the homepage of each site it never
+  crawled before crawling it. One request, where a crawl takes about
+  twenty, tells the live from the dead, so an imported list of thousands
+  of sites is sorted out in minutes; a live site is scored from the link
+  model's chances for its homepage's article links (crawls go to the best
+  first) and its declared feeds are saved; a dead one waits a quarter of
+  `sources.max_interval`. The `sites` table has a `probed` column, the
+  library a `ProbeSite` function, and `newspaper_probes_total{result}`
+  counts them.
+
 - The load governor is proportional: each reading moves its share a fifth
   of the way to what the room on the machine allows (memory over twice
   the floor, CPU target over the tasks running now), instead of halving

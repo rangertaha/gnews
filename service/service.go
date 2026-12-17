@@ -30,6 +30,7 @@ var ErrNoSuchJob = errors.New("no such job")
 
 // Service schedules and runs the configured jobs.
 type Service struct {
+	probeWake chan struct{} // new sites to probe (see probeLoop)
 	// frontier is the one queue of article downloads, shared by every
 	// running crawl.
 	frontier *frontier
@@ -155,7 +156,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		loc, _ = time.LoadLocation(cfg.Timezone) // validated by Parse
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{frontier: newFrontier(cfg.Politeness.PerHost, base.Throttle),
+	s := &Service{frontier: newFrontier(cfg.Politeness.PerHost, base.Throttle), probeWake: make(chan struct{}, 1),
 		store: st, base: base, log: log, metrics: newMetrics(),
 		cron: cron.New(cron.WithParser(cronParser), cron.WithLocation(loc)),
 		now:  time.Now, jobs: map[string]*jobState{},
@@ -179,6 +180,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 	s.wg.Go(func() { s.loadLoop(ctx) })
 	s.loadLinks()
 	s.loadBody()
+	s.wg.Go(func() { s.probeLoop(ctx) }) // after loadLinks: probes rank with the link model
 	if err := s.loadWatches(); err != nil {
 		s.log.Error("cannot load watches", "err", err)
 		for _, w := range cfg.Watches {

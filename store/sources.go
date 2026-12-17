@@ -66,6 +66,9 @@ type NewsSource struct {
 	Score       float64 `gorm:"index" json:"score"`
 	// NextCrawl is when the shared sources job crawls it next; nil: now.
 	NextCrawl *time.Time `gorm:"index" json:"next_crawl,omitempty"`
+	// Probed is when its homepage was first looked at, before any crawl
+	// (see RecordProbe); nil: never.
+	Probed    *time.Time `json:"probed,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 }
@@ -534,4 +537,25 @@ func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time, approve boo
 		return nil
 	})
 	return added, existing, invalid, err
+}
+
+// NextUnprobed lists up to n active sites on the shared schedule that were
+// never crawled nor probed, in the order they were added.
+func (s *Store) NextUnprobed(n int) ([]NewsSource, error) {
+	var out []NewsSource
+	err := s.db.Where("status = ? AND schedule = '' AND crawls = 0 AND probed IS NULL", SourceActive).
+		Order("id").Limit(max(n, 1)).Find(&out).Error
+	return out, err
+}
+
+// RecordProbe records one look at a site's homepage, unless a crawl of it
+// was recorded first. A site that answered (probeErr empty) is ranked by
+// prior and due now; one that did not keeps the error, ranks last and is
+// due at retry.
+func (s *Store) RecordProbe(domain string, at time.Time, probeErr string, prior float64, retry time.Time) error {
+	set := map[string]any{"probed": at, "error": probeErr, "score": prior, "due": at}
+	if probeErr != "" {
+		set["score"], set["due"] = 0.0, retry
+	}
+	return s.db.Model(&NewsSource{}).Where("domain = ? AND crawls = 0", domain).Updates(set).Error
 }

@@ -351,3 +351,44 @@ func TestFrontierGrowsWorkers(t *testing.T) {
 	close(release)
 	tasks.wg.Wait()
 }
+
+// Imported sites are probed: one look at each homepage tells the live
+// from the dead and ranks the live ones before any crawl.
+func TestImportProbesSites(t *testing.T) {
+	live := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`<html><head><link rel="alternate" type="application/rss+xml" href="/rss"></head><body>
+<a href="/2026/12/16/storm-hits-the-coast-overnight">Storm</a>
+<a href="/2026/12/15/council-votes-on-the-new-budget-plan">Budget</a></body></html>`))
+	}))
+	t.Cleanup(live.Close)
+	// Nothing listens on 127.0.0.2, a host of its own (a site's domain
+	// leaves out the port).
+	dead := "http://127.0.0.2:9/"
+	cfg := testConfig(t, "  []\nsources: {schedule: '@yearly'}")
+	s, st := newTestService(t, cfg)
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.ImportSources([]store.SourceSeed{{URL: live.URL}, {URL: dead}}, true); err != nil {
+		t.Fatal(err)
+	}
+	domain := func(u string) string { d, _ := store.SiteDomain(u); return d }
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		a, _ := st.GetNewsSource(domain(live.URL))
+		b, _ := st.GetNewsSource(domain(dead))
+		if a != nil && b != nil && (a.Probed != nil || a.Crawls > 0) && (b.Probed != nil || b.Crawls > 0) {
+			if b.LastError == "" {
+				t.Errorf("dead site: no error: %+v", b)
+			}
+			if a.Probed != nil && (a.LastError != "" || a.Score <= 0) {
+				t.Errorf("live site probed: %+v", a)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not probed: live %+v\ndead %+v", a, b)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

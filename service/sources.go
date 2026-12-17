@@ -189,6 +189,10 @@ func (s *Service) ImportSources(seeds []store.SourceSeed, approve bool) (added, 
 // than leaving them for the next scheduled one. A run in progress, or a
 // service not started, is left alone.
 func (s *Service) wakeSources(trigger string) {
+	select { // new sites to look at first
+	case s.probeWake <- struct{}{}:
+	default:
+	}
 	s.jobsMu.Lock()
 	started := s.started
 	s.jobsMu.Unlock()

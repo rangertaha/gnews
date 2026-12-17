@@ -180,3 +180,50 @@ func TestSourceRanking(t *testing.T) {
 		t.Errorf("busy after failures %+v", b)
 	}
 }
+
+// Sites never crawled nor probed are listed for a probe, in import order;
+// a probe ranks a live site and makes it due, waits a dead one out, and
+// never overwrites a crawl recorded first.
+func TestProbes(t *testing.T) {
+	s := open(t)
+	now := time.Date(2026, 12, 17, 1, 0, 0, 0, time.UTC)
+	if _, _, _, err := s.ImportNewsSources([]SourceSeed{{URL: "a.example"}, {URL: "b.example"}, {URL: "c.example"}, {URL: "d.example"}}, now, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordSourceCrawl("d.example", now, "", 3, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.NextUnprobed(10)
+	if err != nil || len(list) != 3 || list[0].Domain != "a.example" || list[2].Domain != "c.example" {
+		t.Fatalf("unprobed = %v, %v; want a, b, c (d was crawled)", list, err)
+	}
+	if err := s.RecordProbe("a.example", now, "", 2.5, now); err != nil {
+		t.Fatal(err)
+	}
+	retry := now.Add(6 * time.Hour)
+	if err := s.RecordProbe("b.example", now, "dial tcp: no such host", 0, retry); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordProbe("d.example", now, "", 9, now); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.GetNewsSource("a.example")
+	b, _ := s.GetNewsSource("b.example")
+	d, _ := s.GetNewsSource("d.example")
+	if a.Probed == nil || a.Score != 2.5 || a.LastError != "" || a.NextCrawl == nil || !a.NextCrawl.Equal(now) {
+		t.Errorf("live: %+v", a)
+	}
+	if b.Probed == nil || b.Score != 0 || b.LastError == "" || b.NextCrawl == nil || !b.NextCrawl.Equal(retry) {
+		t.Errorf("dead: %+v", b)
+	}
+	if d.Probed != nil || d.Score == 9 {
+		t.Errorf("crawled first, then probed: %+v", d)
+	}
+	if list, _ := s.NextUnprobed(10); len(list) != 1 || list[0].Domain != "c.example" {
+		t.Errorf("unprobed after = %v, want c only", list)
+	}
+	// The best probed site is crawled first; the dead one is not due.
+	if next, err := s.NextDueSource(now, nil); err != nil || next.Domain != "a.example" {
+		t.Errorf("next due = %v, %v; want a.example (prior 2.5)", next, err)
+	}
+}
