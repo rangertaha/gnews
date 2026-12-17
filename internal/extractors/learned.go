@@ -336,6 +336,10 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 	added := false
 	for i, b := range c.Blocks {
 		switch {
+		case linkTeaser(b):
+			// A headline linking to another story (a related or most-read
+			// list between or after the paragraphs): not this article.
+			added = added || c.InText[i]
 		case c.InText[i]:
 			parts = append(parts, b.Text)
 		case looseProse(c, i):
@@ -354,7 +358,54 @@ func LearnedText(c BodyContext, m *learn.Model, add float64) Result {
 	if !added {
 		return c.Density
 	}
-	return Result{Text: strings.Join(dedupeParts(parts), "\n\n"), TopNode: c.Density.TopNode}
+	return Result{Text: strings.Join(trimHeadlineTail(trimNavRun(dedupeParts(parts))), "\n\n"), TopNode: c.Density.TopNode}
+}
+
+// linkTeaser reports a short block that is almost all link text: a
+// headline linking elsewhere. Short, as a paragraph of the article that
+// links a few of its words is not.
+func linkTeaser(b Block) bool {
+	return b.WordCount > 0 && b.WordCount <= 25 && float64(b.LinkWords) >= 0.8*float64(b.WordCount)
+}
+
+// navRunMin is how many very short items in a row at the start of a body
+// make a menu (regions, sections) rather than a dateline or a heading.
+const navRunMin = 3
+
+// trimNavRun drops a menu at the start of a body: navRunMin or more parts
+// in a row of at most three words without sentence punctuation.
+func trimNavRun(parts []string) []string {
+	n := 0
+	for n < len(parts) && menuItem(parts[n]) {
+		n++
+	}
+	if n >= navRunMin && n < len(parts) {
+		return parts[n:]
+	}
+	return parts
+}
+
+// trimHeadlineTail drops up to two headline-shaped parts from the end of a
+// body: at most 12 words, not ending a sentence. An article ends on a
+// sentence; a list of other stories' headlines after it does not.
+func trimHeadlineTail(parts []string) []string {
+	for k := 0; k < 2 && len(parts) > 2; k++ {
+		last := strings.TrimSpace(parts[len(parts)-1])
+		if len(strings.Fields(last)) > 12 || endsSentence(last) {
+			break
+		}
+		parts = parts[:len(parts)-1]
+	}
+	return parts
+}
+
+func endsSentence(p string) bool {
+	p = strings.TrimRight(p, " \"'”’»)]*")
+	return p == "" || strings.ContainsAny(p[len(p)-1:], ".!?…:;") || strings.HasSuffix(p, "。") || strings.HasSuffix(p, "؟") || strings.HasSuffix(p, "।")
+}
+
+func menuItem(p string) bool {
+	return len(strings.Fields(p)) <= 3 && !strings.ContainsAny(p, ".!?:;,،。")
 }
 
 // dedupeParts drops repeated text: a part seen before (pages hold captions

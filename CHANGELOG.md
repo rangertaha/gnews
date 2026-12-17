@@ -295,6 +295,13 @@
   0.07 ms), and the store now gathers planner statistics when it opens
   and at each expiry sweep (`PRAGMA optimize`).
 
+- Article bodies drop short paragraphs that are almost all link text
+  (related and most-read headlines, between or after the paragraphs), a
+  menu of very short items at their start, and up to two headline-shaped
+  lines at their end. On 232 labelled pages body F1 went from 0.957 to
+  0.958 (precision 0.967 to 0.972); in a live sample, Go kept other
+  stories' headlines after AP and Gray TV articles and a region menu
+  before 20 Minutes ones.
 - Linking a name to an entity applies the exact-name and lone-surname
   rules before it queries the candidates' vectors, topics and
   co-occurrence, so those queries run only for names the rules leave
