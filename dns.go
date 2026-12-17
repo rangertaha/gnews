@@ -48,7 +48,7 @@ type resolver struct {
 }
 
 func newResolver(lookup func(ctx context.Context, host string) ([]string, error)) *resolver {
-	return &resolver{lookup: lookup, dialer: &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second},
+	return &resolver{lookup: lookup, dialer: &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second},
 		limit: 64, free: make(chan struct{}), cache: map[string]dnsEntry{}}
 }
 
@@ -139,6 +139,14 @@ func ResolverStats() DNSStats {
 
 // dial connects to addr, resolving its host through the shared resolver
 // and trying its addresses in turn.
+// dialTimeout is one address's connect time: a live server answers a
+// connect in well under a second, and a dead one would otherwise hold a
+// download slot 15 s for each of its addresses.
+const dialTimeout = 5 * time.Second
+
+// maxDialIPs is how many of a host's addresses a connect tries.
+const maxDialIPs = 3
+
 func (r *resolver) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil || net.ParseIP(host) != nil {
@@ -149,6 +157,9 @@ func (r *resolver) dial(ctx context.Context, network, addr string) (net.Conn, er
 		return nil, &net.OpError{Op: "dial", Net: network, Err: err}
 	}
 	var first error
+	if len(ips) > maxDialIPs {
+		ips = ips[:maxDialIPs]
+	}
 	for _, ip := range ips {
 		c, err := r.dialer.DialContext(ctx, network, net.JoinHostPort(ip, port))
 		if err == nil {

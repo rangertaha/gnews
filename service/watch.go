@@ -295,16 +295,15 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 	if saved == nil {
 		return false
 	}
-	var storyID uint
-	if st, err := s.store.AssignStory(saved, s.now()); err != nil {
-		s.log.Error("cannot assign story", "url", a.URL, "err", err)
-	} else {
-		storyID = st.ID
-	}
+	found := s.watchMatches(a)
+	s.recordSaved(a, saved, found)
+	return len(found) > 0
+}
+
+// watchMatches checks an article against the watches: no database work,
+// so a download does not wait on it.
+func (s *Service) watchMatches(a *newspaper.Article) []store.Match {
 	ws := s.watchList()
-	if len(ws) == 0 {
-		return false
-	}
 	var found []store.Match
 	for i := range ws {
 		w := &ws[i]
@@ -312,13 +311,26 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 			found = append(found, store.Match{Watch: w.Name, Snippet: snip})
 		}
 	}
+	return found
+}
+
+// recordSaved puts a saved article in its story and records its watch
+// matches: the database half of matchSaved, which crawls run in the
+// background (see postSave) so their downloads do not wait on it.
+func (s *Service) recordSaved(a *newspaper.Article, saved *store.Article, found []store.Match) {
+	var storyID uint
+	if st, err := s.store.AssignStory(saved, s.now()); err != nil {
+		s.log.Error("cannot assign story", "url", a.URL, "err", err)
+	} else {
+		storyID = st.ID
+	}
 	if len(found) == 0 {
-		return false
+		return
 	}
 	added, notify, err := s.store.RecordMatches(saved, storyID, found, s.now())
 	if err != nil {
 		s.log.Error("cannot record watch matches", "url", a.URL, "err", err)
-		return true
+		return
 	}
 	if storyID != 0 {
 		if err := s.store.RefreshStory(storyID, s.now()); err != nil {
@@ -326,7 +338,7 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 		}
 	}
 	if len(added) == 0 {
-		return true
+		return
 	}
 	for _, m := range added {
 		s.metrics.matches.WithLabelValues(m.Watch).Inc()
@@ -349,7 +361,6 @@ func (s *Service) matchSaved(a *newspaper.Article, saved *store.Article) bool {
 		}
 	}
 	s.noteMu.Unlock()
-	return true
 }
 
 func (s *Service) watch(name string) *Watch {

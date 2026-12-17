@@ -149,6 +149,12 @@ func (s *Service) crawl(ctx context.Context, j Job, rec *store.JobRun) error {
 			s.log.Info("crawl stopped: nothing saved", "job", j.Name, "in_a_row", s.conf().Politeness.DryStreak, "left", n)
 		}
 	}
+	// Stories and watch matches are written in the background, so a
+	// download slot is free as soon as its article is saved; the run
+	// waits for its own before it ends.
+	post := &sync.WaitGroup{}
+	ctx = context.WithValue(ctx, postKey{}, post)
+	defer post.Wait()
 	now := s.now()
 	for _, a := range todo {
 		queued := time.Now()
@@ -462,7 +468,11 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 	if err2 != nil {
 		return false, fmt.Errorf("saving %s: %w", a.URL, err2)
 	}
-	tr.step("match", func() { *matched = s.matchSaved(a, saved) })
+	tr.step("match", func() {
+		found := s.watchMatches(a)
+		*matched = len(found) > 0
+		s.postSave(ctx, func() { s.recordSaved(a, saved, found) })
+	})
 	s.metrics.saved.WithLabelValues(j.Name).Inc()
 	s.metrics.engine.saved(a, host(a.URL), s.now())
 	if err := s.store.ClearFailure(a.URL); err != nil {

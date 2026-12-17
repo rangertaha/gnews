@@ -83,6 +83,7 @@ type Service struct {
 
 	// runCtx is cancelled by Stop: jobs finish the article they are on and
 	// leave the rest for the next run.
+	post      postState // writes after saves, off the download path
 	runCtx    context.Context
 	cancelRun context.CancelFunc
 }

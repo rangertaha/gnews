@@ -285,6 +285,12 @@
 
 ### Fixed
 
+- Crawls no longer hold a download slot while the saved article is put
+  in its story and its watch matches are recorded: that runs in the
+  background, one at a time, and each crawl waits for its own before it
+  ends. A connect gives up on an address after 5 s instead of 15 s and
+  tries at most three of a host's addresses.
+
 - Named entities end at punctuation: "Facebook, Instagram, and TikTok"
   is three names, not the person "Facebook Instagram TikTok", and
   "Sports | Weather" is two. Paragraphs that are only an audio player's
