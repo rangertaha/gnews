@@ -538,9 +538,14 @@ sites crawled at once (`sources.at_once`), feed checks at once
 at once (`politeness.per_host`, only ever down).
 
 - Each resource gives a factor, its target over its use: memory, the
-  available memory over twice the floor (`min_free_memory_mb`); CPU, three
-  quarters of `max_load_per_core` × cores over the tasks running. The share
+  available memory over twice the floor (`min_free_memory_mb`); CPU, the
+  cores the server may use over the cores it uses. It may use what the CPU
+  target (three quarters of `max_load_per_core` × cores) leaves after the
+  other tasks running on the machine, and at least half a core. The share
   heads a fifth of the way to share × the smaller factor on each reading.
+- A crawl mostly waits on the network, so when other programs keep the
+  machine busy the server gives up the CPU it uses, not its work: it goes
+  on crawling on what it is left instead of stopping.
 - So it grows while work is waiting and there is room, up to `max_scale`
   times the configured numbers; shrinks in proportion to how far a
   resource is over its target, to one of each when others need the machine;

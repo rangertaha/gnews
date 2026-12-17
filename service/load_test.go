@@ -5,6 +5,8 @@ package service
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -260,5 +262,51 @@ func TestCgroupMemoryCaps(t *testing.T) {
 	}
 	if l.avail != 10*gib {
 		t.Error("no cgroup changed the reading")
+	}
+}
+
+// ownLoad simulates a machine where others keep `others` tasks running and
+// this service uses perShare cores for each unit of its share; it returns
+// a reader that advances the clock 2 s per reading.
+func ownLoad(g **governor, others, perShare float64) func() (sysLoad, bool) {
+	at, cpu := time.Unix(1e9, 0), 0.0
+	return func() (sysLoad, bool) {
+		own := perShare * (*g).share
+		at, cpu = at.Add(loadTick), cpu+own*loadTick.Seconds()
+		return sysLoad{avail: 12 * gib, total: 16 * gib, cores: 4, running: others + own, cpu: cpu, at: at}, true
+	}
+}
+
+// Others loading the machine do not stop a crawl that waits on the
+// network: it yields the CPU it uses, keeping at least minOwnCPU, and
+// still grows while its own use fits; a crawl that is itself the load
+// settles where it uses the room the others leave.
+func TestGovernorYieldsOwnCPUOnly(t *testing.T) {
+	c := LoadLimits{MaxLoadPerCore: 1.5, MaxScale: 16} // CPU target 4.5 tasks
+	var g *governor
+	g = newGovernor(ownLoad(&g, 10, 0.06)) // others at load 10, 0.06 cores a share
+	got := steps(g, c, true, 300, 10)
+	if got < 60 || got > 110 { // own CPU settles at minOwnCPU 0.5: share ≈ 8.3
+		t.Errorf("busy machine, network-bound crawl: scale(10) = %d, want about 83", got)
+	}
+	g = newGovernor(ownLoad(&g, 1, 0.5)) // the crawl itself is the load
+	got = steps(g, c, true, 300, 10)
+	if got < 60 || got > 80 { // room 4.5 - 1 = 3.5 cores at 0.5 a share: 7
+		t.Errorf("CPU-bound crawl: scale(10) = %d, want about 70", got)
+	}
+	g = newGovernor(ownLoad(&g, 10, 0.06))
+	if got := steps(g, c, false, 300, 10); got != 10 {
+		t.Errorf("nothing waiting: scale(10) = %d, want the configured 10", got)
+	}
+}
+
+func TestProcessCPU(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "stat")
+	_ = os.WriteFile(p, []byte("1234 (gnews (x) y) S 1 1234 1234 0 -1 4194560 100 0 0 0 250 50 0 0 20 0 9 0 100 1 1 0\n"), 0o600)
+	if cpu, ok := processCPU(p); !ok || cpu != 3 {
+		t.Errorf("processCPU = %v %v, want 3 s (250 + 50 ticks)", cpu, ok)
+	}
+	if cpu, ok := processCPU("/proc/self/stat"); runtime.GOOS == "linux" && (!ok || cpu <= 0) {
+		t.Errorf("own /proc/self/stat: %v %v", cpu, ok)
 	}
 }

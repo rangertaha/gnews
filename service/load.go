@@ -45,7 +45,9 @@ type sysLoad struct {
 	load1        float64 // 1-minute load average
 	running      float64 // tasks running or ready to run right now (no average)
 	cores        int
-	limited      bool // total is a cgroup's memory limit, not the machine's
+	limited      bool      // total is a cgroup's memory limit, not the machine's
+	cpu          float64   // CPU seconds this process has used, user and system
+	at           time.Time // when cpu was read (zero: no reading)
 }
 
 // readSysLoad reads /proc; ok is false where there is none (not Linux).
@@ -78,7 +80,30 @@ func readSysLoad() (l sysLoad, ok bool) {
 		}
 	}
 	l.capTo(cgroupMemory("/proc/self/cgroup", "/sys/fs/cgroup"))
+	if cpu, ok := processCPU("/proc/self/stat"); ok {
+		l.cpu, l.at = cpu, time.Now()
+	}
 	return l, l.total > 0
+}
+
+// processCPU is the CPU seconds a process has used, from its
+// /proc/<pid>/stat: utime and stime, in clock ticks of 1/100 s.
+func processCPU(path string) (float64, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	i := bytes.LastIndexByte(b, ')') // the command name may hold ") " itself
+	f := strings.Fields(string(b[i+1:]))
+	if i < 0 || len(f) < 13 {
+		return 0, false
+	}
+	user, err1 := strconv.ParseFloat(f[11], 64)
+	sys, err2 := strconv.ParseFloat(f[12], 64)
+	if err1 != nil || err2 != nil {
+		return 0, false
+	}
+	return (user + sys) / 100, true
 }
 
 // capTo narrows the reading to a cgroup's memory limit: a service in a
@@ -164,6 +189,7 @@ type governor struct {
 	share   float64 // 0 < share <= max_scale
 	paused  bool
 	busyCPU float64 // runnable tasks, smoothed over ~10 s (0: no reading yet)
+	ownCPU  float64 // cores this process uses, smoothed the same way (-1: no reading yet)
 	last    sysLoad
 	wake    chan struct{} // closed and replaced whenever share or paused changes
 
@@ -171,7 +197,7 @@ type governor struct {
 }
 
 func newGovernor(read func() (sysLoad, bool)) *governor {
-	return &governor{read: read, share: 1, wake: make(chan struct{})}
+	return &governor{read: read, share: 1, ownCPU: -1, wake: make(chan struct{})}
 }
 
 // floor is the available memory below which the governor backs off.
@@ -198,6 +224,7 @@ func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
 	if !ok || c.MinFreeMemoryMB < 0 && c.MaxLoadPerCore < 0 { // unreadable, or both limits off
 		g.share, g.paused = 1, false
 	} else {
+		prev := g.last
 		g.last = l
 		floor := c.floor(l)
 		if floor > 0 && l.avail < floor/2 { // critically low: pause, the one hard rule
@@ -205,7 +232,7 @@ func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
 			g.share = math.Max(g.share/2, 0.01)
 		} else {
 			g.paused = g.paused && l.avail < floor
-			g.share = g.next(c, l, floor, busy)
+			g.share = g.next(c, prev, l, floor, busy)
 		}
 	}
 	if g.share != share || g.paused != wasPaused {
@@ -215,16 +242,28 @@ func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
 	return g.paused && !wasPaused
 }
 
+// minOwnCPU is the CPU, in cores, the service keeps for itself however
+// busy others keep the machine: enough to go on crawling slowly.
+const minOwnCPU = 0.5
+
 // next moves the share toward what the machine has room for: each
-// resource gives a factor, its target over its use (memory: available over
-// twice the floor; CPU: three quarters of max_load_per_core × cores over the
-// tasks running now, smoothed over ~10 s), and the share heads a fifth of
-// the way to share × the smallest factor on each reading. So it grows
-// while there is room and work waiting, shrinks in proportion to how far a
-// resource is over its target, and settles where the machine is used but
-// not overloaded. Without work waiting it does not grow past the
-// configured numbers (1).
-func (g *governor) next(c LoadLimits, l sysLoad, floor uint64, busy bool) float64 {
+// resource gives a factor, its target over its use, and the share heads a
+// fifth of the way to share × the smallest factor on each reading.
+//
+//   - Memory: the available memory over twice the floor.
+//   - CPU: the cores this service may use over the cores it uses. It may
+//     use what the CPU target (three quarters of max_load_per_core × cores)
+//     leaves after the other tasks running, at least minOwnCPU; all of
+//     them smoothed over ~10 s. A crawl mostly waits on the network, so
+//     when others load the machine it yields the CPU it actually uses, not
+//     its work: it does not stop because something else is busy. Before
+//     its own use is known it takes the tasks running as its own.
+//
+// So it grows while there is room and work waiting, shrinks in proportion
+// to how far a resource is over its target, and settles where it uses its
+// room. Without work waiting it does not grow past the configured numbers
+// (1).
+func (g *governor) next(c LoadLimits, prev, l sysLoad, floor uint64, busy bool) float64 {
 	factor := math.Inf(1)
 	if floor > 0 {
 		factor = float64(l.avail) / float64(2*floor)
@@ -240,7 +279,21 @@ func (g *governor) next(c LoadLimits, l sysLoad, floor uint64, busy bool) float6
 			g.busyCPU += (run - g.busyCPU) / 5
 		}
 		target := 0.75 * c.MaxLoadPerCore * float64(max(l.cores, 1))
-		factor = math.Min(factor, target/math.Max(g.busyCPU, 0.05))
+		if dt := l.at.Sub(prev.at).Seconds(); !prev.at.IsZero() && !l.at.IsZero() && dt > 0 {
+			own := max(l.cpu-prev.cpu, 0) / dt
+			if g.ownCPU < 0 {
+				g.ownCPU = own
+			} else {
+				g.ownCPU += (own - g.ownCPU) / 5
+			}
+		}
+		if g.ownCPU >= 0 {
+			others := max(g.busyCPU-g.ownCPU, 0)
+			room := max(target-others, minOwnCPU)
+			factor = math.Min(factor, room/math.Max(g.ownCPU, 0.02))
+		} else {
+			factor = math.Min(factor, target/math.Max(g.busyCPU, 0.05))
+		}
 	}
 	if math.IsInf(factor, 1) {
 		factor = 1

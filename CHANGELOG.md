@@ -10,7 +10,10 @@
   over a limit and creeping back by tenths. It reads the instant run
   queue, smoothed over ~10 s, not the 1-minute load average, so it yields
   to other work on the machine within seconds and settles at the CPU
-  target rather than at a fixed cap.
+  target rather than at a fixed cap. It counts the CPU it uses itself
+  (/proc/self/stat) apart from other programs': when they keep the machine
+  busy it gives up the CPU it uses, keeping at least half a core, instead
+  of stopping a crawl that mostly waits on the network.
 
 - Sites imported or added as active are crawled at once: the sources job
   starts then instead of waiting for its next scheduled run.
