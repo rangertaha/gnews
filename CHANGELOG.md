@@ -25,7 +25,9 @@
   a TCP window: halved when the resolver times out or fails, grown by one
   per window of answers, between 4 and 256. With 512 downloads at once
   a home router's resolver timed out on 2,140 lookups in 7 minutes and
-  live sites were called dead.
+  live sites were called dead. `newspaper_dns_window` and
+  `newspaper_dns_{answers,no_name,resolver_failures,cached}_total` show
+  it at work, named as newspaper-rs names its own.
 
 - The load governor is proportional: each reading moves its share a fifth
   of the way to what the room on the machine allows (memory over twice

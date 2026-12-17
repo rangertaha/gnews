@@ -133,6 +133,7 @@ func newMetrics() *metrics {
 		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound)
 	m.engine = newEngineMetrics()
 	m.reg.MustRegister(m.engine.collectors()...)
+	m.reg.MustRegister(dnsCollectors()...)
 	m.payload = newPayloadMetrics()
 	m.reg.MustRegister(m.payload.collectors()...)
 	m.reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))

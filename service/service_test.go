@@ -315,8 +315,12 @@ func TestHTTP(t *testing.T) {
 			t.Errorf("GET %s = %d, want %d", path, code, want)
 		}
 	}
-	if _, body := call("GET", "/metrics", "", ""); !strings.Contains(body, "newspaper_articles_saved_total") {
-		t.Error("metrics without newspaper_articles_saved_total")
+	_, metricsBody := call("GET", "/metrics", "", "")
+	for _, name := range []string{"newspaper_articles_saved_total", "newspaper_dns_window", "newspaper_dns_answers_total",
+		"newspaper_dns_no_name_total", "newspaper_dns_resolver_failures_total", "newspaper_dns_cached_total"} {
+		if !strings.Contains(metricsBody, name) {
+			t.Errorf("metrics without %s", name)
+		}
 	}
 
 	// The API answers JSON as well as protobuf, so curl works.

@@ -38,6 +38,7 @@ type resolver struct {
 	dialer *net.Dialer
 
 	mu     sync.Mutex
+	stats  DNSStats
 	limit  float64 // lookups at once
 	active int
 	free   chan struct{} // closed and replaced when a lookup ends
@@ -59,6 +60,7 @@ func (r *resolver) resolve(ctx context.Context, host string) ([]string, error) {
 	r.mu.Lock()
 	for {
 		if e, ok := r.cache[key]; ok && time.Since(e.at) < dnsTTL {
+			r.stats.Cached++
 			r.mu.Unlock()
 			return e.ips, e.err
 		}
@@ -87,12 +89,15 @@ func (r *resolver) resolve(ctx context.Context, host string) ([]string, error) {
 	var de *net.DNSError
 	switch {
 	case err == nil:
+		r.stats.Answers++
 		r.cache[key] = dnsEntry{ips: ips, at: time.Now()}
 		r.limit = min(r.limit+1/r.limit, maxLookups)
 	case errors.As(err, &de) && de.IsNotFound:
+		r.stats.NoName++
 		r.cache[key] = dnsEntry{err: err, at: time.Now()}
 		r.limit = min(r.limit+1/r.limit, maxLookups) // the resolver answered
 	case ctx.Err() == nil: // the resolver failed: ask less at once
+		r.stats.ResolverFailures++
 		r.limit = max(r.limit/2, minLookups)
 	}
 	if len(r.cache) > 100000 { // a very long crawl: start over
@@ -102,6 +107,26 @@ func (r *resolver) resolve(ctx context.Context, host string) ([]string, error) {
 	r.free = make(chan struct{})
 	r.mu.Unlock()
 	return ips, err
+}
+
+// DNSStats counts the shared resolver's lookups since the process
+// started: Answers and NoName are answers from the resolver (a name that
+// does not exist is one), ResolverFailures are lookups it failed (timeout,
+// SERVFAIL), Cached are lookups served from the cache, and Window is how
+// many lookups it may have in flight now.
+type DNSStats struct {
+	Answers, NoName, ResolverFailures, Cached uint64
+	Window                                    float64
+}
+
+// ResolverStats reports the shared resolver's counts.
+func ResolverStats() DNSStats {
+	r := sharedResolver
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.stats
+	st.Window = r.limit
+	return st
 }
 
 // dial connects to addr, resolving its host through the shared resolver

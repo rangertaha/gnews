@@ -780,6 +780,8 @@ These say where requests and time go and how good the crawl's choices are:
 | `newspaper_link_calibration_total` | counter | `bucket` (link score `0.0` … `0.9`), `article` (`true`, `false`) | whether link scores mean what they say: the article share per bucket should rise with the score |
 | `newspaper_article_fields_missing_total` | counter | `field` (`title`, `authors`, `publish_date`, `image`) | extraction gaps |
 | `newspaper_probes_total` | counter | `result` (`live`, `dead`) | sites sorted out by one look at their homepage, before any crawl |
+| `newspaper_dns_window` | gauge | DNS lookups the shared resolver may have in flight: halved when the resolver times out or fails, grown by one per window of answers (4 to 256). |
+| `newspaper_dns_answers_total`, `newspaper_dns_no_name_total`, `newspaper_dns_resolver_failures_total`, `newspaper_dns_cached_total` | counter | Lookups answered with addresses, for names that do not exist, failed by the resolver (timeout, SERVFAIL), and served from the 5-minute cache. Named as newspaper-rs names them. |
 | `newspaper_extraction_drift_total` | counter | | sites whose body length or field fill rate fell by half against their own average: a changed layout (the site is logged) |
 
 plus the standard `go_*` and `process_*` metrics. A job that has stopped

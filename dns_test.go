@@ -36,6 +36,9 @@ func TestResolverCaches(t *testing.T) {
 	if n := calls.Load(); n != 2 {
 		t.Errorf("lookups = %d, want 2 (one per name)", n)
 	}
+	if st := r.stats; st.Answers != 1 || st.NoName != 1 || st.Cached != 4 {
+		t.Errorf("stats = %+v, want 1 answer, 1 no-name, 4 cached", st)
+	}
 }
 
 // Lookups in flight stay under the limit, which halves when the resolver
