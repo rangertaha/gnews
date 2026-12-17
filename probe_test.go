@@ -7,7 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/PuerkitoBio/goquery"
+	"github.com/rangertaha/newspaper/internal/urls"
 )
 
 func TestProbeSite(t *testing.T) {
@@ -43,5 +47,52 @@ func TestProbeSite(t *testing.T) {
 	_ = l.Close()
 	if _, err := ProbeSite(dead, cfg); err == nil {
 		t.Error("a site that does not answer: no error")
+	}
+}
+
+// probePageDOM is probePage on a parsed document, as Source.BuildWith reads
+// pages: the reference the streaming reader is checked against.
+func probePageDOM(page, pageURL, siteURL string, cfg *Config) *SiteProbe {
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		return &SiteProbe{FinalURL: pageURL}
+	}
+	p := &SiteProbe{FinalURL: pageURL, Feeds: feedLinks(doc, pageURL)}
+	classifier := cfg.urlClassifier()
+	seen := map[string]bool{}
+	doc.Find("a[href]").Each(func(_ int, e *goquery.Selection) {
+		href := urls.Resolve(pageURL, e.AttrOr("href", ""))
+		if href == "" || !urls.SameHost(href, siteURL) && !urls.SameHost(href, pageURL) {
+			return
+		}
+		href = urls.Clean(href)
+		if !seen[href] && classifier.IsArticle(href) {
+			seen[href] = true
+			p.Articles = append(p.Articles, href)
+		}
+	})
+	slices.Sort(p.Feeds)
+	p.Feeds = slices.Compact(p.Feeds)
+	return p
+}
+
+// The streaming reader finds what a parsed document gives, including
+// feeds declared in the head and linked from the page, relative links and
+// links that differ only in a fragment.
+func TestProbePageMatchesDOM(t *testing.T) {
+	page := `<html><head><base href="/ignored/"><link rel="alternate" type="application/atom+xml" href="/atom.xml" title="News">
+<link rel="alternate" type="application/rss+xml" href="https://site.example/podcast.rss" title="Podcast"></head><body>
+<a href="/2026/12/16/storm-hits-the-coast-overnight">Storm</a><a href="2026/12/15/council-votes-on-the-new-budget-plan">Budget</a>
+<a href="/2026/12/16/storm-hits-the-coast-overnight#top">Again</a><a href="/rss">RSS</a>
+<A HREF="/2026/12/14/schools-reopen-after-the-winter-storm">Schools</A><a>no href</a>
+<a href="https://other.example/2026/12/16/elsewhere-story-here">Off site</a></body></html>`
+	cfg := DefaultConfig()
+	got := probePage(page, "https://site.example/", "https://site.example/", cfg)
+	want := probePageDOM(page, "https://site.example/", "https://site.example/", cfg)
+	if !slices.Equal(got.Articles, want.Articles) || !slices.Equal(got.Feeds, want.Feeds) {
+		t.Errorf("streaming %+v\ndocument  %+v", got, want)
+	}
+	if len(got.Articles) != 3 || len(got.Feeds) == 0 {
+		t.Errorf("found %+v", got)
 	}
 }

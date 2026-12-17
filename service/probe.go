@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/rangertaha/newspaper"
@@ -28,47 +29,76 @@ const probePrio = 1.4
 // probeIdle is how long the probe loop waits when no site needs a look.
 const probeIdle = 30 * time.Second
 
-// probeLoop probes the sites never crawled nor probed, a batch at a time,
-// until ctx is done.
+// probeLoop probes the sites never crawled nor probed until ctx is done,
+// keeping twice the downloads the governor allows in flight (the frontier
+// runs as many as it allows, best first): each finished probe makes room
+// for the next at once, so a site that never answers holds up only its
+// own slot, not the ones beside it.
 func (s *Service) probeLoop(ctx context.Context) {
+	var mu sync.Mutex
+	inflight := map[string]bool{} // domains being probed
+	done := make(chan struct{}, 1)
+	tasks := &crawlTasks{}
+	cfg := s.base.Clone()
 	for ctx.Err() == nil {
 		c := s.conf()
-		var sites []store.NewsSource
-		if c.Sources.Schedule != "off" {
-			var err error
-			sites, err = s.store.NextUnprobed(max(2*s.load.scale(c.Politeness.Workers), 8))
+		want := max(2*s.load.scale(c.Politeness.Workers), 8)
+		mu.Lock()
+		n := len(inflight)
+		mu.Unlock()
+		submitted, listed := 0, 0
+		if n < want && c.Sources.Schedule != "off" {
+			sites, err := s.store.NextUnprobed(want + n) // the first n may be in flight
 			if err != nil {
 				s.log.Error("cannot list sites to probe", "err", err)
 			}
+			listed = len(sites)
+			for _, site := range sites {
+				mu.Lock()
+				skip := inflight[site.Domain] || n+submitted >= want
+				if !skip && !s.frontier.busy(site.URL) { // a site being fetched already tells
+					inflight[site.Domain] = true
+					submitted++
+				} else {
+					skip = true
+				}
+				mu.Unlock()
+				if skip {
+					continue
+				}
+				s.frontier.submit(tasks, site.URL, probePrio, func() {
+					defer func() {
+						mu.Lock()
+						delete(inflight, site.Domain)
+						mu.Unlock()
+						select {
+						case done <- struct{}{}:
+						default:
+						}
+					}()
+					_ = s.guarded("probe", site.Domain, func() error { s.probe(site, cfg); return nil })
+				})
+			}
 		}
-		if len(sites) == 0 {
-			select {
+		if n+submitted >= want || submitted > 0 {
+			select { // full, or the list taken: wait for room
 			case <-ctx.Done():
 				return
-			case <-time.After(probeIdle):
-			case <-s.probeWake:
+			case <-done:
+			case <-time.After(time.Second):
 			}
 			continue
 		}
-		cfg := s.base.Clone()
-		tasks := &crawlTasks{}
-		submitted := 0
-		for _, site := range sites {
-			if s.frontier.busy(site.URL) {
-				continue // already being fetched: that tells, and a probe would only delay it
-			}
-			submitted++
-			s.frontier.submit(tasks, site.URL, probePrio, func() {
-				_ = s.guarded("probe", site.Domain, func() error { s.probe(site, cfg); return nil })
-			})
+		wait := probeIdle // nothing left to probe
+		if n > 0 || listed > 0 {
+			wait = time.Second // only sites being fetched or probed are left
 		}
-		tasks.wg.Wait()
-		if submitted == 0 { // every site listed is being fetched: let those finish
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
-			}
+		select {
+		case <-ctx.Done():
+			return
+		case <-done:
+		case <-time.After(wait):
+		case <-s.probeWake:
 		}
 	}
 }

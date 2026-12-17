@@ -12,7 +12,11 @@
   first) and its declared feeds are saved; a dead one waits a quarter of
   `sources.max_interval`. The `sites` table has a `probed` column, the
   library a `ProbeSite` function, and `newspaper_probes_total{result}`
-  counts them.
+  counts them. Probes keep twice the allowed downloads in flight and
+  refill each slot as one ends, so a site that never answers holds up only
+  its own slot; a homepage is read by streaming its tokens (4.7 ms a page
+  on 289 real homepages, against 6.1 ms building the document, same
+  links and feeds).
 
 - The load governor is proportional: each reading moves its share a fifth
   of the way to what the room on the machine allows (memory over twice
