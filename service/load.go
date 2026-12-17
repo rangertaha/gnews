@@ -500,17 +500,27 @@ func (g *governor) netShareNow() float64 {
 	return g.netShare
 }
 
-// maxParseBacklog is how many downloaded pages may wait for the extract
-// stage before downloads follow the CPU share instead of memory's.
+// maxParseBacklog is how many downloaded pages may wait in the stages
+// after a download (extract and save) before downloads follow the CPU
+// share instead of memory's; past four times that, one at a time. Each
+// waiting page holds its HTML, so this is what bounds memory.
 const maxParseBacklog = 256
 
 // downloads is how many downloads may run at once: the configured number
-// scaled by the network share, as a download mostly waits; once parsing
-// falls behind, by the CPU share, so pages do not pile up in memory.
+// scaled by the network share, as a download mostly waits; once the
+// stages after it fall behind, by the CPU share, and to one when far
+// behind, so pages do not pile up in memory.
 func (s *Service) downloads() int {
 	w := s.conf().Politeness.Workers
 	n := s.load.scaleNet(w)
-	if s.pipe.extract != nil && s.pipe.extract.Stats().Waiting > maxParseBacklog {
+	if s.pipe.extract == nil {
+		return n
+	}
+	backlog := s.pipe.extract.Stats().Waiting + s.pipe.save.Stats().Waiting
+	switch {
+	case backlog > 4*maxParseBacklog:
+		n = 1
+	case backlog > maxParseBacklog:
 		n = min(n, s.load.scale(w))
 	}
 	return n

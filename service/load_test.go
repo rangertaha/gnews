@@ -318,3 +318,29 @@ func TestProcessCPU(t *testing.T) {
 		t.Errorf("own /proc/self/stat: %v %v", cpu, ok)
 	}
 }
+
+// Pages waiting to be saved hold downloads back, as pages waiting to be
+// parsed do: first to the CPU share, then to one at a time.
+func TestDownloadsFollowBacklog(t *testing.T) {
+	cfg := testConfig(t, "")
+	cfg.Politeness.Workers = 32
+	s, _ := newTestService(t, cfg)
+	if n := s.downloads(); n != 32 {
+		t.Fatalf("no backlog: %d", n)
+	}
+	block := make(chan struct{})
+	defer close(block)
+	go func() { _ = s.pipe.save.Do(context.Background(), func() { <-block }) }()
+	for s.pipe.save.Stats().Busy == 0 { // the one replica is held first
+		time.Sleep(time.Millisecond)
+	}
+	for range 4*maxParseBacklog + 1 {
+		go func() { _ = s.pipe.save.Do(context.Background(), func() {}) }()
+	}
+	for s.pipe.save.Stats().Waiting < 4*maxParseBacklog+1 {
+		time.Sleep(time.Millisecond)
+	}
+	if n := s.downloads(); n != 1 {
+		t.Errorf("far behind: %d downloads, want 1", n)
+	}
+}

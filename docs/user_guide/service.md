@@ -551,8 +551,8 @@ machine right now, smoothed over about 10 seconds, and keeps two shares:
   (`sources.at_once`), feed checks at once (`politeness.concurrency`), and
   requests to one site at once (`politeness.per_host`, only ever down). It
   follows memory only; when more than 256 downloaded pages wait to be
-  parsed, requests in total follow the CPU share too, so pages do not pile
-  up.
+  parsed or saved, requests in total follow the CPU share too, and past
+  1,024 one runs at a time, so pages do not pile up in memory.
 
 - Each resource gives a factor, its target over its use: memory, the
   available memory over twice the floor (`min_free_memory_mb`); CPU, the
