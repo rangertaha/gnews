@@ -295,6 +295,10 @@
   0.07 ms), and the store now gathers planner statistics when it opens
   and at each expiry sweep (`PRAGMA optimize`).
 
+- Linking a name to an entity applies the exact-name and lone-surname
+  rules before it queries the candidates' vectors, topics and
+  co-occurrence, so those queries run only for names the rules leave
+  undecided. In a live profile they took over half of a save.
 - Linking a name to an entity counts its co-occurrence with the article's
   other names over the candidate's latest 200 articles, not all of them:
   on a live database the query took 66 ms instead of 253 ms, and no longer

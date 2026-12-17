@@ -329,25 +329,51 @@ func resolveGroup(tx *gorm.DB, g group, sig articleSignals, others []uint) (reso
 	if err := tx.Where("id IN ?", ids).Find(&ents).Error; err != nil {
 		return resolution{}, err
 	}
+	// The rules that need no scoring come first, so the context queries
+	// below run only for names they leave undecided.
+	// A lone surname ("Trump", typed a person or not typed) is the one
+	// person of the candidates whose full name ends in it. "Johnson",
+	// with Boris and Mike, stays undecided and goes on to scoring.
+	if !strings.Contains(g.key, " ") && (g.typ == "PERSON" || g.typ == "MISC") {
+		var person *Entity
+		n := 0
+		for i := range ents {
+			e := &ents[i]
+			if !compatible(e.Type, g.typ) {
+				continue
+			}
+			if k := MatchKey(e.Name, e.Type); e.Type == "PERSON" && strings.Contains(k, " ") && shortFor(g.key, k, e.Type) {
+				person = e
+				n++
+			}
+		}
+		if n == 1 {
+			e := *person
+			return resolution{&e, "surname", weight[e.ID]}, nil
+		}
+	}
+	for i := range ents { // the full name, written the same way, with the same type
+		if e := ents[i]; e.Type == g.typ && MatchKey(e.Name, e.Type) == g.key {
+			return resolution{&e, "exact", weight[e.ID]}, nil
+		}
+	}
 	co := map[uint]int{}
 	if len(others) > 0 {
-		type row struct {
-			ID uint
-			N  int
-		}
-		var rows []row
-		// Over each candidate's latest coOccurWindow articles: a name in the
-		// news every day would otherwise join every article it was ever in,
-		// and a save grew slower with every article saved.
-		if err := tx.Raw(`WITH a AS (SELECT entity, article, ROW_NUMBER() OVER (PARTITION BY entity ORDER BY article DESC) AS rn
-				FROM mentions WHERE entity IN ?)
-			SELECT a.entity AS id, COUNT(DISTINCT b.entity) AS n
-			FROM a JOIN mentions b ON b.article = a.article
-			WHERE a.rn <= ? AND b.entity IN ? GROUP BY a.entity`, ids, coOccurWindow, others).Scan(&rows).Error; err != nil {
-			return resolution{}, err
-		}
-		for _, r := range rows {
-			co[r.ID] = r.N
+		// Over each candidate's latest coOccurWindow articles, read in
+		// order from idx_mentions_recent: a name in the news every day
+		// would otherwise join every article it was ever in, and a save
+		// grew slower with every article saved.
+		for _, id := range ids {
+			var n int
+			if err := tx.Raw(`SELECT COUNT(DISTINCT b.entity) FROM
+				(SELECT article FROM mentions INDEXED BY idx_mentions_recent WHERE entity = ? ORDER BY article DESC LIMIT ?) a
+				JOIN mentions b ON b.article = a.article
+				WHERE b.entity IN ?`, id, coOccurWindow, others).Scan(&n).Error; err != nil {
+				return resolution{}, err
+			}
+			if n > 0 {
+				co[id] = n
+			}
 		}
 	}
 	var centroids map[uint][]float32
@@ -419,30 +445,6 @@ func resolveGroup(tx *gorm.DB, g group, sig articleSignals, others []uint) (reso
 	second := 0.0
 	if len(cs) > 1 {
 		second = cs[1].score
-	}
-	// A lone surname ("Trump", typed a person or not typed) is the one
-	// person of the candidates whose full name ends in it. "Johnson",
-	// with Boris and Mike, stays undecided and goes on to scoring.
-	if !strings.Contains(g.key, " ") && (g.typ == "PERSON" || g.typ == "MISC") {
-		var person *Entity
-		n := 0
-		for i := range cs {
-			e := &cs[i].e
-			if k := MatchKey(e.Name, e.Type); e.Type == "PERSON" && strings.Contains(k, " ") && shortFor(g.key, k, e.Type) {
-				person = e
-				n++
-			}
-		}
-		if n == 1 {
-			e := *person
-			return resolution{&e, "surname", best.score}, nil
-		}
-	}
-	for _, c := range cs { // the full name, written the same way, with the same type
-		if c.e.Type == g.typ && MatchKey(c.e.Name, c.e.Type) == g.key {
-			e := c.e
-			return resolution{&e, "exact", c.score}, nil
-		}
 	}
 	if best.score >= resolveMin && best.score-second >= resolveLead {
 		e := best.e

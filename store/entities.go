@@ -74,8 +74,9 @@ func entityMatch(key, typ string) (string, []any) {
 
 // ArticleEntity links an article to an entity it mentions.
 type ArticleEntity struct {
-	ArticleID uint `gorm:"primaryKey;autoIncrement:false" json:"article_id"`
-	EntityID  uint `gorm:"primaryKey;autoIncrement:false;index" json:"entity_id"`
+	// idx_mentions_recent reads an entity's latest articles in order.
+	ArticleID uint `gorm:"primaryKey;autoIncrement:false;index:idx_mentions_recent,priority:2" json:"article_id"`
+	EntityID  uint `gorm:"primaryKey;autoIncrement:false;index;index:idx_mentions_recent,priority:1" json:"entity_id"`
 	Mentions  int  `json:"mentions"`
 	// Role is "author" or "publisher" when the entity is the article's
 	// byline or publisher, empty for a name its text mentions.
