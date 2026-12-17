@@ -214,9 +214,10 @@ type Feeds struct {
 	// 5m and 6h).
 	MinInterval Duration `yaml:"min_interval"`
 	MaxInterval Duration `yaml:"max_interval"`
-	// Batch caps the feeds checked at once (default 20).
+	// Batch caps the due feeds checked in one round (default 500); how many
+	// are fetched at the same time follows the load governor.
 	Batch int `yaml:"batch"`
-	// Limit caps the new articles saved per check round (default 100).
+	// Limit caps the new articles saved per check round (default 1000).
 	Limit int `yaml:"limit"`
 	// MaxAge skips feed items dated more than this ago (default 48h).
 	MaxAge Duration `yaml:"max_age"`
@@ -246,7 +247,9 @@ type Sources struct {
 	Limit int `yaml:"limit"`
 	// OnlyHomepage takes links from each source's homepage only (faster).
 	OnlyHomepage bool `yaml:"only_homepage"`
-	// AtOnce is how many sources are crawled at the same time (default 16).
+	// AtOnce is how many sources are crawled at the same time (default 64):
+	// downloads are capped by the frontier, so more sites at once widens the
+	// queue it picks from rather than adding load.
 	// Their links share the service's download workers, best first, at
 	// most politeness.per_host requests to any one site.
 	AtOnce int `yaml:"at_once"`
@@ -517,10 +520,10 @@ func (c *Config) setDefaults() {
 		f.MaxInterval = Duration(6 * time.Hour)
 	}
 	if f.Batch <= 0 {
-		f.Batch = 20
+		f.Batch = 500
 	}
 	if f.Limit <= 0 {
-		f.Limit = 100
+		f.Limit = 1000
 	}
 	if f.MaxAge == 0 {
 		f.MaxAge = Duration(48 * time.Hour)
@@ -545,7 +548,7 @@ func (c *Config) setDefaults() {
 		st.Limit = 20
 	}
 	if st.AtOnce <= 0 {
-		st.AtOnce = 16
+		st.AtOnce = 64
 	}
 	if st.ActivateAfter == nil {
 		n := 1

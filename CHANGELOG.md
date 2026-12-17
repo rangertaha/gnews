@@ -295,6 +295,11 @@
   0.07 ms), and the store now gathers planner statistics when it opens
   and at each expiry sweep (`PRAGMA optimize`).
 
+- Feed rounds check up to 500 due feeds (`feeds.batch`, was 20) and save
+  up to 1,000 new articles (`feeds.limit`, was 100), and 64 sources are
+  crawled at once by default (`sources.at_once`, was 16). In a live hour
+  Go checked about 320 of its 14,282 feeds and never reached 613 sites it
+  had found live; the frontier still caps the downloads.
 - Articles are saved in batches: whichever save reaches the save stage
   first writes every article queued by then, up to 32, in one
   transaction (`newspaper_save_batch_articles`). With one database

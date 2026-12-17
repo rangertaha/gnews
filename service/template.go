@@ -67,7 +67,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   min_interval: 15m      # the best sources come round this often
 #   max_interval: 24h      # the quietest this often
 #   limit: 20              # new articles per source per crawl
-#   at_once: 16            # sources crawled at the same time
+#   at_once: 64            # sources crawled at the same time
 #   only_homepage: false   # links from the homepage only (faster)
 #   activate_after: 1      # articles a source needs before it is crawled; 0: approve by hand
 #   exclude: []            # domains never made sources
@@ -101,8 +101,8 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 #   check: 1m             # how often due feeds are looked for; "off" stops feed checks
 #   min_interval: 5m
 #   max_interval: 6h
-#   batch: 20             # feeds checked at once
-#   limit: 100            # new articles saved per round
+#   batch: 500            # due feeds checked per round
+#   limit: 1000           # new articles saved per round
 #   max_age: 48h          # skip items dated earlier
 #   give_up_after: 8      # errors in a row before a feed is marked failed
 

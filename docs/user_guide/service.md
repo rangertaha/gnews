@@ -164,7 +164,7 @@ with how many distinct articles came from it and the searches that found
 them. A source becomes **active** once `activate_after` of its articles have
 been sent (1 by default: at once; 0 to approve each by hand) and is then
 crawled on the `sources` schedule like a job, homepage first, `limit` new
-articles at a time, `at_once` sources (default 16) at the same time. Until
+articles at a time, `at_once` sources (default 64) at the same time. Until
 then it is a **candidate**.
 
 Each active source without a `schedule` of its own has its own next crawl
@@ -260,8 +260,8 @@ feeds:
   check: 1m             # how often due feeds are looked for; "off" stops feed checks
   min_interval: 5m      # bounds of the adaptive schedule
   max_interval: 6h
-  batch: 20             # feeds checked at once
-  limit: 100            # new articles saved per round
+  batch: 500            # due feeds checked per round
+  limit: 1000           # new articles saved per round
   max_age: 48h          # skip items dated earlier
   give_up_after: 8      # errors in a row before a feed is marked failed
 ```
@@ -441,7 +441,7 @@ politeness:
   delay: 1s        # and at least 1 s between their starts
   workers: 32      # downloads at once in all
 sources:
-  at_once: 16      # sources crawled at the same time
+  at_once: 64      # sources crawled at the same time
 ```
 
 A crawl visits at most `max_categories` section pages (default 15, `-1`
