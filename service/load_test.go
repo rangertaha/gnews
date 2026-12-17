@@ -238,7 +238,8 @@ func TestCgroupMemoryCaps(t *testing.T) {
 	}
 	write("/user.slice", "max\n")
 	write("/user.slice/run.scope", "4294967296\n")
-	_ = os.WriteFile(root+"/user.slice/run.scope/memory.current", []byte("3221225472\n"), 0o600)
+	_ = os.WriteFile(root+"/user.slice/run.scope/memory.current", []byte("3758096384\n"), 0o600)                            // 3.5 GiB,
+	_ = os.WriteFile(root+"/user.slice/run.scope/memory.stat", []byte("anon 3221225472\ninactive_file 536870912\n"), 0o600) // half a GiB of it cache
 	_ = os.WriteFile(self, []byte("0::/user.slice/run.scope\n"), 0o600)
 	limit, used := cgroupMemory(self, root)
 	if limit != 4*gib || used != 3*gib {

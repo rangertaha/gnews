@@ -100,6 +100,21 @@ func (l *sysLoad) capTo(limit, used uint64) {
 	}
 }
 
+// statValue is one counter of a cgroup's memory.stat; 0 when missing.
+func statValue(path, key string) uint64 {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	for line := range strings.Lines(string(b)) {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), " "); ok && k == key {
+			n, _ := strconv.ParseUint(v, 10, 64)
+			return n
+		}
+	}
+	return 0
+}
+
 // cgroupMemory is the tightest memory.max of this process's cgroup (v2)
 // and its parents, with that cgroup's memory.current; 0, 0 when there is
 // no limit or no cgroup v2.
@@ -125,6 +140,9 @@ func cgroupMemory(self, root string) (limit, used uint64) {
 				cur, _ := os.ReadFile(root + dir + "/memory.current")
 				limit = v
 				used, _ = strconv.ParseUint(strings.TrimSpace(string(cur)), 10, 64)
+				// Page cache the kernel can drop is not in use: count
+				// memory.current less the inactive file pages.
+				used -= min(used, statValue(root+dir+"/memory.stat", "inactive_file"))
 			}
 		}
 		if dir == "/" || dir == "" {
