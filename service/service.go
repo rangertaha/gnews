@@ -164,6 +164,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		runCtx: ctx, cancelRun: cancel,
 	}
 	s.config.Store(cfg)
+	s.metrics.reg.MustRegister(s.frontier.collectors()...)
 	for _, j := range cfg.Jobs {
 		s.jobs[j.Name] = &jobState{job: j}
 	}

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/rangertaha/newspaper"
 )
 
@@ -271,7 +273,11 @@ func (f *frontier) next() *task {
 		switch {
 		case q.Len() == 0:
 			delete(f.hosts, q.host)
-		case f.running[q.host] < f.perHost:
+		case f.running[q.host] >= f.perHost:
+			// Full: placed again when one of its downloads ends.
+		case f.throttle == nil:
+			heap.Push(&f.ready, q)
+		default:
 			// Its next request waits for the throttle's delay after this
 			// one, which starts once the download takes its slot.
 			q.at = now.Add(busyRecheck)
@@ -401,6 +407,29 @@ func (f *frontier) queued() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.queuedN
+}
+
+// stats are the frontier's sizes now: downloads queued and running, and
+// sites free to take one, waiting out the throttle's delay, or full.
+func (f *frontier) stats() (queued, active, ready, delayed, sites int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.queuedN, f.active, len(f.ready), len(f.delayed), len(f.hosts)
+}
+
+// collectors export stats as gauges, read at each scrape.
+func (f *frontier) collectors() []prometheus.Collector {
+	gauge := func(name, help string, pick func(q, a, r, d, h int) int) prometheus.Collector {
+		return prometheus.NewGaugeFunc(prometheus.GaugeOpts{Namespace: "newspaper", Name: name, Help: help},
+			func() float64 { return float64(pick(f.stats())) })
+	}
+	return []prometheus.Collector{
+		gauge("frontier_queued", "Downloads queued in the frontier.", func(q, _, _, _, _ int) int { return q }),
+		gauge("frontier_active", "Downloads the frontier is running now.", func(_, a, _, _, _ int) int { return a }),
+		gauge("frontier_ready_sites", "Sites with downloads queued that may take one now.", func(_, _, r, _, _ int) int { return r }),
+		gauge("frontier_delayed_sites", "Sites with downloads queued waiting out the delay between requests.", func(_, _, _, d, _ int) int { return d }),
+		gauge("frontier_sites", "Sites with downloads queued.", func(_, _, _, _, h int) int { return h }),
+	}
 }
 
 func (f *frontier) setPerHost(n int) {

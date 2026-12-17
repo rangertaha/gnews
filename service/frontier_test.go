@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rangertaha/newspaper"
 	"github.com/rangertaha/newspaper/store"
 )
 
@@ -167,7 +168,13 @@ func TestSourcesCrawledAtOnce(t *testing.T) {
 		cfg.Sources.AtOnce, cfg.Sources.OnlyHomepage = atOnce, true
 		s, st := newTestService(t, cfg)
 		for _, u := range urls {
-			if _, err := st.AddNewsSource(u, "", time.Now()); err != nil {
+			src, err := st.AddNewsSource(u, "", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Already probed: the probe loop's homepage fetches would
+			// otherwise count as crawls running together.
+			if err := st.RecordProbe(src.Domain, time.Now().Add(-time.Minute), "", 1, time.Time{}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -390,5 +397,35 @@ func TestImportProbesSites(t *testing.T) {
 			t.Fatalf("not probed: live %+v\ndead %+v", a, b)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Picking a download costs about the same at 14,000 sites as at 100: the
+// frontier no longer looks at every site with work queued.
+func BenchmarkFrontierNext(b *testing.B) {
+	for _, sites := range []int{100, 1000, 14000} {
+		b.Run(fmt.Sprint(sites), func(b *testing.B) {
+			f := newFrontier(2, nil)
+			own := &crawlTasks{}
+			for i := range sites {
+				for k := range 3 {
+					f.submit(own, fmt.Sprintf("https://site%d.example/a%d", i, k), float64(k), func() {})
+				}
+			}
+			for b.Loop() {
+				t := f.next()
+				if t == nil {
+					b.Fatal("nothing to run")
+				}
+				f.mu.Lock()
+				h := newspaper.ThrottleHost(t.url)
+				if f.running[h]--; f.running[h] <= 0 {
+					delete(f.running, h)
+				}
+				f.active--
+				f.mu.Unlock()
+				f.submit(own, t.url, t.prio, t.run) // keep the queue's size
+			}
+		})
 	}
 }
