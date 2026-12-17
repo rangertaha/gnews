@@ -20,6 +20,7 @@ type metrics struct {
 	expired       prometheus.Counter
 	idleSkips     prometheus.Counter   // scheduled runs skipped for idleness
 	loadShare     prometheus.Gauge     // share of the configured concurrency in use (0: paused)
+	netShare      prometheus.Gauge     // the network share: downloads, probes, feed checks
 	limits        *prometheus.GaugeVec // the concurrency limits in force now, by kind
 	loadPauses    prometheus.Counter
 	panics        *prometheus.CounterVec // panics recovered, by where
@@ -56,6 +57,9 @@ func newMetrics() *metrics {
 			Namespace: "newspaper", Name: "concurrency_limit",
 			Help: "Concurrency limits in force now, as the load governor scales them: requests (downloads at once, in total), sites (sites crawled at once), feeds (feed checks at once), per_host (requests to one site at once).",
 		}, []string{"kind"}),
+		netShare: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: ns, Name: "load_net_share", Help: "Share of the configured downloads, probes, feed checks and sites at once in use: follows memory, as they wait on the network (0: paused).",
+		}),
 		loadShare: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: "newspaper", Name: "load_share",
 			Help: "Share of the configured crawls and downloads at once the load governor allows (0 while paused).",
@@ -134,7 +138,7 @@ func newMetrics() *metrics {
 	m.bodyF1 = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: ns, Name: "body_model_f1", Help: "The retrained body model's text F1 on held-out labelled pages (0 while the shipped model is used).",
 	})
-	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.saveBatch, m.expired, m.idleSkips, m.loadShare, m.limits, m.panics, m.probes, m.loadPauses, m.memAvailable, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
+	m.reg.MustRegister(m.saved, m.failures, m.retries, m.outages, m.saveBatch, m.expired, m.idleSkips, m.loadShare, m.netShare, m.limits, m.panics, m.probes, m.loadPauses, m.memAvailable, m.runs, m.overlaps, m.duration, m.running, m.lastSuccess,
 		m.matches, m.notifications, m.linkExamples, m.linkOutcomes, m.trainingKept, m.bodyF1, m.feedChecks, m.feedsFound)
 	m.engine = newEngineMetrics()
 	m.reg.MustRegister(m.engine.collectors()...)

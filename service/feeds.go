@@ -95,7 +95,7 @@ func (s *Service) CheckFeeds(ctx context.Context) (*FeedCheck, error) {
 		seen    = map[string]bool{}
 	)
 	// Feed checks at once follow the load governor, like downloads.
-	slots := s.load.gateFor(func() int { return s.load.scale(s.conf().Politeness.Concurrency) })
+	slots := s.load.gateFor(func() int { return s.load.scaleNet(s.conf().Politeness.Concurrency) })
 	var wg sync.WaitGroup
 	for i := range due {
 		f := &due[i]

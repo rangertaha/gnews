@@ -542,11 +542,17 @@ sometimes for days. The service rides it out:
 The server watches the machine it runs on and sizes its work to the room
 there is. Every 2 seconds it reads the available memory (or its cgroup's
 memory limit, in a container) and the number of tasks running on the
-machine right now, smoothed over about 10 seconds, and scales every
-concurrency limit by one share: requests in total (`politeness.workers`),
-sites crawled at once (`sources.at_once`), feed checks at once
-(`politeness.concurrency`), overdue jobs at once, and requests to one site
-at once (`politeness.per_host`, only ever down).
+machine right now, smoothed over about 10 seconds, and keeps two shares:
+
+- the **CPU share** sizes the work that uses the CPU: the stages after a
+  download (parsing, saving, stories) and overdue jobs at once;
+- the **network share** sizes the work that mostly waits on the network:
+  requests in total (`politeness.workers`), sites crawled at once
+  (`sources.at_once`), feed checks at once (`politeness.concurrency`), and
+  requests to one site at once (`politeness.per_host`, only ever down). It
+  follows memory only; when more than 256 downloaded pages wait to be
+  parsed, requests in total follow the CPU share too, so pages do not pile
+  up.
 
 - Each resource gives a factor, its target over its use: memory, the
   available memory over twice the floor (`min_free_memory_mb`); CPU, the
@@ -585,7 +591,8 @@ response time ÷ `per_host`; and healthy answers bring it back to
 
 So a server crawling all 14,000 catalogue sites can be left at the default
 concurrency: on a busy or small machine it slows itself down instead.
-`newspaper_load_share` shows the share in use (0 while paused),
+`newspaper_load_share` and `newspaper_load_net_share` show the shares in
+use (0 while paused),
 `newspaper_concurrency_limit{kind}` the limits in force now (`requests`,
 `sites`, `feeds`, `per_host`),
 `newspaper_load_pauses_total` counts pauses, and

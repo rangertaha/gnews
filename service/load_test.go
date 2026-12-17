@@ -185,10 +185,11 @@ func TestGovernorOff(t *testing.T) {
 	}
 }
 
-// Every concurrency limit follows the machine: requests in total, sites,
-// feed checks and requests per site shrink under pressure; the first three
-// grow past the configured numbers with room to spare, while a site's
-// requests at once never exceed per_host.
+// Every concurrency limit follows the machine. CPU pressure shrinks the
+// CPU share (the stages' budget) but not the network share: downloads,
+// sites, feed checks and requests per site mostly wait. Memory pressure
+// shrinks both. With room, the network limits grow past the configured
+// numbers, while a site's requests at once never exceed per_host.
 func TestLoadStepScalesEveryLimit(t *testing.T) {
 	cfg := testConfig(t, "")
 	cfg.Load = LoadLimits{MinFreeMemoryMB: 1024, MaxLoadPerCore: 1.5, MaxScale: 2}
@@ -196,32 +197,39 @@ func TestLoadStepScalesEveryLimit(t *testing.T) {
 	s, _ := newTestService(t, cfg)
 	cur := sysLoad{avail: 8 * gib, total: 16 * gib, load1: 1, cores: 4}
 	s.load.read = func() (sysLoad, bool) { return cur, true } // the loop runs only after Start
-	limits := func() (int, int, int, int) {
+	limits := func() (int, int, int, int, int) {
 		s.frontier.mu.Lock()
 		ph := s.frontier.perHost
 		s.frontier.mu.Unlock()
-		return s.load.scale(32), s.load.scale(16), s.load.scale(8), ph
+		return s.downloads(), s.load.scaleNet(16), s.load.scaleNet(8), ph, s.load.scale(32)
 	}
 
 	s.loadStep()
-	if r, si, f, ph := limits(); r != 32 || si != 16 || f != 8 || ph != 4 {
-		t.Fatalf("healthy: %d %d %d %d, want 32 16 8 4", r, si, f, ph)
+	if r, si, f, ph, cpu := limits(); r != 32 || si != 16 || f != 8 || ph != 4 || cpu != 32 {
+		t.Fatalf("healthy: %d %d %d %d %d, want 32 16 8 4 32", r, si, f, ph, cpu)
 	}
-	cur.running = 40 // far over the CPU target: every limit shrinks, to one
+	cur.running = 40 // far over the CPU target: the CPU share shrinks to one
 	for range 80 {
 		s.loadStep()
 	}
-	if r, si, f, ph := limits(); r != 1 || si != 1 || f != 1 || ph != 1 {
-		t.Errorf("busy: %d %d %d %d, want 1 1 1 1", r, si, f, ph)
+	if r, si, f, ph, cpu := limits(); r != 32 || si != 16 || f != 8 || ph != 4 || cpu != 1 {
+		t.Errorf("busy CPU: %d %d %d %d %d, want 32 16 8 4 1", r, si, f, ph, cpu)
 	}
-	cur.running = 0.5 // room again, with work waiting: grow past the config
-	s.load.waiting.Add(1)
-	defer s.load.waiting.Add(-1)
-	for range 120 {
+	cur.avail = 1536 << 20 // under twice the floor: memory shrinks both
+	for range 80 {
 		s.loadStep()
 	}
-	if r, si, f, ph := limits(); r != 64 || si != 32 || f != 16 || ph != 4 {
-		t.Errorf("room: %d %d %d %d, want 64 32 16 4 (per_host capped)", r, si, f, ph)
+	if r, si, f, ph, _ := limits(); r >= 32 || si >= 16 || f >= 8 {
+		t.Errorf("low memory: %d %d %d %d, want all under 32 16 8", r, si, f, ph)
+	}
+	cur.running, cur.avail = 0.5, 8*gib // room again, with work waiting: grow past the config
+	s.load.waiting.Add(1)
+	defer s.load.waiting.Add(-1)
+	for range 160 {
+		s.loadStep()
+	}
+	if r, si, f, ph, cpu := limits(); r != 64 || si != 32 || f != 16 || ph != 4 || cpu != 64 {
+		t.Errorf("room: %d %d %d %d %d, want 64 32 16 4 64 (per_host capped)", r, si, f, ph, cpu)
 	}
 }
 

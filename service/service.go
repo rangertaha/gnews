@@ -181,7 +181,7 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		s.tracer = tr
 	}
 	s.load = newGovernor(readSysLoad)
-	s.frontier.limit = func() int { return s.load.scale(s.conf().Politeness.Workers) }
+	s.frontier.limit = s.downloads
 	s.frontier.onPanic = func(url string, v any) { s.panicked("download", url, v) }
 	s.frontier.start(ctx, cfg.Politeness.Workers, &s.wg)
 	// The stages after a download share the CPU the governor allows.

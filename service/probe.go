@@ -43,7 +43,7 @@ func (s *Service) probeLoop(ctx context.Context) {
 	tasks := &crawlTasks{}
 	for ctx.Err() == nil {
 		c := s.conf()
-		want := max(s.load.scale(c.Politeness.Workers)/2, 8)
+		want := max(s.downloads()/2, 8)
 		mu.Lock()
 		n := len(inflight)
 		mu.Unlock()

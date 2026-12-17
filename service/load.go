@@ -185,19 +185,23 @@ func cgroupMemory(self, root string) (limit, used uint64) {
 type governor struct {
 	read func() (sysLoad, bool)
 
-	mu      sync.Mutex
-	share   float64 // 0 < share <= max_scale
-	paused  bool
-	busyCPU float64 // runnable tasks, smoothed over ~10 s (0: no reading yet)
-	ownCPU  float64 // cores this process uses, smoothed the same way (-1: no reading yet)
-	last    sysLoad
-	wake    chan struct{} // closed and replaced whenever share or paused changes
+	mu    sync.Mutex
+	share float64 // 0 < share <= max_scale
+	// netShare is the share for work that waits on the network
+	// (downloads, probes, feed checks, sites crawled at once): it follows
+	// memory only, as their CPU work runs on the stages' own budget.
+	netShare float64
+	paused   bool
+	busyCPU  float64 // runnable tasks, smoothed over ~10 s (0: no reading yet)
+	ownCPU   float64 // cores this process uses, smoothed the same way (-1: no reading yet)
+	last     sysLoad
+	wake     chan struct{} // closed and replaced whenever share or paused changes
 
 	waiting atomic.Int32 // gate holders waiting for a slot: work is held back
 }
 
 func newGovernor(read func() (sysLoad, bool)) *governor {
-	return &governor{read: read, share: 1, ownCPU: -1, wake: make(chan struct{})}
+	return &governor{read: read, share: 1, netShare: 1, ownCPU: -1, wake: make(chan struct{})}
 }
 
 // floor is the available memory below which the governor backs off.
@@ -220,9 +224,9 @@ func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
 	l, ok := g.read()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	share, wasPaused := g.share, g.paused
+	share, net, wasPaused := g.share, g.netShare, g.paused
 	if !ok || c.MinFreeMemoryMB < 0 && c.MaxLoadPerCore < 0 { // unreadable, or both limits off
-		g.share, g.paused = 1, false
+		g.share, g.netShare, g.paused = 1, 1, false
 	} else {
 		prev := g.last
 		g.last = l
@@ -230,12 +234,14 @@ func (g *governor) step(c LoadLimits, busy bool) (paused bool) {
 		if floor > 0 && l.avail < floor/2 { // critically low: pause, the one hard rule
 			g.paused = true
 			g.share = math.Max(g.share/2, 0.01)
+			g.netShare = math.Max(g.netShare/2, 0.01)
 		} else {
 			g.paused = g.paused && l.avail < floor
 			g.share = g.next(c, prev, l, floor, busy)
+			g.netShare = g.nextNet(c, l, floor, busy)
 		}
 	}
-	if g.share != share || g.paused != wasPaused {
+	if g.share != share || g.netShare != net || g.paused != wasPaused {
 		close(g.wake)
 		g.wake = make(chan struct{})
 	}
@@ -312,6 +318,45 @@ func (g *governor) next(c LoadLimits, prev, l sysLoad, floor uint64, busy bool) 
 	return g.share + (want-g.share)/5
 }
 
+// nextNet moves the network share toward what memory allows, as next does
+// for the share: the available memory over twice the floor.
+func (g *governor) nextNet(c LoadLimits, l sysLoad, floor uint64, busy bool) float64 {
+	factor := 1.0
+	if floor > 0 {
+		factor = float64(l.avail) / float64(2*floor)
+	}
+	want := g.netShare * factor
+	if !busy {
+		want = math.Min(want, math.Max(g.netShare, 1))
+		if g.netShare > 1 {
+			want = math.Min(want, 1)
+		}
+	}
+	want = math.Min(math.Max(want, 0.01), math.Max(c.MaxScale, 1))
+	if math.Abs(want-g.netShare) < 0.01*want {
+		return want
+	}
+	return g.netShare + (want-g.netShare)/5
+}
+
+// scaleNet is n scaled by the network share, or 0 while paused, rounded
+// as scale rounds.
+func (g *governor) scaleNet(n int) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return scaleBy(n, g.netShare, g.paused)
+}
+
+func scaleBy(n int, share float64, paused bool) int {
+	if paused {
+		return 0
+	}
+	if share > 1 {
+		return max(n, int(math.Floor(float64(n)*share)))
+	}
+	return max(1, int(math.Ceil(float64(n)*share)))
+}
+
 // scale is n scaled by the share, or 0 while paused. Shrunk, it rounds up
 // and is at least 1; grown, it rounds down and is at least n, so growth
 // adds a slot only once the share is enough for a whole one.
@@ -370,12 +415,13 @@ func (s *Service) loadStep() {
 	// A site's requests at once follow the share down, never above
 	// the configured number: politeness to the site does not grow
 	// with the machine's room.
-	perHost := max(min(c.Politeness.PerHost, s.load.scale(c.Politeness.PerHost)), 1)
+	perHost := max(min(c.Politeness.PerHost, s.load.scaleNet(c.Politeness.PerHost)), 1)
 	s.frontier.setPerHost(perHost)
-	s.frontier.ensure(s.load.scale(c.Politeness.Workers))
-	s.metrics.limits.WithLabelValues("requests").Set(float64(s.load.scale(c.Politeness.Workers)))
-	s.metrics.limits.WithLabelValues("sites").Set(float64(s.load.scale(c.Sources.AtOnce)))
-	s.metrics.limits.WithLabelValues("feeds").Set(float64(s.load.scale(c.Politeness.Concurrency)))
+	s.frontier.ensure(s.downloads())
+	s.metrics.limits.WithLabelValues("requests").Set(float64(s.downloads()))
+	s.metrics.limits.WithLabelValues("sites").Set(float64(s.load.scaleNet(c.Sources.AtOnce)))
+	s.metrics.limits.WithLabelValues("feeds").Set(float64(s.load.scaleNet(c.Politeness.Concurrency)))
+	s.metrics.netShare.Set(s.load.netShareNow())
 	s.metrics.limits.WithLabelValues("per_host").Set(float64(perHost))
 	s.metrics.loadShare.Set(share)
 	if paused {
@@ -443,4 +489,29 @@ func (g *gate) leave() {
 	close(g.free)
 	g.free = make(chan struct{})
 	g.mu.Unlock()
+}
+
+func (g *governor) netShareNow() float64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.paused {
+		return 0
+	}
+	return g.netShare
+}
+
+// maxParseBacklog is how many downloaded pages may wait for the extract
+// stage before downloads follow the CPU share instead of memory's.
+const maxParseBacklog = 256
+
+// downloads is how many downloads may run at once: the configured number
+// scaled by the network share, as a download mostly waits; once parsing
+// falls behind, by the CPU share, so pages do not pile up in memory.
+func (s *Service) downloads() int {
+	w := s.conf().Politeness.Workers
+	n := s.load.scaleNet(w)
+	if s.pipe.extract != nil && s.pipe.extract.Stats().Waiting > maxParseBacklog {
+		n = min(n, s.load.scale(w))
+	}
+	return n
 }

@@ -240,7 +240,7 @@ func (s *Service) crawlSources(ctx context.Context, j Job, rec *store.JobRun) {
 	busy := map[string]bool{} // being crawled by this run
 	crawled := 0
 	var wg sync.WaitGroup
-	slots := s.load.gateFor(func() int { return s.load.scale(s.conf().Sources.AtOnce) })
+	slots := s.load.gateFor(func() int { return s.load.scaleNet(s.conf().Sources.AtOnce) })
 	for ctx.Err() == nil {
 		if !slots.enter(ctx) {
 			break
