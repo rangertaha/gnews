@@ -193,7 +193,9 @@ func checkReview(t *testing.T, st *store.Store, call func(name string, args, out
 		t.Errorf("checked entity: %+v", ent)
 	}
 	found = findEntitiesOut{}
-	call("find_entities", map[string]any{"review": true}, &found)
+	if e := call("entities_to_review", map[string]any{}, &found); e != "" || len(found.Entities) == 0 {
+		t.Fatalf("entities_to_review: %s %+v", e, found)
+	}
 	for _, e := range found.Entities {
 		if e.ID == jordan {
 			t.Error("a checked entity is still listed for review")

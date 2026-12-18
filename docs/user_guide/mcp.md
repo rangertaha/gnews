@@ -71,6 +71,7 @@ tool runs.
 | `search_stories` | `search?`, `entity?`, `topic?` (IPTC code; topics under it count), `watch?` (`*` for any), `since?`, `min_sources?`, `min_sites?`, `order?` (`recent`, `sources`, `rate`, `sites`), `limit?` (default 20), `server?` | stories (groups of articles about one event) with their metrics, IPTC topics and AI summary if written; `left_out` |
 | `get_story` | `id`, `server?` | one story with its source articles, topics and the entities its articles mention most |
 | `find_entities` | `search?` (part of a name or alias; `TYPE:part` narrows), `type?`, `since?`, `limit?` (default 20), `review?` (instead, the entities most worth checking), `server?` | named entities with their type, title, description, aliases, meta and article and mention counts; pass one as `entity` to the two search tools |
+| `entities_to_review` | `type?`, `limit?` (default 20), `server?` | the same as `find_entities` with `review: true`: the entities most worth checking, with their review reasons |
 | `get_entity` | `id`, `server?` | one named entity |
 | `update_entity` | `id`, `name?` (the old one stays an alias), `type?`, `title?`, `description?`, `add_aliases?`, `remove_aliases?`, `meta?` (keys to set; `null` removes one), `server?` | the corrected entity; refused if another entity has the new name and type (merge them) |
 | `delete_entity` | `id`, `server?` | deletes an entity that is not one and its links to articles; the articles stay |

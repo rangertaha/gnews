@@ -20,6 +20,12 @@ type entityIDIn struct {
 	Server string `json:"server,omitempty" jsonschema:"the server the id came from; default: the current one"`
 }
 
+type entitiesToReviewIn struct {
+	Type   string `json:"type,omitempty" jsonschema:"PERSON, ORG, LOCATION, EVENT or MISC"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"maximum results (default 20)"`
+	Server string `json:"server,omitempty" jsonschema:"one server's name from list_servers; default: every server"`
+}
+
 type updateEntityIn struct {
 	ID            uint64         `json:"id" jsonschema:"the entity id from find_entities or get_story"`
 	Name          *string        `json:"name,omitempty" jsonschema:"new display name; the old one stays an alias"`
@@ -452,6 +458,21 @@ func (t *mcpTools) addEditTools(srv *mcp.Server) {
 		InputSchema: schemaFor[entityIDIn](func(p map[string]*jsonschema.Schema) { p["id"].Minimum = minimum(1); server(p) }),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in entityIDIn) (*mcp.CallToolResult, *namedEntityOut, error) {
 		out, err := t.getEntity(ctx, in)
+		return nil, out, err
+	})
+	mcp.AddTool(srv, &mcp.Tool{
+		Name: "entities_to_review", Title: "Entities to check",
+		Description: "List the named entities most likely to be wrong (a name saved under two types, MISC, one-word " +
+			"people), not yet checked, most mentioned first, each with its review reasons. The same as find_entities " +
+			"with review true. Fixing them is optional: update_entity, merge_entities or delete_entity.",
+		Annotations: read,
+		InputSchema: schemaFor[entitiesToReviewIn](func(p map[string]*jsonschema.Schema) {
+			p["limit"].Minimum, p["limit"].Maximum = minimum(0), ptr(500.0)
+			p["type"].Enum = types
+			server(p)
+		}),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in entitiesToReviewIn) (*mcp.CallToolResult, findEntitiesOut, error) {
+		out, err := t.findEntities(ctx, findEntitiesIn{Review: true, Type: in.Type, Limit: in.Limit, Server: in.Server})
 		return nil, out, err
 	})
 	mcp.AddTool(srv, &mcp.Tool{
