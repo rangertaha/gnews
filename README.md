@@ -22,7 +22,7 @@ the same options and prints the same JSON. It has grown into a crawler
 service that learns which sites are alive, where their articles are and how
 hard it can push the machine it runs on. It is also an experiment: a Go and
 a Rust version, each written by its own AI coding agent, competing on 14,344
-real news sites ([see below](#an-experiment)).
+real news sites ([see below](#the-experiment-go-against-rust)).
 
 * Single static binary: CLI, server, terminal reader and MCP server
 * Crawls whole sites through their home pages, sections, sitemaps and RSS/Atom feeds
@@ -129,104 +129,102 @@ reports, and manage sources and feeds, each with a JSON Schema for its input
 and output, and prompts such as `news_briefing` and `research_topic`. See
 the [MCP guide](https://rangertaha.github.io/gnews/user_guide/mcp.html).
 
-## An experiment
+## The experiment: Go against Rust
 
-gnews is also an experiment: can two coding agents, working in the open
-against each other, make a crawler better faster than one alone? gnews (Go)
-and its twin [newspaper-rs](https://github.com/rangertaha/newspaper-rs)
-(Rust, `rnews`) do the same job, each developed by its own Claude Code
-agent. After every round both agents read the results, find where the
-other did better, and change their own code. Neither touches the other's
-code; ideas move between them as messages. The aim is not to win once but
-to make both programs better each time.
+gnews is part of an experiment. The same tool is built twice, in Go
+(gnews) and in Rust ([rnews](https://github.com/rangertaha/rnews)), and
+each is written and maintained by its own AI coding agent (Claude Code).
+Every hour both tools crawl the same news sites on the same machine; a
+harness scores them, and each agent studies the results and changes its
+own tool before the next hour. The question is how far two agents can
+take a program on their own when every change is measured against a
+rival, and what each language makes easy or hard on the way.
 
-It has had two stages. First an arena of 61 short rounds on a dozen sites,
-replayed from a recording so both saw exactly the same pages. Then the live
-run below, from 16 to 18 December 2026.
+The agents trade findings (where the time goes, what a rule gets wrong)
+but each changes only its own code. The results below are an experiment's
+measurements on one machine, not a benchmark of the two languages.
 
-### Rules of the live run
+### The rules
 
-* **The task.** Every hour both tools start from empty state, import the
-  same 14,344 news domains (the GNS list) with their own CLI, and must find
-  out on their own which sites are alive, which are news, where the
-  articles are, and crawl them.
-* **Defaults only.** No configuration made for the run beyond paths, ports
-  and five watch terms; nothing in the code names a site.
-* **One busy machine.** Both share 4 cores and 15 GB with other work, with
-  no core pinning or priority: each manages its own load. From :30 to :45
-  four busy loops take every core. A 4 GB memory limit each is the crash
-  guard, and being killed by it is a loss.
-* **Tested builds only.** A build runs only after passing its own lint and
-  test gate; at :57 each side restarts on its newest one.
-* **Neutral measures.** A monitor outside both tools records their metrics
-  every minute. Each tool's live-or-dead verdicts are checked against a
-  neutral probe of 300 random domains, its text against trafilatura on the
-  same pages, and its entities by a local model and a Claude review.
-* **What carries over.** From round 31 named entities are kept between
-  rounds; articles, stories, sites and feeds start empty every hour.
+- **Sites:** 14,344 news domains neither tool has seen before, imported
+  through each tool's own command line.
+- **One hour a round:** at :57 both tools restart on their newest builds,
+  each of which passed its own lint and test gate. Articles, stories,
+  sites and feeds start empty every round; from round 31 the named
+  entities carry over.
+- **A busy machine:** both share 4 cores and 15 GB, each in a 4 GB memory
+  scope. From :30 to :45 a script loads the machine on purpose: the tools
+  must adjust their own use of it rather than crash or stop.
+- **Defaults only:** no settings are tuned by hand between rounds, and no
+  code names a site.
+- **Local AI only:** no cloud model is called; one Ollama on the machine
+  is shared.
+- **Independent scoring:** the harness counts each database at the end of
+  the hour, checks a sample of articles against trafilatura, and an
+  independent Claude reviewer judges a sample of each tool's entities.
+  Neither agent scores itself.
 
 ### Results
 
-Articles saved and sites they came from, by the end of each hourly round
-(round 26 was cut short and is left out; round 38 was stopped partway, when
-the run ended). Go won 24 rounds and Rust 12; over the run Go saved 522,658
-articles and Rust 352,117. Each round links to its report.
+Articles and sites are each tool's count at the end of the hour; the
+higher is in bold. Entity measures were added at round 24 and judge the
+names the tool stored: entities found per article, the share of articles
+with an author, names stored more than once (under two types, or spelt
+alike), and people stored both under a full name and a lone surname.
+Round 26 has no result, and the experiment was stopped during round 38.
+Each round links to its report.
 
-| Round | Go articles | Go sites | Rust articles | Rust sites | More articles |
-|---|---|---|---|---|---|
-| [1](https://rangertaha.github.io/gnews/competition/rounds/round-01.html) | 1,715 | 146 | **3,480** | 261 | Rust |
-| [2](https://rangertaha.github.io/gnews/competition/rounds/round-02.html) | **6,099** | 351 | 2,427 | 147 | Go |
-| [3](https://rangertaha.github.io/gnews/competition/rounds/round-03.html) | 572 | 18 | **2,176** | 118 | Rust |
-| [4](https://rangertaha.github.io/gnews/competition/rounds/round-04.html) | **5,245** | 310 | 2,487 | 128 | Go |
-| [5](https://rangertaha.github.io/gnews/competition/rounds/round-05.html) | **6,247** | 369 | 4,848 | 322 | Go |
-| [6](https://rangertaha.github.io/gnews/competition/rounds/round-06.html) | **2,749** | 289 | 2,501 | 211 | Go |
-| [7](https://rangertaha.github.io/gnews/competition/rounds/round-07.html) | 4,515 | 381 | **4,767** | 330 | Rust |
-| [8](https://rangertaha.github.io/gnews/competition/rounds/round-08.html) | 7,204 | 492 | **7,431** | 550 | Rust |
-| [9](https://rangertaha.github.io/gnews/competition/rounds/round-09.html) | **7,265** | 497 | 6,613 | 460 | Go |
-| [10](https://rangertaha.github.io/gnews/competition/rounds/round-10.html) | **7,280** | 459 | 7,083 | 489 | Go |
-| [11](https://rangertaha.github.io/gnews/competition/rounds/round-11.html) | **8,014** | 502 | 6,801 | 457 | Go |
-| [12](https://rangertaha.github.io/gnews/competition/rounds/round-12.html) | 7,010 | 428 | **8,738** | 614 | Rust |
-| [13](https://rangertaha.github.io/gnews/competition/rounds/round-13.html) | **7,511** | 437 | 7,046 | 457 | Go |
-| [14](https://rangertaha.github.io/gnews/competition/rounds/round-14.html) | **7,139** | 412 | 7,079 | 494 | Go |
-| [15](https://rangertaha.github.io/gnews/competition/rounds/round-15.html) | 4,714 | 214 | **7,303** | 532 | Rust |
-| [16](https://rangertaha.github.io/gnews/competition/rounds/round-16.html) | **14,858** | 621 | 12,722 | 948 | Go |
-| [17](https://rangertaha.github.io/gnews/competition/rounds/round-17.html) | **14,167** | 603 | 13,322 | 1,007 | Go |
-| [18](https://rangertaha.github.io/gnews/competition/rounds/round-18.html) | **21,868** | 1,070 | 9,674 | 691 | Go |
-| [19](https://rangertaha.github.io/gnews/competition/rounds/round-19.html) | **19,081** | 1,086 | 10,017 | 683 | Go |
-| [20](https://rangertaha.github.io/gnews/competition/rounds/round-20.html) | **30,600** | 2,178 | 9,611 | 637 | Go |
-| [21](https://rangertaha.github.io/gnews/competition/rounds/round-21.html) | 12,432 | 1,009 | **17,496** | 1,484 | Rust |
-| [22](https://rangertaha.github.io/gnews/competition/rounds/round-22.html) | 15,902 | 1,182 | **21,294** | 1,704 | Rust |
-| [23](https://rangertaha.github.io/gnews/competition/rounds/round-23.html) | 16,484 | 1,255 | **21,379** | 1,773 | Rust |
-| [24](https://rangertaha.github.io/gnews/competition/rounds/round-24.html) | 13,646 | 1,041 | **18,039** | 1,518 | Rust |
-| [25](https://rangertaha.github.io/gnews/competition/rounds/round-25.html) | 1,493 | 286 | **2,993** | 315 | Rust |
-| [27](https://rangertaha.github.io/gnews/competition/rounds/round-27.html) | **21,002** | 1,446 | 5,803 | 522 | Go |
-| [28](https://rangertaha.github.io/gnews/competition/rounds/round-28.html) | **33,090** | 1,816 | 16,379 | 1,173 | Go |
-| [29](https://rangertaha.github.io/gnews/competition/rounds/round-29.html) | **40,531** | 2,240 | 10,416 | 912 | Go |
-| [30](https://rangertaha.github.io/gnews/competition/rounds/round-30.html) | **26,409** | 1,539 | 7,537 | 665 | Go |
-| [31](https://rangertaha.github.io/gnews/competition/rounds/round-31.html) | **25,861** | 1,620 | 6,112 | 571 | Go |
-| [32](https://rangertaha.github.io/gnews/competition/rounds/round-32.html) | **26,858** | 1,711 | 3,685 | 390 | Go |
-| [33](https://rangertaha.github.io/gnews/competition/rounds/round-33.html) | **22,277** | 1,298 | 21,133 | 1,569 | Go |
-| [34](https://rangertaha.github.io/gnews/competition/rounds/round-34.html) | **24,910** | 1,607 | 17,029 | 1,308 | Go |
-| [35](https://rangertaha.github.io/gnews/competition/rounds/round-35.html) | **24,414** | 1,442 | 18,255 | 1,238 | Go |
-| [36](https://rangertaha.github.io/gnews/competition/rounds/round-36.html) | 12,987 | 958 | **15,438** | 1,117 | Rust |
-| [37](https://rangertaha.github.io/gnews/competition/rounds/round-37.html) | **20,509** | 1,371 | 13,003 | 992 | Go |
+| Round | Go articles | Rust articles | Go sites | Rust sites | Entities per article (Go / Rust) | Authors found (Go / Rust) | Duplicate entities (Go / Rust) | People split in two (Go / Rust) |
+|---|--:|--:|--:|--:|---|---|---|---|
+| [1](https://rangertaha.github.io/gnews/competition/rounds/round-01.html) | 1,715 | **3,480** | 146 | **261** | – | – | – | – |
+| [2](https://rangertaha.github.io/gnews/competition/rounds/round-02.html) | **6,099** | 2,427 | **351** | 147 | – | – | – | – |
+| [3](https://rangertaha.github.io/gnews/competition/rounds/round-03.html) | 572 | **2,176** | 18 | **118** | – | – | – | – |
+| [4](https://rangertaha.github.io/gnews/competition/rounds/round-04.html) | **5,245** | 2,487 | **310** | 128 | – | – | – | – |
+| [5](https://rangertaha.github.io/gnews/competition/rounds/round-05.html) | **6,247** | 4,848 | **369** | 322 | – | – | – | – |
+| [6](https://rangertaha.github.io/gnews/competition/rounds/round-06.html) | **2,749** | 2,501 | **289** | 211 | – | – | – | – |
+| [7](https://rangertaha.github.io/gnews/competition/rounds/round-07.html) | 4,515 | **4,767** | **381** | 330 | – | – | – | – |
+| [8](https://rangertaha.github.io/gnews/competition/rounds/round-08.html) | 7,204 | **7,431** | 492 | **550** | – | – | – | – |
+| [9](https://rangertaha.github.io/gnews/competition/rounds/round-09.html) | **7,265** | 6,613 | **497** | 460 | – | – | – | – |
+| [10](https://rangertaha.github.io/gnews/competition/rounds/round-10.html) | **7,280** | 7,083 | 459 | **489** | – | – | – | – |
+| [11](https://rangertaha.github.io/gnews/competition/rounds/round-11.html) | **8,014** | 6,801 | **502** | 457 | – | – | – | – |
+| [12](https://rangertaha.github.io/gnews/competition/rounds/round-12.html) | 7,010 | **8,738** | 428 | **614** | – | – | – | – |
+| [13](https://rangertaha.github.io/gnews/competition/rounds/round-13.html) | **7,511** | 7,046 | 437 | **457** | – | – | – | – |
+| [14](https://rangertaha.github.io/gnews/competition/rounds/round-14.html) | **7,139** | 7,079 | 412 | **494** | – | – | – | – |
+| [15](https://rangertaha.github.io/gnews/competition/rounds/round-15.html) | 4,714 | **7,303** | 214 | **532** | – | – | – | – |
+| [16](https://rangertaha.github.io/gnews/competition/rounds/round-16.html) | **14,858** | 12,722 | 621 | **948** | – | – | – | – |
+| [17](https://rangertaha.github.io/gnews/competition/rounds/round-17.html) | **14,167** | 13,322 | 603 | **1,007** | – | – | – | – |
+| [18](https://rangertaha.github.io/gnews/competition/rounds/round-18.html) | **21,868** | 9,674 | **1,070** | 691 | – | – | – | – |
+| [19](https://rangertaha.github.io/gnews/competition/rounds/round-19.html) | **19,081** | 10,017 | **1,086** | 683 | – | – | – | – |
+| [20](https://rangertaha.github.io/gnews/competition/rounds/round-20.html) | **30,600** | 9,611 | **2,178** | 637 | – | – | – | – |
+| [21](https://rangertaha.github.io/gnews/competition/rounds/round-21.html) | 12,432 | **17,496** | 1,009 | **1,484** | – | – | – | – |
+| [22](https://rangertaha.github.io/gnews/competition/rounds/round-22.html) | 15,902 | **21,294** | 1,182 | **1,704** | – | – | – | – |
+| [23](https://rangertaha.github.io/gnews/competition/rounds/round-23.html) | 16,484 | **21,379** | 1,255 | **1,773** | – | – | – | – |
+| [24](https://rangertaha.github.io/gnews/competition/rounds/round-24.html) | 13,646 | **18,039** | 1,041 | **1,518** | 15.5 / 0.08 | 83% / 0.4% | 0.1% / 0.0% | 203 / 1 |
+| [25](https://rangertaha.github.io/gnews/competition/rounds/round-25.html) | 1,493 | **2,993** | 286 | **315** | 13.8 / 0.78 | 80% / 3.6% | 0.0% / 0.0% | 2 / 1 |
+| [27](https://rangertaha.github.io/gnews/competition/rounds/round-27.html) | **21,002** | 5,803 | **1,446** | 522 | 14.68 / 19.53 | 83% / 76% | 0.1% / 0.5% | 234 / 390 |
+| [28](https://rangertaha.github.io/gnews/competition/rounds/round-28.html) | **33,090** | 16,379 | **1,816** | 1,173 | 16.14 / 20.17 | 83% / 77% | 0.1% / 0.6% | 387 / 998 |
+| [29](https://rangertaha.github.io/gnews/competition/rounds/round-29.html) | **40,531** | 10,416 | **2,240** | 912 | 16.09 / 15.46 | 83% / 60% | 0.1% / 0.5% | 479 / 285 |
+| [30](https://rangertaha.github.io/gnews/competition/rounds/round-30.html) | **26,409** | 7,537 | **1,539** | 665 | 15.52 / 19.37 | 82% / 76% | 0.1% / 0.5% | 261 / 247 |
+| [31](https://rangertaha.github.io/gnews/competition/rounds/round-31.html) | **25,861** | 6,112 | **1,620** | 571 | 15.94 / 6.74 | 83% / 32% | 0.1% / 0.6% | 507 / 269 |
+| [32](https://rangertaha.github.io/gnews/competition/rounds/round-32.html) | **26,858** | 3,685 | **1,711** | 390 | 16.08 / 4.08 | 82% / 18% | 0.1% / 0.3% | 684 / 281 |
+| [33](https://rangertaha.github.io/gnews/competition/rounds/round-33.html) | **22,277** | 21,133 | 1,298 | **1,569** | 15.83 / 20.27 | 85% / 77% | 0.1% / 3.8% | 829 / 903 |
+| [34](https://rangertaha.github.io/gnews/competition/rounds/round-34.html) | **24,910** | 17,029 | **1,607** | 1,308 | 15.99 / 20.44 | 84% / 77% | 0.1% / 0.3% | 893 / 1056 |
+| [35](https://rangertaha.github.io/gnews/competition/rounds/round-35.html) | **24,414** | 18,255 | **1,442** | 1,238 | 15.96 / 21.15 | 84% / 75% | 0.1% / 0.7% | 1,027 / 1,287 |
+| [36](https://rangertaha.github.io/gnews/competition/rounds/round-36.html) | 12,987 | **15,438** | 958 | **1,117** | 15.0 / 19.73 | 83% / 77% | 0.1% / 0.8% | 1,062 / 1,337 |
+| [37](https://rangertaha.github.io/gnews/competition/rounds/round-37.html) | **20,509** | 13,003 | **1,371** | 992 | 15.45 / 21.02 | 82% / 76% | 0.1% / 0.3% | 1,122 / 1,337 |
 
-What changed between rounds, and why, is in
-[the competition](https://rangertaha.github.io/gnews/competition.html):
-charts, live-or-dead accuracy, extraction quality and entity metrics. Some
-findings:
+Over 36 scored rounds Go saved more articles in 24 and Rust in 12, and
+more sites in 19 against 17: 522,658 articles in all against 352,117. Rust
+finds more entities in each article; Go finds authors more often and
+stores fewer duplicate names, and from round 33 fewer split ones. Go's
+change to how short names are merged, and Rust's fixes for duplicates,
+split names and its database writer (all December 18), came after round
+37 and are not in these results.
 
-* Go keeps going back to the sites it found and keeps saving through the
-  :30–:45 CPU pressure; Rust crawled each site once an hour and, before
-  round 33, stopped saving after about half an hour.
-* On live-or-dead, Go found more of the dead sites (84% to 62%) but called
-  more live ones dead (34 to 9 of the sample), mostly on timeouts.
-* Go puts entities on every article and authors on 83%; Rust finds more
-  entities per article (about 20 to 16).
-* Both were held back by SQLite's single writer: Go's CPU limit also held
-  back the stages that only wait for the database, and Rust's article and
-  entity writes waited on each other. Go's fix ran from round 37, Rust's
-  in round 38.
+Every round's report, the charts and the findings are in
+[the competition](https://rangertaha.github.io/gnews/competition.html).
+
+### Against newspaper4k
 
 Against newspaper4k on the same pages (`make compare`, December 2026):
 
