@@ -36,8 +36,8 @@ $ gnews mcp --http localhost:8080          # endpoint http://localhost:8080/
 | Option | Default | Meaning |
 |---|---|---|
 | `--http ADDR` | | serve HTTP instead of stdio |
-| `--server NAME` | `NEWSPAPER_SERVER` | the default server for saving, collecting and jobs (default: the first in `client.yaml`) |
-| `--client-config FILE` | `NEWSPAPER_CLIENT_CONFIG` | client configuration (default: `client.yaml` in the user config directory) |
+| `--server NAME` | `GNEWS_SERVER` | the default server for saving, collecting and jobs (default: the first in `client.yaml`) |
+| `--client-config FILE` | `GNEWS_CLIENT_CONFIG` | client configuration (default: `client.yaml` in the user config directory) |
 | `--threads N` | 8 | parallel downloads per call |
 | `--allow-file-urls` | off | let tools read `file://` URLs; off so a prompt cannot make the agent read local files |
 | network options | | `--proxy`, `-ua`, `--cookies`, `-H`, … as for the CLI |

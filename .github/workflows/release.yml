@@ -1,15 +1,31 @@
 name: Release
 
+# A version tag (pushed by hand) runs CI, then builds the binaries for
+# Linux, macOS and Windows, the .deb and .rpm packages (with the gnews
+# systemd service) and checksums, and publishes them as a GitHub Release.
+# Nothing is published unless CI passes.
+
 on:
   push:
     tags: ['v*.*.*']
 
 permissions:
-  contents: write # create the release and upload assets
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   goreleaser:
+    needs: ci
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the release and upload assets
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -18,8 +34,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Test
-        run: go test ./...
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser

@@ -69,7 +69,7 @@ func TestPool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NEWSPAPER_SERVER", "")
+	t.Setenv("GNEWS_SERVER", "")
 	p := client.NewPool(cfg)
 	defer p.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

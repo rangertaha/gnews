@@ -36,9 +36,9 @@ func TestServeCheck(t *testing.T) {
 	// First run: the configuration is created, and it checks out.
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
-	t.Setenv("NEWSPAPER_CONFIG", "")
+	t.Setenv("GNEWS_CONFIG", "")
 	t.Setenv("CONFIGURATION_DIRECTORY", "")
-	created := filepath.Join(home, "newspaper", "service.yaml")
+	created := filepath.Join(home, "gnews", "service.yaml")
 	if _, err := os.Stat("/etc/newspaper/service.yaml"); err != nil && os.Geteuid() != 0 {
 		r := runCLI(t, "", "serve", "--check")
 		mustOK(t, r)
@@ -84,11 +84,11 @@ func TestDBDefaultsToDataDir(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	t.Setenv("STATE_DIRECTORY", "")
-	t.Setenv("NEWSPAPER_DB", "")
-	if r := runCLI(t, "", "db", "stats"); r.code != exitUsage || !strings.Contains(r.stderr, filepath.Join(data, "newspaper", "news.db")) {
+	t.Setenv("GNEWS_DB", "")
+	if r := runCLI(t, "", "db", "stats"); r.code != exitUsage || !strings.Contains(r.stderr, filepath.Join(data, "gnews", "news.db")) {
 		t.Errorf("missing default db: %d %s", r.code, r.stderr)
 	}
-	st, err := store.Open(filepath.Join(data, "newspaper", "news.db"))
+	st, err := store.Open(filepath.Join(data, "gnews", "news.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestDBDefaultsToDataDir(t *testing.T) {
 }
 
 func TestTUIFlags(t *testing.T) {
-	t.Setenv("NEWSPAPER_CLIENT_CONFIG", filepath.Join(t.TempDir(), "client.yaml"))
+	t.Setenv("GNEWS_CLIENT_CONFIG", filepath.Join(t.TempDir(), "client.yaml"))
 	sock := "unix:" + filepath.Join(t.TempDir(), "none.sock")
 	if r := runCLI(t, "", "tui", "--server", sock); r.code != exitRuntime || !strings.Contains(r.stderr, "server "+sock) {
 		t.Errorf("no server: %d %s", r.code, r.stderr)

@@ -12,7 +12,7 @@
 //	if err != nil {
 //		return err
 //	}
-//	srv, err := cfg.Server("") // the default: $NEWSPAPER_SERVER, else the first
+//	srv, err := cfg.Server("") // the default: $GNEWS_SERVER, else the first
 //	if err != nil {
 //		return err
 //	}

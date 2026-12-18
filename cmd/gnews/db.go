@@ -238,10 +238,10 @@ func requireStore(cmd *cli.Command) (*store.Store, error) {
 	}
 	path, err := paths.DefaultDB()
 	if err != nil {
-		return nil, usagef("no database: pass --db PATH or set NEWSPAPER_DB")
+		return nil, usagef("no database: pass --db PATH or set GNEWS_DB")
 	}
 	if _, err := os.Stat(path); err != nil {
-		return nil, usagef("no database at %s: pass --db PATH or set NEWSPAPER_DB", path)
+		return nil, usagef("no database at %s: pass --db PATH or set GNEWS_DB", path)
 	}
 	st, err := store.Open(path)
 	if err != nil {

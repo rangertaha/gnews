@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rangertaha/gnews/internal/paths"
+
 	"github.com/urfave/cli/v3"
 
 	"github.com/rangertaha/gnews/client"
@@ -21,7 +23,7 @@ import (
 // serverFlags choose the server a command talks to.
 func serverFlags() []cli.Flag {
 	return []cli.Flag{
-		&cli.StringFlag{Name: "server", Aliases: []string{"s"}, Sources: cli.EnvVars("NEWSPAPER_SERVER"),
+		&cli.StringFlag{Name: "server", Aliases: []string{"s"}, Sources: cli.EnvVars(paths.EnvServer),
 			Usage: "the server's `NAME` in client.yaml, or its URL (default: the first)"},
 		&cli.StringFlag{Name: "client-config", Sources: cli.EnvVars(client.EnvConfig),
 			Usage: "client configuration `FILE` (default: client.yaml in the user config directory)"},

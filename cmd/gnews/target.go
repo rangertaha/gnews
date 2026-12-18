@@ -16,6 +16,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/rangertaha/gnews/internal/paths"
+
 	"github.com/urfave/cli/v3"
 
 	newspaper "github.com/rangertaha/gnews"
@@ -359,11 +361,7 @@ func topicInfo(code string, score float32, articles int) topicScore {
 // file in the user cache dir; the first run embeds them (about a thousand
 // short texts) and writes it.
 func iptcVectors(ctx context.Context, c *ollama.Client, model string) (map[string][]float32, error) {
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		dir = os.TempDir()
-	}
-	file := filepath.Join(dir, "newspaper", "iptc-"+iptc.Released()+"-"+strings.NewReplacer("/", "_", ":", "_").Replace(model)+".json")
+	file := filepath.Join(paths.CacheDir(), "iptc-"+iptc.Released()+"-"+strings.NewReplacer("/", "_", ":", "_").Replace(model)+".json")
 	if b, err := os.ReadFile(file); err == nil {
 		var have map[string][]float32
 		if json.Unmarshal(b, &have) == nil && len(have) == len(iptc.Topics()) {

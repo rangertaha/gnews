@@ -2,7 +2,7 @@ name: docker
 
 # Builds the container image for linux/amd64 and linux/arm64 and pushes it to
 # Docker Hub (rangertaha/gnews) on version tags, with an SBOM and build
-# provenance attached. Pull requests that touch the image only build it.
+# provenance attached.
 #
 # Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (an
 # access token with read/write scope).
@@ -10,8 +10,6 @@ name: docker
 on:
   push:
     tags: ['v*.*.*']
-  pull_request:
-    paths: [Dockerfile, .dockerignore, .github/workflows/docker.yml, go.mod, go.sum]
   workflow_dispatch:
 
 permissions:

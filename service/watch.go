@@ -76,8 +76,9 @@ type Notify struct {
 	// Windows).
 	Desktop *bool `yaml:"desktop"`
 	// Command is run for each notification, without a shell, with
-	// NEWSPAPER_WATCH, NEWSPAPER_TITLE, NEWSPAPER_BODY, NEWSPAPER_URL and
-	// NEWSPAPER_COUNT in its environment, e.g. [curl, -d, "$NEWSPAPER_BODY",
+	// GNEWS_WATCH, GNEWS_TITLE, GNEWS_BODY, GNEWS_URL and GNEWS_COUNT in its
+	// environment (also under their names before 1.0, NEWSPAPER_*), e.g.
+	// [curl, -d, "$GNEWS_BODY",
 	// ntfy.sh/mytopic] run through sh -c.
 	Command []string `yaml:"command"`
 	// MaxPerHour caps the notifications sent in an hour (default 30); the
@@ -463,8 +464,11 @@ func (s *Service) notify(n Notification) {
 		ctx, cancel := context.WithTimeout(s.runCtx, 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, s.conf().Notify.Command[0], s.conf().Notify.Command[1:]...)
-		cmd.Env = append(os.Environ(), "NEWSPAPER_WATCH="+n.Watch, "NEWSPAPER_TITLE="+n.Title, "NEWSPAPER_BODY="+n.Body,
-			"NEWSPAPER_URL="+n.URL, fmt.Sprintf("NEWSPAPER_COUNT=%d", n.Count))
+		cmd.Env = os.Environ()
+		for _, pre := range []string{"GNEWS_", "NEWSPAPER_"} { // NEWSPAPER_ for hooks written before 1.0
+			cmd.Env = append(cmd.Env, pre+"WATCH="+n.Watch, pre+"TITLE="+n.Title, pre+"BODY="+n.Body,
+				pre+"URL="+n.URL, fmt.Sprintf("%sCOUNT=%d", pre, n.Count))
+		}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			s.metrics.notifications.WithLabelValues("command", "error").Inc()
 			s.log.Warn("notify command failed", "err", err, "output", strings.TrimSpace(string(out)))

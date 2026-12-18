@@ -505,7 +505,7 @@ func TestSourcesCommands(t *testing.T) {
 	if err := os.WriteFile(conf, []byte("servers: [{name: home, url: '"+url+"'}]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NEWSPAPER_CLIENT_CONFIG", conf)
+	t.Setenv("GNEWS_CLIENT_CONFIG", conf)
 
 	mustOK(t, runCLI(t, "", "sources", "add", "https://www.citypaper.example/"))
 	r := runCLI(t, "", "sources")

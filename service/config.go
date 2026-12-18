@@ -32,7 +32,7 @@ type Config struct {
 	// client that can reach it can read and change the articles.
 	Listen string `yaml:"listen"`
 	// Database is the SQLite file articles are saved in. The --db flag and
-	// NEWSPAPER_DB override it.
+	// GNEWS_DB override it.
 	Database string `yaml:"database"`
 	// MCP also serves the MCP endpoint at /mcp.
 	MCP bool `yaml:"mcp"`

@@ -17,16 +17,16 @@ func TestDataDir(t *testing.T) {
 	}
 	t.Setenv("STATE_DIRECTORY", "")
 	t.Setenv("XDG_DATA_HOME", "/xdg/data")
-	if d, _ := DataDir(); d != "/xdg/data/newspaper" {
+	if d, _ := DataDir(); d != "/xdg/data/gnews" {
 		t.Errorf("XDG_DATA_HOME: %s", d)
 	}
 	t.Setenv("XDG_DATA_HOME", "relative/ignored")
 	t.Setenv("HOME", "/home/u")
-	if d, _ := DataDir(); d != "/home/u/.local/share/newspaper" {
+	if d, _ := DataDir(); d != "/home/u/.local/share/gnews" {
 		t.Errorf("default: %s", d)
 	}
-	t.Setenv("STATE_DIRECTORY", "/var/lib/newspaper:/var/lib/other")
-	if p, _ := DefaultDB(); p != "/var/lib/newspaper/news.db" {
+	t.Setenv("STATE_DIRECTORY", "/var/lib/gnews:/var/lib/other")
+	if p, _ := DefaultDB(); p != "/var/lib/gnews/news.db" {
 		t.Errorf("systemd: %s", p)
 	}
 }
@@ -47,7 +47,7 @@ func TestFindConfig(t *testing.T) {
 	}
 	t.Setenv(EnvConfig, "")
 	t.Setenv("CONFIGURATION_DIRECTORY", "")
-	user := filepath.Join(dir, "newspaper", "service.yaml")
+	user := filepath.Join(dir, "gnews", "service.yaml")
 	if _, err := os.Stat(SystemConfigFile); err != nil {
 		create, tried, err := FindConfig("")
 		if !errors.Is(err, fs.ErrNotExist) || len(tried) != 2 || tried[0] != user {
@@ -78,18 +78,18 @@ func TestFindConfig(t *testing.T) {
 }
 
 func TestDefaultSocket(t *testing.T) {
-	t.Setenv("RUNTIME_DIRECTORY", "/run/newspaper")
-	if got, _ := DefaultSocket(); got != filepath.Join("/run/newspaper", "newspaper.sock") {
+	t.Setenv("RUNTIME_DIRECTORY", "/run/gnews")
+	if got, _ := DefaultSocket(); got != filepath.Join("/run/gnews", "gnews.sock") {
 		t.Errorf("systemd: %s", got)
 	}
 	t.Setenv("RUNTIME_DIRECTORY", "")
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-	if got, _ := DefaultSocket(); got != filepath.Join("/run/user/1000", "newspaper", "newspaper.sock") {
+	if got, _ := DefaultSocket(); got != filepath.Join("/run/user/1000", "gnews", "gnews.sock") {
 		t.Errorf("XDG: %s", got)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", "relative")
-	t.Setenv("STATE_DIRECTORY", "/var/lib/newspaper")
-	if got, _ := DefaultSocket(); got != filepath.Join("/var/lib/newspaper", "newspaper.sock") {
+	t.Setenv("STATE_DIRECTORY", "/var/lib/gnews")
+	if got, _ := DefaultSocket(); got != filepath.Join("/var/lib/gnews", "gnews.sock") {
 		t.Errorf("fallback: %s", got)
 	}
 }

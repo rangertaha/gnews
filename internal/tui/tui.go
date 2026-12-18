@@ -1180,7 +1180,7 @@ func (m *Model) View() tea.View {
 	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, m.headerView(), body, m.statusView(), m.keysView()))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
-	v.WindowTitle = "newspaper"
+	v.WindowTitle = "gnews"
 	return v
 }
 

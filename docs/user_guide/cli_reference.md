@@ -98,7 +98,7 @@ The JSON fields are: `url`, `read_more_link`, `language`, `title`, `top_image`,
 |---|---|---|
 | `--extractor` | `learned` | body extractor: `learned` (the density heuristic plus a trained body model), `density` (newspaper's heuristic) or `hmm` (see [HMM](../internals/hmm.md)) |
 | `--max-summary-sent N` | `5` | sentences in the summary |
-| `--db PATH` | | also save the articles in a SQLite database (`NEWSPAPER_DB`) |
+| `--db PATH` | | also save the articles in a SQLite database (`GNEWS_DB`) |
 
 ## Commands
 

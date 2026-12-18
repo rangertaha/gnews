@@ -363,7 +363,7 @@ func mcpPoolSession(t *testing.T, cfgYAML string) *mcp.ClientSession {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NEWSPAPER_SERVER", "")
+	t.Setenv("GNEWS_SERVER", "")
 	pool := client.NewPool(cfg)
 	t.Cleanup(func() { _ = pool.Close() })
 	ctx := context.Background()

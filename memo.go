@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/rangertaha/gnews/internal/paths"
 )
 
 // Article memoization: each Source remembers the article URLs it has already
@@ -16,15 +18,13 @@ import (
 
 var memoMu sync.Mutex
 
-// cacheDir is Config.CacheDir, or <user cache dir>/newspaper.
+// cacheDir is Config.CacheDir, or the standard cache directory
+// (paths.CacheDir).
 func cacheDir(cfg *Config) string {
 	if cfg.CacheDir != "" {
 		return cfg.CacheDir
 	}
-	if d, err := os.UserCacheDir(); err == nil {
-		return filepath.Join(d, "newspaper")
-	}
-	return filepath.Join(os.TempDir(), "newspaper")
+	return paths.CacheDir()
 }
 
 func memoFile(cfg *Config, domain string) string {

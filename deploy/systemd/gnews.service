@@ -1,16 +1,19 @@
-# systemd unit for gnews server.
+# systemd unit for gnews server. The .deb and .rpm packages install it as
+# /usr/lib/systemd/system/gnews.service and enable and start it. Without
+# them:
 #
-#   sudo install -Dm644 deploy/systemd/newspaper.service /etc/systemd/system/newspaper.service
-#   sudo systemctl daemon-reload && sudo systemctl enable --now newspaper
+#   sudo install -Dm755 gnews /usr/bin/gnews
+#   sudo install -Dm644 deploy/systemd/gnews.service /etc/systemd/system/gnews.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now gnews
 #
-# The first start writes a default /etc/newspaper/service.yaml; edit it and
-# restart. The database is kept in /var/lib/newspaper (StateDirectory), the
-# download cache in /var/cache/newspaper (CacheDirectory). Local clients of
-# every user connect to /run/newspaper/newspaper.sock (RuntimeDirectory),
+# The first start writes a default /etc/gnews/service.yaml; edit it and
+# restart. The database is kept in /var/lib/gnews (StateDirectory), the
+# download cache in /var/cache/gnews (CacheDirectory). Local clients of
+# every user connect to /run/gnews/gnews.sock (RuntimeDirectory),
 # which gnews tui finds by itself.
 
 [Unit]
-Description=newspaper news crawler and API
+Description=gnews news crawler and API
 Documentation=https://rangertaha.github.io/gnews/user_guide/service.html
 After=network-online.target
 Wants=network-online.target
@@ -18,18 +21,18 @@ Wants=network-online.target
 [Service]
 Type=exec
 # "+" runs as root: the service itself cannot write /etc.
-ExecStartPre=+/usr/bin/gnews server --config /etc/newspaper/service.yaml --init
+ExecStartPre=+/usr/bin/gnews server --config /etc/gnews/service.yaml --init
 ExecStart=/usr/bin/gnews server --config ${CONFIGURATION_DIRECTORY}/service.yaml --log-format json
-EnvironmentFile=-/etc/newspaper/env
+EnvironmentFile=-/etc/gnews/env
 Restart=on-failure
 RestartSec=10s
 TimeoutStopSec=45s
 
 DynamicUser=yes
-ConfigurationDirectory=newspaper
-StateDirectory=newspaper
-CacheDirectory=newspaper
-RuntimeDirectory=newspaper
+ConfigurationDirectory=gnews
+StateDirectory=gnews
+CacheDirectory=gnews
+RuntimeDirectory=gnews
 RuntimeDirectoryMode=0755
 Environment=XDG_CACHE_HOME=%C
 

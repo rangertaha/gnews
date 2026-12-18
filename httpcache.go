@@ -17,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/rangertaha/gnews/internal/paths"
 )
 
 // cacheTransport is an on-disk HTTP cache in front of the fetcher: a GET
@@ -63,11 +65,7 @@ func newCacheTransport(next http.RoundTripper, cfg *Config) http.RoundTripper {
 	if dir == "" {
 		base := cfg.CacheDir
 		if base == "" {
-			ucd, err := os.UserCacheDir()
-			if err != nil {
-				return next
-			}
-			base = filepath.Join(ucd, "newspaper")
+			base = paths.CacheDir()
 		}
 		dir = filepath.Join(base, "http")
 	}

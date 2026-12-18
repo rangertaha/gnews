@@ -1,11 +1,11 @@
-# /etc/newspaper/service.yaml: the newspaper service configuration.
+# /etc/gnews/service.yaml: the gnews service configuration.
 # gnews server writes a commented default here on first run; this is a
 # fuller example. ${VAR} is replaced by the environment variable.
 # Check it with: gnews server --check
 
 # Local clients (gnews tui, gnews mcp) connect to this Unix socket
 # with gRPC; every user on the machine may. Default shown.
-# socket: /run/newspaper/newspaper.sock
+# socket: /run/gnews/gnews.sock
 
 # The public API: HTTP with JSON bodies, plus /healthz, /readyz and /metrics.
 # There is no authentication: listen on 0.0.0.0 only on a network you trust.

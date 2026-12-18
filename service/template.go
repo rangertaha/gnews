@@ -13,13 +13,13 @@ import (
 // DefaultConfig is the service configuration written on first run: every
 // setting at its default, commented, and no jobs, so the service starts and
 // serves clients until jobs are added.
-const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by the environment
+const DefaultConfig = `# gnews service configuration. ${VAR} is replaced by the environment
 # variable. Check it with: gnews server --check
 # Every setting below is at its default; uncomment to change it.
 
 # Local clients (gnews tui, gnews mcp) connect to this Unix socket
 # with gRPC. Every user on the machine may connect. "off" for none.
-# socket: /run/newspaper/newspaper.sock
+# socket: /run/gnews/gnews.sock
 
 # The public API: HTTP with JSON bodies, plus /healthz, /readyz and
 # /metrics. There is no authentication: use 0.0.0.0:8080 only on a network
@@ -31,7 +31,7 @@ const DefaultConfig = `# newspaper service configuration. ${VAR} is replaced by 
 # pprof: false       # Go profiles at /debug/pprof/ on the listener
 
 # The SQLite database (default: news.db in the data directory).
-# database: /var/lib/newspaper/news.db
+# database: /var/lib/gnews/news.db
 
 # Time zone for the schedules (default: the local zone).
 # timezone: UTC

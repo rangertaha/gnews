@@ -41,11 +41,12 @@ the usual locations on macOS and Windows.
 
 | What | Where (first match wins) |
 |---|---|
-| Service configuration | `--config FILE`; `$NEWSPAPER_CONFIG`; `$CONFIGURATION_DIRECTORY/service.yaml` under systemd; `$XDG_CONFIG_HOME/newspaper/service.yaml` (`~/.config/newspaper/service.yaml`); `/etc/newspaper/service.yaml`. macOS: `~/Library/Application Support/newspaper/service.yaml`; Windows: `%AppData%\newspaper\service.yaml`. Created with the defaults when none exists: under systemd or for root in `/etc/newspaper`, else in your config directory |
-| Client configuration | `client.yaml` in your config directory (`~/.config/newspaper/client.yaml`), or `$NEWSPAPER_CLIENT_CONFIG`: the servers [`gnews tui`](tui.md) and [`gnews mcp`](mcp.md) read from. Created on first use |
-| Database | `--db PATH`; `$NEWSPAPER_DB`; `database:` in the configuration; `$STATE_DIRECTORY/news.db` under systemd (`/var/lib/newspaper`); `$XDG_DATA_HOME/newspaper/news.db` (`~/.local/share/newspaper/news.db`). macOS: `~/Library/Application Support/newspaper/news.db`; Windows: `%LocalAppData%\newspaper\news.db` |
-| Download cache | `$XDG_CACHE_HOME/newspaper` (`~/.cache/newspaper`) |
-| Local socket | `socket:` or `--socket`; `$RUNTIME_DIRECTORY/newspaper.sock` under systemd (`/run/newspaper/newspaper.sock`); `$XDG_RUNTIME_DIR/newspaper/newspaper.sock`; `newspaper.sock` in the data directory |
+| Service configuration | `--config FILE`; `$GNEWS_CONFIG`; `$CONFIGURATION_DIRECTORY/service.yaml` under systemd; `$XDG_CONFIG_HOME/gnews/service.yaml` (`~/.config/gnews/service.yaml`); `/etc/gnews/service.yaml`. macOS: `~/Library/Application Support/newspaper/service.yaml`; Windows: `%AppData%\newspaper\service.yaml`. Created with the defaults when none exists: under systemd or for root in `/etc/gnews`, else in your config directory |
+| Client configuration | `client.yaml` in your config directory (`~/.config/gnews/client.yaml`), or `$GNEWS_CLIENT_CONFIG`: the servers [`gnews tui`](tui.md) and [`gnews mcp`](mcp.md) read from. Created on first use |
+| Database | `--db PATH`; `$GNEWS_DB`; `database:` in the configuration; `$STATE_DIRECTORY/news.db` under systemd (`/var/lib/gnews`); `$XDG_DATA_HOME/gnews/news.db` (`~/.local/share/gnews/news.db`). macOS: `~/Library/Application Support/newspaper/news.db`; Windows: `%LocalAppData%\newspaper\news.db` |
+| Article texts | `articles` beside the default database (`~/.local/share/gnews/articles`, `/var/lib/gnews/articles` under systemd); `<name>-articles` beside any other |
+| Download cache | `$CACHE_DIRECTORY` under systemd (`/var/cache/gnews`); `$XDG_CACHE_HOME/gnews` (`~/.cache/gnews`) |
+| Local socket | `socket:` or `--socket`; `$RUNTIME_DIRECTORY/gnews.sock` under systemd (`/run/gnews/gnews.sock`); `$XDG_RUNTIME_DIR/gnews/gnews.sock`; `gnews.sock` in the data directory |
 
 The `db` commands use the same default database, so `gnews db list` reads
 what the service saved without `--db`.
@@ -59,11 +60,11 @@ Check a file without starting anything:
 
 ```console
 $ gnews server --check
-/home/me/.config/newspaper/service.yaml: OK, 4 jobs
+/home/me/.config/gnews/service.yaml: OK, 4 jobs
 ```
 
 ```yaml
-socket: /run/newspaper/newspaper.sock # local clients, gRPC (default: see Files; "off" for none)
+socket: /run/gnews/gnews.sock # local clients, gRPC (default: see Files; "off" for none)
 listen: localhost:8080            # public API, HTTP with JSON (default; "off" for none)
 mcp: true                         # also serve MCP at /mcp
 timezone: UTC                     # for the schedules (default: local)
@@ -334,15 +335,15 @@ watches:
 notify:
   enabled: true        # default false: matches are recorded, nothing is sent
   desktop: true        # default: when a desktop session is reachable
-  command: [sh, -c, 'curl -s -d "$NEWSPAPER_BODY" ntfy.sh/my-news']
+  command: [sh, -c, 'curl -s -d "$GNEWS_BODY" ntfy.sh/my-news']
   max_per_hour: 30     # past it, matches are recorded but not notified
 ```
 
 Notifications are off until `notify.enabled` is true. Then they are sent
 after each run, one per watch ("heat-pumps, 3 new
 articles" and the first headlines). The command runs without a shell (use
-`sh -c` for one) with `NEWSPAPER_WATCH`, `NEWSPAPER_TITLE`, `NEWSPAPER_BODY`,
-`NEWSPAPER_URL` and `NEWSPAPER_COUNT` set. Desktop notifications need the
+`sh -c` for one) with `GNEWS_WATCH`, `GNEWS_TITLE`, `GNEWS_BODY`,
+`GNEWS_URL` and `GNEWS_COUNT` set. Desktop notifications need the
 service to run in your desktop session (a `systemctl --user` unit or a
 terminal); a system service has no desktop to show them on, so use `command`
 there. `gnews watches` lists the watches and their matches, and
@@ -665,7 +666,7 @@ $ curl -s --compressed -H 'Content-Type: application/json' \
 $ curl -s -H 'Content-Type: application/json' -d '{"name": "guardian"}' \
     localhost:8080/newspaper.v1.NewspaperService/RunJob
 $ grpcurl -plaintext -unix -import-path proto -proto newspaper/v1/newspaper.proto \
-    -d '{"page_size": 3}' $XDG_RUNTIME_DIR/newspaper/newspaper.sock \
+    -d '{"page_size": 3}' $XDG_RUNTIME_DIR/gnews/gnews.sock \
     newspaper.v1.NewspaperService/ListArticles
 ```
 
@@ -700,7 +701,7 @@ cfg, err := client.LoadConfig("") // client.yaml, created on first use
 if err != nil {
 	return err
 }
-srv, err := cfg.Server("") // $NEWSPAPER_SERVER, else the first server
+srv, err := cfg.Server("") // $GNEWS_SERVER, else the first server
 if err != nil {
 	return err
 }
@@ -822,7 +823,7 @@ one that failed:
 ```yaml
 tracing:
   sample: 0.01                      # share of articles traced (failures always)
-  file: /var/lib/newspaper/spans.jsonl
+  file: /var/lib/gnews/spans.jsonl
   endpoint: http://localhost:4318   # an OTLP/HTTP collector (Jaeger, Tempo, …)
 ```
 
@@ -834,39 +835,54 @@ JSON at `/v1/traces`. With neither set, nothing is traced.
 
 The image `rangertaha/gnews` is built for `linux/amd64` and `linux/arm64`
 on every release. It is distroless, runs as an unprivileged user, and keeps the
-database in the volume `/var/lib/newspaper`.
+database in the volume `/var/lib/gnews`.
 
 ```console
 $ docker run -d --name newspaper \
     -p 127.0.0.1:8080:8080 \
-    -v $PWD/service.yaml:/etc/newspaper/service.yaml:ro \
-    -v newspaper-data:/var/lib/newspaper \
+    -v $PWD/service.yaml:/etc/gnews/service.yaml:ro \
+    -v gnews-data:/var/lib/gnews \
     rangertaha/gnews
 ```
 
 The container serves the public API on `0.0.0.0:8080` and logs JSON; publish
 the port on `127.0.0.1` unless the network is trusted. Use `/healthz` and
 `/readyz` for liveness and readiness probes. Its local socket is
-`/var/lib/newspaper/newspaper.sock`, in the volume, and the database is next
+`/var/lib/gnews/gnews.sock`, in the volume, and the database is next
 to it. Read the database from the host with the same image:
 
 ```console
-$ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/gnews db stats
+$ docker run --rm -v gnews-data:/var/lib/gnews rangertaha/gnews db stats
 ```
 
 ## systemd
 
-[`deploy/systemd/newspaper.service`](https://github.com/rangertaha/gnews/blob/main/deploy/systemd/newspaper.service)
+[`deploy/systemd/gnews.service`](https://github.com/rangertaha/gnews/blob/main/deploy/systemd/gnews.service)
 runs the service as a dynamic user with a hardened sandbox. systemd creates
-`/var/lib/newspaper` (database), `/var/cache/newspaper` (cache) and
-`/run/newspaper` (the local socket, which every user's `gnews tui` finds
-by itself). The first start writes `/etc/newspaper/service.yaml` with the
+`/var/lib/gnews` (database), `/var/cache/gnews` (cache) and
+`/run/gnews` (the local socket, which every user's `gnews tui` finds
+by itself). The first start writes `/etc/gnews/service.yaml` with the
 defaults; add jobs and restart.
 
+The `.deb` and `.rpm` packages install it as
+`/usr/lib/systemd/system/gnews.service`, enable it and start it; removing
+the package stops and disables it. Without the packages:
+
 ```console
-$ sudo install -Dm644 deploy/systemd/newspaper.service /etc/systemd/system/newspaper.service
+$ sudo install -Dm755 gnews /usr/bin/gnews
+$ sudo install -Dm644 deploy/systemd/gnews.service /etc/systemd/system/gnews.service
 $ sudo systemctl daemon-reload
-$ sudo systemctl enable --now newspaper
-$ sudoedit /etc/newspaper/service.yaml && sudo systemctl restart newspaper
-$ journalctl -u news -f
+$ sudo systemctl enable --now gnews
 ```
+
+Then:
+
+```console
+$ sudoedit /etc/gnews/service.yaml && sudo systemctl restart gnews
+$ journalctl -u gnews -f
+```
+
+Files used before 1.0 under the name `newspaper` (`/etc/newspaper`,
+`/var/lib/newspaper`, `~/.config/newspaper` and so on) are moved to the
+`gnews` ones by the package on install, or by `gnews` on its first run for
+your own.

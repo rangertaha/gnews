@@ -29,7 +29,7 @@ newspaper.Hot(nil)      // today's trending Google searches (US)
 `Source` memoizes the article URLs it has returned (see
 [Quickstart](quickstart.md#article-caching)). The cache is one text file per
 domain in `Config.CacheDir`, by default `<user cache dir>/newspaper` (for
-example `~/.cache/newspaper` on Linux); each file keeps at most
+example `~/.cache/gnews` on Linux); each file keeps at most
 `Config.MaxFileMemo` URLs (default 20000).
 
 ```go
@@ -47,7 +47,7 @@ the [database](storage.md).
 
 ### HTTP cache
 
-Pages fetched are also kept on disk, under `~/.cache/newspaper/http`. A
+Pages fetched are also kept on disk, under `~/.cache/gnews/http`. A
 cached page is served again without a request while it is fresh: for its
 `Cache-Control: max-age`, capped at `HTTPCacheMaxTTL` (default an hour),
 and at least `HTTPCacheMinTTL` (default 0). Once stale it is revalidated

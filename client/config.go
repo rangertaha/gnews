@@ -19,7 +19,7 @@ import (
 )
 
 // EnvConfig names the client configuration file, overriding the default.
-const EnvConfig = "NEWSPAPER_CLIENT_CONFIG"
+const EnvConfig = "GNEWS_CLIENT_CONFIG"
 
 // ConfigFile is the name of the client configuration in the user's config
 // directory.
@@ -33,7 +33,7 @@ const DefaultURL = "local"
 // keeps its comments.
 const defaultConfig = `# newspaper client configuration: the servers that gnews tui and
 # gnews mcp read from. The first is the default; choose another with
-# --server NAME, or set NEWSPAPER_SERVER to a name or URL.
+# --server NAME, or set GNEWS_SERVER to a name or URL.
 #
 # url is one of:
 #   local                  the newspaper service on this machine (gRPC)
@@ -70,8 +70,8 @@ func (c *Config) Path() string { return c.path }
 func (c *Config) Created() bool { return c.created }
 
 // ConfigPath is where the client configuration lives:
-// $NEWSPAPER_CLIENT_CONFIG, else client.yaml in the user's config directory
-// (~/.config/newspaper/client.yaml).
+// $GNEWS_CLIENT_CONFIG, else client.yaml in the user's config directory
+// (~/.config/gnews/client.yaml).
 func ConfigPath() (string, error) {
 	if p := os.Getenv(EnvConfig); p != "" {
 		return p, nil
@@ -171,7 +171,7 @@ func checkURL(raw string) error {
 }
 
 // Server returns the server named by name, which may also be a URL. An
-// empty name means $NEWSPAPER_SERVER if set, else the first server.
+// empty name means $GNEWS_SERVER if set, else the first server.
 func (c *Config) Server(name string) (Server, error) {
 	if name == "" {
 		name = os.Getenv(paths.EnvServer)

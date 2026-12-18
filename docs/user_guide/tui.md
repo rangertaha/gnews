@@ -16,7 +16,7 @@ $ gnews tui --server '*'          # every server, as one list
 ![Reading an article in the pane beside the table](../_static/tui-pane.svg)
 
 The reader reads from the servers listed in `client.yaml` in your config
-directory (`~/.config/newspaper/client.yaml`), through the
+directory (`~/.config/gnews/client.yaml`), through the
 [Go client](service.md#go-client). The file is created on first run with one
 server, `local`: the [`gnews server`](service.md) on this machine, over
 its socket. Add others, on other machines, by URL:
@@ -29,7 +29,7 @@ servers:
     url: http://nas.lan:8080
 ```
 
-The first server is the default; `--server NAME` (or `$NEWSPAPER_SERVER`)
+The first server is the default; `--server NAME` (or `$GNEWS_SERVER`)
 picks another, and also takes a URL or `unix:PATH`. When the default server
 does not answer, the reader moves to the first one that does and says so; when
 none answers it exits with each server's error. The reader always goes

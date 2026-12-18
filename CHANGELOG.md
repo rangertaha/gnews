@@ -276,6 +276,8 @@
 
 ### Changed
 
+- Files are in the Linux standard locations under the name gnews: /etc/gnews, /var/lib/gnews (database and article texts), /var/cache/gnews and /run/gnews/gnews.sock for the service; ~/.config/gnews, ~/.local/share/gnews and ~/.cache/gnews for a user. Article texts moved from the cache to the data directory. Folders under the old name `newspaper` are moved on the first run (and by the packages on install), and the `NEWSPAPER_*` variables are still read when the `GNEWS_*` ones are unset
+- The .deb and .rpm packages are named gnews (they replace newspaper) and install, enable and start the systemd service gnews.service; a release runs CI first and publishes only if it passes
 - The repository is now rangertaha/gnews and the Go module `github.com/rangertaha/gnews` (`go get github.com/rangertaha/gnews`, `go install github.com/rangertaha/gnews/cmd/gnews@latest`); the package name stays `newspaper`, and the Docker image and documentation moved to `rangertaha/gnews` and https://rangertaha.github.io/gnews/
 - Notifications of watch matches are off by default (`notify.enabled: true`
   turns them on); matches are recorded either way.

@@ -362,7 +362,7 @@ func TestSources(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
-	t.Setenv("NEWSPAPER_SERVER", "")
+	t.Setenv("GNEWS_SERVER", "")
 	path := filepath.Join(t.TempDir(), "newspaper", "client.yaml")
 	cfg, err := client.LoadConfig(path)
 	if err != nil || !cfg.Created() || cfg.Path() != path {
@@ -397,9 +397,9 @@ func TestConfig(t *testing.T) {
 			t.Errorf("Server(%q) = %+v %v", name, s, err)
 		}
 	}
-	t.Setenv("NEWSPAPER_SERVER", "work")
+	t.Setenv("GNEWS_SERVER", "work")
 	if s, _ := cfg.Server(""); s.Name != "work" {
-		t.Errorf("NEWSPAPER_SERVER: %+v", s)
+		t.Errorf("GNEWS_SERVER: %+v", s)
 	}
 	if _, err := cfg.Server("nope"); err == nil || !strings.Contains(err.Error(), "have home, work") {
 		t.Errorf("unknown server: %v", err)
@@ -419,7 +419,7 @@ func TestConfig(t *testing.T) {
 	if c, err := client.ParseConfig(nil); err != nil || len(c.Servers) != 0 {
 		t.Errorf("empty file: %v", err)
 	}
-	t.Setenv("NEWSPAPER_CLIENT_CONFIG", "/etc/x.yaml")
+	t.Setenv("GNEWS_CLIENT_CONFIG", "/etc/x.yaml")
 	if p, _ := client.ConfigPath(); p != "/etc/x.yaml" {
 		t.Errorf("ConfigPath = %s", p)
 	}
@@ -429,8 +429,8 @@ func TestLocalSocket(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("RUNTIME_DIRECTORY", "")
 	t.Setenv("XDG_RUNTIME_DIR", dir)
-	want := filepath.Join(dir, "newspaper", "newspaper.sock")
-	if got := client.LocalSocket(); got != want && got != "/run/newspaper/newspaper.sock" {
+	want := filepath.Join(dir, "gnews", "gnews.sock")
+	if got := client.LocalSocket(); got != want && got != "/run/gnews/gnews.sock" {
 		t.Errorf("no socket yet: %s", got)
 	}
 	l, err := service.ListenSocket(want)

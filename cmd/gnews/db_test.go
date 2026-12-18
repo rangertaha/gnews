@@ -70,7 +70,7 @@ func TestDatabaseWorkflow(t *testing.T) {
 	}
 
 	// The environment variable works in place of --db.
-	t.Setenv("NEWSPAPER_DB", db)
+	t.Setenv("GNEWS_DB", db)
 	r = runCLI(t, "", "db", "show", base+testsite.TransitPath, "-of", "json")
 	mustOK(t, r)
 	if a := decodeArticles(t, r.stdout)[0]; a["title"] != "City Council Approves New Transit Plan" || a["publish_date"] != "2026-03-14T09:30:00Z" {
@@ -90,7 +90,7 @@ func TestDatabaseWorkflow(t *testing.T) {
 	if r := runCLI(t, "", "db", "show", base+testsite.WirePath); r.code != exitRuntime {
 		t.Errorf("showing a deleted article: exit %d", r.code)
 	}
-	t.Setenv("NEWSPAPER_DB", "")
+	t.Setenv("GNEWS_DB", "")
 	t.Setenv("XDG_DATA_HOME", t.TempDir()) // no news.db in the data directory either
 	if r := runCLI(t, "", "db", "list"); r.code != exitUsage {
 		t.Errorf("no database: exit %d, want %d", r.code, exitUsage)

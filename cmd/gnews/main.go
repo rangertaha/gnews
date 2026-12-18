@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/rangertaha/gnews/internal/paths"
+
 	"github.com/urfave/cli/v3"
 )
 
@@ -36,6 +38,9 @@ func main() {
 // run executes the CLI and returns its exit code. It never calls os.Exit, so
 // tests can drive it in-process.
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	for _, d := range paths.Migrate() {
+		_, _ = fmt.Fprintf(stderr, "gnews: moved %s\n", d)
+	}
 	app := newApp()
 	app.Reader, app.Writer, app.ErrWriter = stdin, stdout, stderr
 	err := app.Run(ctx, args)

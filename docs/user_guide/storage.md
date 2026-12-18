@@ -8,16 +8,16 @@ needed.
 
 ## Saving
 
-Pass `--db PATH` (or set `NEWSPAPER_DB`) to `article` or `build --download`:
+Pass `--db PATH` (or set `GNEWS_DB`) to `article` or `build --download`:
 
 ```console
-$ export NEWSPAPER_DB=~/news.db
+$ export GNEWS_DB=~/news.db
 $ gnews -u https://example.com/2026/12/14/story -of text > /dev/null
 $ gnews build https://www.theguardian.com --download -n 50 -of text > /dev/null
 ```
 
-The `db` commands read the database given by `--db` or `NEWSPAPER_DB`, or
-else `news.db` in the data directory (`~/.local/share/newspaper` on Linux, see
+The `db` commands read the database given by `--db` or `GNEWS_DB`, or
+else `news.db` in the data directory (`~/.local/share/gnews` on Linux, see
 [Files](service.md#files)), which is where `gnews server` keeps it.
 
 Articles are keyed by URL: saving one again updates it. `build` also records the
@@ -26,10 +26,12 @@ source: its brand, description, feeds and categories.
 The database holds an article's metadata only: URL, site, title,
 description, authors, dates, keywords, and links to its entities, topics
 and story. Its text is kept beside it as one gzipped JSON file per
-article, named by the SHA-256 of its URL, under the user cache directory:
+article, named by the SHA-256 of its URL, in the data directory (a
+database given by path keeps them in a folder beside it: `news.db` in
+`news-articles`):
 
 ```text
-~/.cache/newspaper/articles/<first 2 hex digits>/<other 62>.json.gz
+~/.local/share/gnews/articles/<first 2 hex digits>/<other 62>.json.gz
 {"url", "title", "text", "authors", "publish_date", "description",
  "language", "top_image", "keywords", "saved_at"}
 ```

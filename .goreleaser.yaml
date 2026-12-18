@@ -4,14 +4,14 @@
 # Try it locally with: goreleaser release --snapshot --clean
 version: 2
 
-project_name: newspaper
+project_name: gnews
 
 before:
   hooks:
     - go mod tidy
 
 builds:
-  - id: newspaper
+  - id: gnews
     main: ./cmd/gnews
     binary: gnews
     env:
@@ -24,7 +24,7 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
-  - id: newspaper
+  - id: gnews
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -33,26 +33,52 @@ archives:
     files:
       - LICENSE
       - README.md
+      - deploy/systemd/gnews.service
 
 nfpms:
   - id: packages
-    package_name: newspaper
+    package_name: gnews
     file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     vendor: Rangertaha
     homepage: https://rangertaha.github.io/gnews/
     maintainer: Rangertaha <https://github.com/rangertaha>
     description: |-
-      Download news articles and extract their text, metadata and keywords.
-      A Go implementation of newspaper4k: CLI, library and MCP server.
+      News crawler and article extractor: finds news sites' articles, extracts
+      their text, metadata, entities and topics, and groups them into stories.
+      CLI, MCP server and a systemd service (gnews.service).
     license: MIT
+    replaces: [newspaper]
+    conflicts: [newspaper]
     section: utils
     formats: [deb, rpm]
     bindir: /usr/bin
     contents:
+      - src: deploy/systemd/gnews.service
+        dst: /usr/lib/systemd/system/gnews.service
+        file_info:
+          mode: 0644
+      - src: deploy/config.example.yaml
+        dst: /usr/share/doc/gnews/config.example.yaml
+        file_info:
+          mode: 0644
       - src: LICENSE
-        dst: /usr/share/doc/newspaper/LICENSE
+        dst: /usr/share/doc/gnews/LICENSE
+        file_info:
+          mode: 0644
       - src: README.md
-        dst: /usr/share/doc/newspaper/README.md
+        dst: /usr/share/doc/gnews/README.md
+        file_info:
+          mode: 0644
+    scripts:
+      postinstall: deploy/packaging/postinstall.sh
+      preremove: deploy/packaging/preremove.sh
+      postremove: deploy/packaging/postremove.sh
+    deb:
+      fields:
+        Bugs: https://github.com/rangertaha/gnews/issues
+    rpm:
+      group: Applications/Internet
+      summary: News crawler and article extractor
 
 checksum:
   name_template: checksums.txt
@@ -80,9 +106,9 @@ release:
 
     ```sh
     # Debian / Ubuntu
-    sudo apt install ./newspaper_{{ .Version }}_linux_amd64.deb
+    sudo apt install ./gnews_{{ .Version }}_linux_amd64.deb
     # Fedora / RHEL
-    sudo dnf install ./newspaper_{{ .Version }}_linux_amd64.rpm
+    sudo dnf install ./gnews_{{ .Version }}_linux_amd64.rpm
     # Go
     go install github.com/rangertaha/gnews/cmd/gnews@{{ .Tag }}
     ```

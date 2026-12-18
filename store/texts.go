@@ -37,18 +37,20 @@ type textFile struct {
 	SavedAt     time.Time  `json:"saved_at"`
 }
 
-// DefaultTextDir is where article texts go: the user cache directory's
-// newspaper/articles.
+// DefaultTextDir is where the default database's article texts go:
+// articles in the data directory (~/.local/share/gnews/articles, or
+// /var/lib/gnews/articles for the system service). They are data, not
+// cache: they cannot be fetched again once a page changes.
 func DefaultTextDir() string {
-	d, err := os.UserCacheDir()
+	d, err := paths.DataDir()
 	if err != nil {
-		d = os.TempDir()
+		return filepath.Join(os.TempDir(), "gnews", "articles")
 	}
-	return filepath.Join(d, "newspaper", "articles")
+	return filepath.Join(d, "articles")
 }
 
-// textDirFor is where the database at path keeps its texts: the shared
-// cache folder for the default database, and a folder beside any other
+// textDirFor is where the database at path keeps its texts: the data
+// directory's articles for the default database, and a folder beside any other
 // ("news.db" keeps them in "news-articles"), so two databases never
 // share, and deleting from one never removes a text the other uses.
 func textDirFor(path string) string {
@@ -127,6 +129,12 @@ func (s *Store) readText(url string) (string, error) {
 		return s.memText[url], nil
 	}
 	f, err := os.Open(TextPath(s.texts, url))
+	if errors.Is(err, fs.ErrNotExist) && s.texts == DefaultTextDir() {
+		// Saved before 1.0, when the default database's texts were cached.
+		if old := paths.LegacyTextDir(); old != "" {
+			f, err = os.Open(TextPath(old, url))
+		}
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}

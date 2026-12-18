@@ -167,9 +167,9 @@ sources: {activate_after: 0, schedule: "@daily"}
 }
 
 func TestLoadExpandsEnv(t *testing.T) {
-	t.Setenv("TEST_NEWSPAPER_DB", "/srv/news.db")
+	t.Setenv("TEST_GNEWS_DB", "/srv/news.db")
 	p := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(p, []byte("database: ${TEST_NEWSPAPER_DB}\njobs: [{name: a, site: 'https://a.example', schedule: '@hourly'}]\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("database: ${TEST_GNEWS_DB}\njobs: [{name: a, site: 'https://a.example', schedule: '@hourly'}]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(p)
