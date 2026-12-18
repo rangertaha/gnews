@@ -38,6 +38,8 @@ One report per round (an hourly iteration) of the live run (see [the competition
 | [33](round-33.md) | 2026-12-18 08:58 | `4b610ec` | `989c1b5` | 22,277 | 21,133 |
 | [34](round-34.md) | 2026-12-18 09:58 | `4b610ec` | `989c1b5` | 24,910 | 17,029 |
 | [35](round-35.md) | 2026-12-18 10:59 | `4b610ec` | `989c1b5` | 24,414 | 18,255 |
+| [36](round-36.md) | 2026-12-18 11:58 | `4b610ec` | `989c1b5` | 12,987 | 15,438 |
+| [37](round-37.md) | 2026-12-18 12:59 | `e189ead` | `989c1b5` | 20,509 | 13,003 |
 
 ```{toctree}
 :hidden:
@@ -76,4 +78,6 @@ round-32
 round-33
 round-34
 round-35
+round-36
+round-37
 ```
