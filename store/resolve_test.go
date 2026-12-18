@@ -260,3 +260,32 @@ func TestReconcileAndMerge(t *testing.T) {
 		t.Errorf("merge across Wikidata ids: %v", err)
 	}
 }
+
+// A name whose type was only guessed (MISC) is the same entity as the
+// name a cue typed, in either order, and takes the decided type.
+func TestGuessedTypeJoinsTypedEntity(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "g.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	save := func(url string, ents ...newspaper.Entity) {
+		if _, err := s.SaveArticle(&newspaper.Article{URL: url, Title: "t", Text: "x", Entities: ents}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("https://g.example/1", newspaper.Entity{Text: "Vertical Aerospace", Type: "MISC", Count: 1})
+	save("https://g.example/2", newspaper.Entity{Text: "Vertical Aerospace", Type: "ORG", Count: 1})
+	save("https://g.example/3", newspaper.Entity{Text: "Vertical Aerospace", Type: "MISC", Count: 1})
+	save("https://g.example/4", newspaper.Entity{Text: "Hartford Courant", Type: "ORG", Count: 1})
+	save("https://g.example/5", newspaper.Entity{Text: "Hartford Courant", Type: "MISC", Count: 1})
+	for _, name := range []string{"Vertical Aerospace", "Hartford Courant"} {
+		var es []Entity
+		if err := s.db.Where("name = ?", name).Find(&es).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(es) != 1 || es[0].Type != "ORG" {
+			t.Errorf("%s: %+v, want one ORG", name, es)
+		}
+	}
+}

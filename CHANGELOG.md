@@ -304,6 +304,22 @@
   the network share allows, so the cap on downloads while articles wait
   to be saved no longer holds them back: in a live run at that cap, Go
   probed 430 of 14,344 sites in 18 minutes.
+- Entity types come from evidence, not a default. A country's name in any
+  language (CLDR data from golang.org/x/text) is a place; a street ending
+  ("Fair St", "Maloney Rd") is a place; more organisation words (Aerospace,
+  Library, Township, Courant, Universidad, GmbH, ...). Two or three
+  capitalised words are a person only when they start with a known given
+  name (a starter list plus names learned from bylines, in
+  internal/nlp/givennames.txt), a verb of speech stands beside them, or
+  they read "Name of Town"; otherwise MISC. In German, where every noun is
+  capitalised, and in all-capital headings, such a guess is dropped.
+  Titles and job names before a name are stripped (Coroner, Sergeant,
+  District Attorney, Alcalde, and German compounds such as Justizminister),
+  and networks glued after one ("Scott Jennings CNN") are cut. In the
+  hourly Claude review only 36% of Go's random PERSON entities were people.
+- An entity is no longer stored once per type: a mention whose type was a
+  guess (MISC) joins the entity of the same name, and a guessed entity
+  takes the type a later mention decides.
 - Article bodies keep the text a page ships hidden behind a paywall
   script: BLOX CMS (hundreds of local papers) sends the whole story with
   all but its first paragraphs in div.subscriber-only style="display:none",

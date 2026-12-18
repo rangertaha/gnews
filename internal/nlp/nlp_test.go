@@ -91,7 +91,7 @@ func TestEntityCleaning(t *testing.T) {
 	more := map[string]string{}
 	for _, e := range Entities("Secretary of State Marco Rubio spoke. Donald Trump’s G20 plan was new. "+
 		"Ships crossed the Red Sea near the Middle East. The Supreme Court ruled and the White House answered. "+
-		"Kanye West sang in Los Angeles before the New Year. Le Monde reported it. The Department said nothing.", "en") {
+		"Kanye West said in Los Angeles before the New Year. Le Monde reported it. The Department said nothing.", "en") {
 		more[e.Text] = e.Type
 	}
 	for name, typ := range map[string]string{"Marco Rubio": TypePerson, "Donald Trump": TypePerson, "Red Sea": TypeLocation,
@@ -129,5 +129,43 @@ func TestEntitiesEndAtPunctuation(t *testing.T) {
 		if _, ok := got[want]; !ok {
 			t.Errorf("%q missing: %v", want, got)
 		}
+	}
+}
+
+// Cases from the hourly Claude review of live entities: names typed
+// PERSON for want of a cue, titles kept, words glued on.
+func TestEntityTypesFromReview(t *testing.T) {
+	got := map[string]string{}
+	for _, e := range Entities("The plan came from Vertical Aerospace and the Clinton Township Public Library. "+
+		"Coroner Tracey Fitzgibbon said the road was closed. A truck stopped on Maloney Rd near Fair St. "+
+		"Officials in Estados Unidos agreed, and we heard from Scott Jennings CNN later. "+
+		"The Hartford Courant reported that Carter Skalberg of Red Oak won. Ana Torres dijo que no.", "en") {
+		got[e.Text] = e.Type
+	}
+	for name, typ := range map[string]string{
+		"Vertical Aerospace": TypeOrg, "Clinton Township Public Library": TypeOrg, "Tracey Fitzgibbon": TypePerson,
+		"Maloney Rd": TypeLocation, "Fair St": TypeLocation, "Estados Unidos": TypeLocation, "Scott Jennings": TypePerson,
+		"Hartford Courant": TypeOrg, "Carter Skalberg": TypePerson, "Ana Torres": TypePerson,
+	} {
+		if got[name] != typ {
+			t.Errorf("%q: %q, want %s (all: %v)", name, got[name], typ, got)
+		}
+	}
+	for _, bad := range []string{"Coroner Tracey Fitzgibbon", "Scott Jennings CNN", "Carter Skalberg of Red Oak"} {
+		if _, ok := got[bad]; ok {
+			t.Errorf("kept %q", bad)
+		}
+	}
+	de := map[string]string{}
+	for _, e := range Entities("In den Bereichen Wasser und Energie sagte Justizminister Todd Blanche nichts. Die Erzählungen Glauben machen.", "de") {
+		de[e.Text] = e.Type
+	}
+	for _, bad := range []string{"Bereichen Wasser", "Erzählungen Glauben", "Justizminister Todd Blanche"} {
+		if _, ok := de[bad]; ok {
+			t.Errorf("de: kept %q: %v", bad, de)
+		}
+	}
+	if de["Todd Blanche"] != TypePerson {
+		t.Errorf("de: Todd Blanche %q: %v", de["Todd Blanche"], de)
 	}
 }

@@ -127,17 +127,26 @@ func Entities(text, lang string) []Entity {
 			if n := len(phrase) - 1; possessive(phrase[n]) {
 				phrase[n] = trimPossessive(phrase[n])
 			}
+			phrase, of := cutGlued(phrase)
 
 			if acceptEntity(phrase, start, set) {
-				name := strings.Join(phrase, " ")
-				key := strings.ToLower(name)
-				if a, ok := acc[key]; ok {
-					a.count++
-				} else {
-					acc[key] = &accum{
-						text:  name,
-						typ:   classify(phrase, toks, start),
-						count: 1,
+				typ, sure := classify(phrase, toks, start)
+				if !sure && of { // "Carter Skalberg of Red Oak": a person from a town
+					typ, sure = TypePerson, true
+				}
+				// A phrase with no evidence of what it is: German writes
+				// every noun capitalised ("Bereichen Wasser"), and a run of
+				// capitals is a heading ("STOP AND THINK"), not a name.
+				if !sure && (lang == "de" || len(phrase) > 1 && allUpper(phrase)) {
+					typ = ""
+				}
+				if typ != "" {
+					name := strings.Join(phrase, " ")
+					key := strings.ToLower(name)
+					if a, ok := acc[key]; ok {
+						a.count++
+					} else {
+						acc[key] = &accum{text: name, typ: typ, count: 1}
 					}
 				}
 			}
@@ -212,38 +221,55 @@ func acceptEntity(phrase []string, start int, set *stopwords.Set) bool {
 	return true
 }
 
-// classify assigns a coarse type using surface cues.
-func classify(phrase, toks []string, start int) string {
+// classify assigns a coarse type using surface cues, and reports whether
+// a cue decided it (sure) or it is a guess: a phrase with no cue is MISC,
+// which the store merges into the entity of the same name it already
+// has, of whatever type.
+func classify(phrase, toks []string, start int) (string, bool) {
+	t, sure := classifyCues(phrase, toks, start)
+	return t, sure
+}
+
+func classifyCues(phrase, toks []string, start int) (string, bool) {
+	whole := strings.Join(phrase, " ")
+	// A country's name in any language: "Canada", "Estados Unidos".
+	if isRegionName(whole) {
+		return TypeLocation, true
+	}
 	// Organisation suffixes anywhere in the phrase.
 	for _, w := range phrase {
 		if _, ok := orgCues[strings.ToLower(strings.Trim(w, "."))]; ok {
-			return TypeOrg
+			return TypeOrg, true
+		}
+	}
+	// A street or road: "Fair St", "Maloney Rd", "Scenic Highway".
+	if len(phrase) > 1 {
+		if _, ok := streetWords[strings.ToLower(strings.Trim(phrase[len(phrase)-1], "."))]; ok {
+			return TypeLocation, true
 		}
 	}
 	// An event: a summit, a games, a war, an election.
 	for _, w := range phrase {
 		if _, ok := eventCues[strings.ToLower(w)]; ok {
-			return TypeEvent
+			return TypeEvent, true
 		}
 	}
 	// A personal title immediately before the phrase ⇒ person.
-	if start > 0 {
-		if _, ok := personTitles[strings.ToLower(strings.Trim(toks[start-1], "."))]; ok {
-			return TypePerson
-		}
+	if start > 0 && isPersonTitle(toks[start-1]) {
+		return TypePerson, true
 	}
 	// A known place name.
-	if _, ok := locationCues[strings.ToLower(strings.Join(phrase, " "))]; ok {
-		return TypeLocation
+	if _, ok := locationCues[strings.ToLower(whole)]; ok {
+		return TypeLocation, true
 	}
 	for _, w := range phrase {
 		if _, ok := locationCues[strings.ToLower(w)]; ok {
-			return TypeLocation
+			return TypeLocation, true
 		}
 	}
 	// Place-name openers: "Los Angeles", "San Francisco", "Port Sudan".
 	if _, ok := placePrefixes[strings.ToLower(phrase[0])]; ok && len(phrase) > 1 {
-		return TypeLocation
+		return TypeLocation, true
 	}
 	// Place and institution words: "Middle East", "Red Sea", "Supreme
 	// Court", "White House".
@@ -260,13 +286,105 @@ func classify(phrase, toks []string, start int) string {
 				continue
 			}
 		}
-		return t
+		return t, true
 	}
-	// Two or three plain capitalized tokens with no connector look like a name.
+	// Two or three plain capitalized words are a person's name when they
+	// start with a given name ("Laura Smith"), or when a verb of speech
+	// stands beside them ("Jennings said", "dijo Pérez").
 	if n := len(phrase); n >= 2 && n <= 3 && noConnector(phrase) {
-		return TypePerson
+		if isGivenName(phrase[0]) || spoke(toks, start, start+n) {
+			return TypePerson, true
+		}
 	}
-	return TypeMisc
+	return TypeMisc, false
+}
+
+// spoke reports whether a verb of speech comes right after the phrase
+// toks[start:end] or right before it.
+func spoke(toks []string, start, end int) bool {
+	if end < len(toks) && speechVerbs[strings.ToLower(toks[end])] {
+		return true
+	}
+	return start > 0 && speechVerbs[strings.ToLower(toks[start-1])]
+}
+
+// speechVerbs say a person spoke, in the languages most sites write.
+var speechVerbs = map[string]bool{
+	"said": true, "says": true, "told": true, "added": true, "explained": true, "wrote": true, "asked": true,
+	"dijo": true, "afirmó": true, "aseguró": true, "explicó": true, "señaló": true, "declaró": true,
+	"sagte": true, "erklärte": true, "betonte": true, "sagt": true,
+	"a": false, "déclare": true, "affirme": true, "explique": true, "estime": true,
+	"disse": true, "afirmou": true, "ha": false, "detto": true, "dichiarato": true,
+}
+
+// cutGlued drops words glued onto the end of a name: a platform or
+// network name after it ("Scottsdale Facebook", "Scott Jennings CNN"),
+// words after a street's "St" or "Rd" (the abbreviation's dot did not end
+// the sentence), and a place after "of" behind a two-word name ("Carter
+// Skalberg of Red Oak"), for which of is true.
+func cutGlued(phrase []string) ([]string, bool) {
+	for k := 1; k < len(phrase)-1; k++ {
+		if _, ok := streetWords[strings.ToLower(phrase[k])]; ok && len(phrase[k]) <= 4 {
+			phrase = phrase[:k+1]
+			break
+		}
+	}
+	for len(phrase) > 1 {
+		last := phrase[len(phrase)-1]
+		lw := strings.ToLower(last)
+		upperTail := len([]rune(last)) >= 2 && allUpper([]string{last}) && !allUpper(phrase[:len(phrase)-1])
+		if !platforms[lw] && !upperTail {
+			break
+		}
+		phrase = phrase[:len(phrase)-1]
+	}
+	if len(phrase) > 3 && strings.ToLower(phrase[2]) == "of" && !hasCue(phrase[:2]) {
+		return phrase[:2], true
+	}
+	return phrase, false
+}
+
+// hasCue reports whether a word marks an organisation, place or event
+// ("Royal Bank of Canada" is one name).
+func hasCue(words []string) bool {
+	for _, w := range words {
+		lw := strings.ToLower(w)
+		_, o := orgCues[lw]
+		_, e := eventCues[lw]
+		_, n := notPersonWords[lw]
+		_, l := locationCues[lw]
+		if o || e || n || l {
+			return true
+		}
+	}
+	return false
+}
+
+// allUpper reports whether every word is written in capitals.
+func allUpper(words []string) bool {
+	for _, w := range words {
+		for _, r := range w {
+			if unicode.IsLower(r) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// platforms are social networks and broadcasters that end up glued to a
+// name from a credit line or a share bar.
+var platforms = map[string]bool{
+	"facebook": true, "instagram": true, "twitter": true, "tiktok": true, "youtube": true, "linkedin": true,
+	"whatsapp": true, "telegram": true, "threads": true, "bluesky": true, "snapchat": true, "pinterest": true,
+	"cnn": true, "bbc": true, "msnbc": true, "fox": true, "abc": true, "nbc": true, "cbs": true, "npr": true,
+}
+
+// streetWords end the name of a street or road.
+var streetWords = map[string]struct{}{
+	"st": {}, "rd": {}, "ave": {}, "av": {}, "blvd": {}, "hwy": {}, "highway": {}, "road": {}, "lane": {},
+	"ln": {}, "drive": {}, "parkway": {}, "pkwy": {}, "boulevard": {}, "freeway": {}, "expressway": {},
+	"calle": {}, "avenida": {}, "rua": {}, "straße": {}, "strasse": {}, "rue": {}, "via": {},
 }
 
 func noConnector(phrase []string) bool {
@@ -321,6 +439,13 @@ var orgCues = map[string]struct{}{
 	"broadcasting": {}, "magazine": {}, "herald": {}, "tribune": {}, "daily": {},
 	"weekly": {}, "observer": {}, "telegraph": {}, "chronicle": {}, "reuters": {},
 	"spiegel": {}, "zeitung": {}, "monde": {}, "pais": {}, "euronews": {},
+	"aerospace": {}, "therapeutics": {}, "pharmaceuticals": {}, "pharma": {}, "airlines": {}, "airways": {},
+	"motors": {}, "bancorp": {}, "ventures": {}, "studios": {}, "records": {}, "entertainment": {},
+	"library": {}, "township": {}, "courant": {}, "museum": {}, "academy": {}, "clinic": {}, "orchestra": {},
+	"theatre": {}, "theater": {}, "airport": {}, "corporación": {}, "universidad": {}, "ministerio": {},
+	"gobierno": {}, "partido": {}, "banco": {}, "grupo": {}, "ayuntamiento": {}, "policía": {},
+	"universität": {}, "ministerium": {}, "partei": {}, "verein": {}, "gmbh": {}, "ag": {},
+	"ministère": {}, "université": {}, "assemblée": {}, "conseil": {}, "parti": {}, "sa": {}, "srl": {},
 }
 
 // eventCues are words that make a phrase an event.
@@ -414,9 +539,21 @@ var calendarWords = map[string]struct{}{
 }
 
 func isPersonTitle(w string) bool {
-	_, ok := personTitles[strings.ToLower(strings.Trim(w, "."))]
-	return ok
+	lw := strings.ToLower(strings.Trim(w, "."))
+	if _, ok := personTitles[lw]; ok {
+		return true
+	}
+	// German compounds: "Justizminister", "Kommissionspräsidentin".
+	for _, suf := range titleSuffixes {
+		if strings.HasSuffix(lw, suf) && len(lw) > len(suf)+2 {
+			return true
+		}
+	}
+	return false
 }
+
+var titleSuffixes = []string{"minister", "ministerin", "präsident", "präsidentin", "kanzler", "kanzlerin",
+	"sprecher", "sprecherin", "bürgermeister", "bürgermeisterin", "chef", "chefin", "vorsitzende", "vorsitzender"}
 
 // personTitles are honorifics/titles that precede a person's name.
 var personTitles = map[string]struct{}{
@@ -427,6 +564,15 @@ var personTitles = map[string]struct{}{
 	"captain": {}, "colonel": {}, "sir": {}, "dame": {}, "lord": {}, "lady": {},
 	"king": {}, "queen": {}, "prince": {}, "princess": {}, "pope": {},
 	"ceo": {}, "cfo": {}, "cto": {}, "chairman": {}, "director": {},
+	"coroner": {}, "sheriff": {}, "deputy": {}, "sergeant": {}, "sgt": {}, "lieutenant": {}, "lt": {},
+	"officer": {}, "detective": {}, "det": {}, "inspector": {}, "constable": {}, "trooper": {}, "chief": {},
+	"attorney": {}, "councilmember": {}, "councilman": {}, "councilwoman": {}, "councillor": {}, "councilor": {},
+	"commissioner": {}, "superintendent": {}, "spokesperson": {}, "spokesman": {}, "spokeswoman": {},
+	"ambassador": {}, "premier": {}, "coach": {}, "trustee": {}, "alderman": {}, "supervisor": {},
+	"presidente": {}, "presidenta": {}, "ministro": {}, "ministra": {}, "alcalde": {}, "alcaldesa": {}, //nolint:misspell // Spanish titles
+	"secretario": {}, "secretaria": {}, "diputado": {}, "diputada": {}, "senador": {}, "senadora": {},
+	"gobernador": {}, "gobernadora": {}, "ministre": {}, "président": {}, "présidente": {}, "maire": {},
+	"député": {}, "députée": {}, "bundeskanzler": {}, "bundeskanzlerin": {}, "senatore": {}, "sindaco": {},
 }
 
 // locationCues is a tiny gazetteer of common place names. It is intentionally

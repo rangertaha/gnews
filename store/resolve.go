@@ -357,6 +357,19 @@ func resolveGroup(tx *gorm.DB, g group, sig articleSignals, others []uint) (reso
 			return resolution{&e, "exact", weight[e.ID]}, nil
 		}
 	}
+	// The same name with a type one side only guessed (MISC): one entity,
+	// not one per type. The one with most articles wins a tie.
+	var same *Entity
+	for i := range ents {
+		e := &ents[i]
+		if (e.Type == "MISC") != (g.typ == "MISC") && MatchKey(e.Name, g.typ) == g.key && (same == nil || e.Articles > same.Articles) {
+			same = e
+		}
+	}
+	if same != nil {
+		e := *same
+		return resolution{&e, "exact", weight[e.ID]}, nil
+	}
 	co := map[uint]int{}
 	if len(others) > 0 {
 		// Over each candidate's latest coOccurWindow articles, read in
@@ -569,6 +582,19 @@ func indexEntities(tx *gorm.DB, recs []*Article, now time.Time) error {
 				e = &ent
 			} else if err := tx.Model(&Entity{}).Where("id = ?", e.ID).Update("last", UTCTime{now}).Error; err != nil {
 				return err
+			} else if e.Type == "MISC" && g.typ != "MISC" {
+				// A guessed type gives way to one a cue decided, unless the
+				// name already has an entity of that type.
+				var n int64
+				if err := tx.Model(&Entity{}).Where("type = ? AND key = ?", g.typ, e.Key).Count(&n).Error; err != nil {
+					return err
+				}
+				if n == 0 {
+					if err := tx.Model(&Entity{}).Where("id = ?", e.ID).Update("type", g.typ).Error; err != nil {
+						return err
+					}
+					e.Type = g.typ
+				}
 			}
 			if err := addNames(tx, e, g, isNew); err != nil {
 				return err
