@@ -225,8 +225,11 @@ type governor struct {
 	paused   bool
 	busyCPU  float64 // runnable tasks, smoothed over ~10 s (0: no reading yet)
 	ownCPU   float64 // cores this process uses, smoothed the same way (-1: no reading yet)
-	last     sysLoad
-	wake     chan struct{} // closed and replaced whenever share or paused changes
+	// cut is where the share stood, and the CPU it used, when the CPU
+	// last made it shrink: see yieldCPU.
+	cut  cpuCut
+	last sysLoad
+	wake chan struct{} // closed and replaced whenever share or paused changes
 
 	waiting atomic.Int32 // gate holders waiting for a slot: work is held back
 }
@@ -301,10 +304,11 @@ const minOwnCPU = 0.5
 // room. Without work waiting it does not grow past the configured numbers
 // (1).
 func (g *governor) next(c LoadLimits, prev, l sysLoad, floor uint64, busy bool) float64 {
-	factor := math.Inf(1)
+	memFactor := math.Inf(1)
 	if floor > 0 {
-		factor = float64(l.avail) / float64(2*floor)
+		memFactor = float64(l.avail) / float64(2*floor)
 	}
+	factor, cpuFactor := memFactor, math.Inf(1)
 	if c.MaxLoadPerCore > 0 {
 		run := l.running
 		if run <= 0 { // no instant reading: the 1-minute average
@@ -327,15 +331,19 @@ func (g *governor) next(c LoadLimits, prev, l sysLoad, floor uint64, busy bool) 
 		if g.ownCPU >= 0 {
 			others := max(g.busyCPU-g.ownCPU, 0)
 			room := max(target-others, minOwnCPU)
-			factor = math.Min(factor, room/math.Max(g.ownCPU, 0.02))
+			cpuFactor = room / math.Max(g.ownCPU, 0.02)
 		} else {
-			factor = math.Min(factor, target/math.Max(g.busyCPU, 0.05))
+			cpuFactor = target / math.Max(g.busyCPU, 0.05)
 		}
+		factor = math.Min(factor, cpuFactor)
 	}
 	if math.IsInf(factor, 1) {
 		factor = 1
 	}
 	want := g.share * factor
+	if lo := g.yieldCPU(cpuFactor, memFactor); lo > 0 {
+		want = math.Max(want, math.Min(lo, g.share*memFactor))
+	}
 	if !busy {
 		want = math.Min(want, math.Max(g.share, 1))
 		if g.share > 1 { // idle above the configured numbers: drift back
@@ -347,6 +355,52 @@ func (g *governor) next(c LoadLimits, prev, l sysLoad, floor uint64, busy bool) 
 		return want
 	}
 	return g.share + (want-g.share)/5
+}
+
+// cpuCut is the point the CPU last made the share shrink from, and
+// what became of the cut.
+type cpuCut struct {
+	share, cpu float64 // the share then, and the cores this process used
+	held       int     // readings held at half that share, waiting to judge it
+	floor      float64 // the share kept while the CPU stays over: 0 none
+}
+
+// cutHold is how many readings a halved share is held before it is
+// judged: ownCPU is smoothed over about five, so it has caught up.
+const cutHold = 10
+
+// yieldCPU is the least share the CPU may push the share down to, 0
+// for no limit, while the CPU is what makes it shrink. Each halving of
+// the share must cut the cores this process uses by a quarter or more:
+// when it does, the share may keep shrinking from there; when it does
+// not, the CPU goes on work the share does not size (parsing a backlog,
+// database writes, merging entities), and shrinking further would only
+// slow the crawl, so the share goes back to where the cutting began and
+// stays there while the CPU stays over. In the live run others' load
+// pushed the share from 1 to 0.01 that way while the service's CPU never
+// fell, and downloads were held to two.
+func (g *governor) yieldCPU(cpuFactor, memFactor float64) float64 {
+	if cpuFactor >= 1 || memFactor <= cpuFactor || g.ownCPU < 0 {
+		g.cut = cpuCut{} // room again, or memory is what binds
+		return 0
+	}
+	c := &g.cut
+	switch {
+	case c.share == 0:
+		*c = cpuCut{share: g.share, cpu: g.ownCPU}
+	case c.floor == 0 && g.share <= c.share/2*1.02:
+		if c.held++; c.held >= cutHold {
+			if g.ownCPU <= 0.75*c.cpu {
+				*c = cpuCut{share: g.share, cpu: g.ownCPU} // it helped: carry on from here
+			} else {
+				c.floor = c.share // it did not: back to where it began
+			}
+		}
+	}
+	if c.floor > 0 {
+		return c.floor
+	}
+	return c.share / 2
 }
 
 // nextNet moves the network share toward what memory allows, as next does

@@ -298,6 +298,8 @@
 
 ### Fixed
 
+- The load governor no longer cuts its share without end when cutting does not lower its CPU. Under others' load it shrank the share because the service used more CPU than its room, but most of that CPU (parsing a backlog, database writes, entity merges) does not follow the share, so the share fell to 1% while the CPU stayed put. Each halving must now cut the service's CPU by a quarter; when it does not, the share goes back to where the cutting began and stays there while the CPU stays over. Memory still shrinks it as before
+
 - Merging lone surnames and acronyms into their full names looks again only at those seen since its last pass, and those a newly seen full name ends with. Every pass looked at all of them, one query each: at 442,000 entities a pass took minutes and half the service's CPU for a few merges
 
 - Listing the sites still to probe reads a partial index of those sites instead of walking every site: 0.3 ms instead of 8 ms at 14,344 sites. The probe loop lists them after every probe, and the query took a tenth of the service's CPU

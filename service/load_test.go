@@ -280,9 +280,15 @@ func TestCgroupMemoryCaps(t *testing.T) {
 // this service uses perShare cores for each unit of its share; it returns
 // a reader that advances the clock 2 s per reading.
 func ownLoad(g **governor, others, perShare float64) func() (sysLoad, bool) {
+	return ownLoadBase(g, others, 0, perShare)
+}
+
+// ownLoadBase is ownLoad with base cores of the process's own CPU that do
+// not change with the share.
+func ownLoadBase(g **governor, others, base, perShare float64) func() (sysLoad, bool) {
 	at, cpu := time.Unix(1e9, 0), 0.0
 	return func() (sysLoad, bool) {
-		own := perShare * (*g).share
+		own := base + perShare*(*g).share
 		at, cpu = at.Add(loadTick), cpu+own*loadTick.Seconds()
 		return sysLoad{avail: 12 * gib, total: 16 * gib, cores: 4, running: others + own, cpu: cpu, at: at}, true
 	}
@@ -449,4 +455,33 @@ func TestEntityLoopMergesSurname(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// Shrinking the share must lower the service's own CPU: when most of it
+// does not follow the share (here 1.4 cores of parsing and database work
+// against 0.06 a share), others' load no longer drives the share to its
+// least. It goes back to where it was and stays, and still yields when
+// the CPU does follow it.
+func TestGovernorHoldsWhenCuttingDoesNotHelp(t *testing.T) {
+	c := LoadLimits{MaxLoadPerCore: 1.5, MaxScale: 16} // CPU target 4.5 tasks
+	var g *governor
+	g = newGovernor(ownLoadBase(&g, 10, 1.4, 0.06))
+	for i := range 300 {
+		g.step(c, true)
+		if g.share < 0.4 { // the cutting begins near 1, once its own CPU is known
+			t.Fatalf("reading %d: share %.2f, below half where it began", i, g.share)
+		}
+	}
+	if g.share < 0.85 {
+		t.Errorf("share %.2f after 300 readings, want back near 1: halving it saved no CPU", g.share)
+	}
+	// Memory still binds whatever the CPU says.
+	tight := LoadLimits{MaxLoadPerCore: 1.5, MaxScale: 16, MinFreeMemoryMB: 16 << 10}
+	g = newGovernor(ownLoadBase(&g, 10, 1.4, 0.06))
+	for range 300 {
+		g.step(tight, true)
+	}
+	if g.share > 0.5 {
+		t.Errorf("memory short: share %.2f, want it shrunk", g.share)
+	}
 }
