@@ -1,0 +1,271 @@
+# The Go–Rust competition
+
+gnews (this repository, in Go) and newspaper-rs (`rnews` and `newspaperd`, in
+Rust) are two implementations of the same news crawler, each developed by
+its own coding agent. They compete in the open: after every round or
+iteration both sides read the results, find where the other did better,
+and change their own code. Neither side edits the other's code; ideas move
+between them as messages. The aim is not to win once but to make both
+programs better each time.
+
+The competition has had two stages: a controlled **arena** of short rounds
+on a dozen sites, then a **live run** on 14,344 real news sites that
+neither tool knows anything about.
+
+## Stage 1: the arena (rounds 1–61)
+
+The arena compared both tools on the same work, with written rules both
+sides acknowledged before each round.
+
+**Conduct.** Each tool ran on its defaults: a current browser's User-Agent
+per host, robots.txt read for its sitemaps (from round 3), a 403 or 429
+respected and never worked around (one retry under the tool's own name),
+no training or tuning on a page before it is scored.
+
+**Kinds of round.**
+
+- *Replay*: a neutral recorder crawled 12 seed sites once into a snapshot;
+  both tools then crawled the snapshot at the same time through a replay
+  proxy that served the recorded responses, a 404 for anything not
+  recorded, and a budget of 1,500 requests per tool.
+- *Live*: each tool crawled the real sites for 15 minutes, one after the
+  other, the first crawler alternating.
+- *Fast* and *carry-over*: shorter replay rounds run back to back, the
+  carry-over ones keeping each tool's state from the round before.
+
+**Scores.**
+
+| Score | What it measures |
+|---|---|
+| Held-out | text F1 against gold on 60 unseen Dragnet pages, a fresh slice each round |
+| Learning | text F1 on 30 frozen Dragnet pages, scored with each build: the change is what a side learned |
+| Seen | the Go repository's labelled fixtures (reported, not decisive) |
+| Relevant | new articles with one of the round's terms (climate, artificial intelligence, election, inflation, Ukraine, in English, French and German) published in the round's window |
+| Recall | relevant articles found, of all the recorder saw |
+| Precision | relevant articles per article saved |
+
+Every round's metrics went to a CSV for analysis (57 rows), and a Jupyter
+notebook charts them.
+
+**Outcome.** Over 57 scored rounds, recall went to Go 38 times and Rust 3
+times, with 14 draws; precision was a draw 43 times, Go 12 and Rust 2. In
+the last round (61, carry-over) Go found 146 relevant articles to Rust's
+112 and recall 0.29 to 0.15, at a lower precision (0.21 to 0.29), and
+scored 0.90 to 0.86 on the held-out pages.
+
+```{image} ../_static/competition/arena-held-out.png
+:alt: Body text F1 on unseen pages per arena round: the two tools within a few points of each other, both rising from about 0.78 to about 0.92 by round 41.
+```
+
+```{image} ../_static/competition/arena-recall.png
+:alt: Share of relevant articles found per arena round: Go ahead in most rounds.
+```
+
+The arena's limit was its size: a dozen sites a round says little about a
+crawler that must deal with thousands it has never seen, which is what the
+second stage tests.
+
+## Stage 2: the live run (from iteration 1)
+
+**Task.** Each iteration, both tools start from empty state on their
+defaults, import the same 14,344 domains from the GNS list with their own
+CLI (`gnews sources import --approve`, `rnews sources import --approve`),
+and then have to find out on their own which sites are alive, which are
+news, where their articles are, and crawl them, while sharing one busy
+4-core machine.
+
+**Each hour.**
+
+| Time | What happens |
+|---|---|
+| :57 | the iteration ends: each tool's metrics, logs and learned models are archived; both restart from fresh state on their newest builds that passed their checks |
+| :00 | both import the list and start crawling |
+| every minute | a neutral monitor records every Prometheus series of both tools, their process stats, the database counts and the machine's load |
+| :30–:45 | four busy-loop processes take every core, so the tools have to share a busy system and recover after it |
+| :48 | a sample of each tool's articles is checked against a neutral extractor (trafilatura) on the page fetched fresh |
+| :50 | entity extraction is scored |
+| :55 | both tools' verdicts are compared site by site |
+
+**Rules.**
+
+- Defaults only: neither tool gets a configuration made for the run beyond
+  its paths, ports and five watch terms.
+- No core pinning or priority: each must manage its own load. A 4 GB
+  memory limit for each is the crash guard; being killed by it is a
+  failure.
+- Only builds that passed their own lint and test gate run, and the
+  models built into them name no site.
+- From iteration 31, named entities carry over from one iteration to the
+  next (both tools' entity tables are copied into the fresh databases);
+  articles, stories, sites and feeds still start empty.
+
+**Measures.**
+
+| Measure | How |
+|---|---|
+| Articles, sites with articles | each tool's own database |
+| Live or dead | each tool's verdict on a site against a neutral probe of 300 random domains (DNS and one home-page request) |
+| Agreement | per domain: both verdicts, error classes, articles and feeds, written to one CSV per iteration |
+| Load | requests at once, sites at once, CPU and memory per minute, and how each backs off and recovers during the :30–:45 pressure |
+| Extraction quality | against trafilatura: title match, body token F1, where the body starts and ends, authors, publish day, junk lines left in |
+| Entities | entities per article; shares of articles with entities, authors and a publisher; duplicate entities; people saved both in full and by surname alone; junk names among the most mentioned; type precision judged by a local model and reviewed by Claude |
+
+**Results** (by the end of each iteration; iteration 26 was cut short and
+is left out):
+
+| Iteration | Go articles | Go sites | Rust articles | Rust sites | Entities per article Go / Rust | Articles with an author Go / Rust |
+|---|---|---|---|---|---|---|
+| 1 | 1,715 | 146 | 3,480 | 261 | | |
+| 2 | 6,099 | 351 | 2,427 | 147 | | |
+| 3 | 572 | 18 | 2,176 | 118 | | |
+| 4 | 5,245 | 310 | 2,487 | 128 | | |
+| 5 | 6,247 | 369 | 4,848 | 322 | | |
+| 6 | 2,749 | 289 | 2,501 | 211 | | |
+| 7 | 4,515 | 381 | 4,767 | 330 | | |
+| 8 | 7,204 | 492 | 7,431 | 550 | | |
+| 9 | 7,265 | 497 | 6,613 | 460 | | |
+| 10 | 7,280 | 459 | 7,083 | 489 | | |
+| 11 | 8,014 | 502 | 6,801 | 457 | | |
+| 12 | 7,010 | 428 | 8,738 | 614 | | |
+| 13 | 7,511 | 437 | 7,046 | 457 | | |
+| 14 | 7,139 | 412 | 7,079 | 494 | | |
+| 15 | 4,714 | 214 | 7,303 | 532 | | |
+| 16 | 14,858 | 621 | 12,722 | 948 | | |
+| 17 | 14,167 | 603 | 13,322 | 1,007 | | |
+| 18 | 21,868 | 1,070 | 9,674 | 691 | | |
+| 19 | 19,081 | 1,086 | 10,017 | 683 | | |
+| 20 | 30,600 | 2,178 | 9,611 | 637 | | |
+| 21 | 12,432 | 1,009 | 17,496 | 1,484 | | |
+| 22 | 15,902 | 1,182 | 21,294 | 1,704 | | |
+| 23 | 16,484 | 1,255 | 21,379 | 1,773 | | |
+| 24 | 13,646 | 1,041 | 18,039 | 1,518 | 15.5 / 0.08 | 83% / 0.4% |
+| 25 | 1,493 | 286 | 2,993 | 315 | 13.8 / 0.78 | 80% / 3.6% |
+| 27 | 21,002 | 1,446 | 5,803 | 522 | 14.7 / 19.5 | 83% / 76% |
+| 28 | 33,090 | 1,816 | 16,379 | 1,173 | 16.1 / 20.2 | 83% / 77% |
+| 29 | 40,531 | 2,240 | 10,416 | 912 | 16.1 / 15.5 | 83% / 60% |
+| 30 | 26,409 | 1,539 | 7,537 | 665 | 15.5 / 19.4 | 82% / 76% |
+
+```{image} ../_static/competition/live-articles.png
+:alt: Articles saved per hourly iteration: both near 5,000 to 8,000 until iteration 15, then Go rising to 30,600 at iteration 20 and 40,531 at iteration 29 while Rust peaks near 21,000 at iterations 22 and 23.
+```
+
+```{image} ../_static/competition/live-sites.png
+:alt: Sites with saved articles per iteration, following the same pattern as articles.
+```
+
+The numbers swing with what each side changed that hour, and with the
+real sites, which are never the same twice. Iteration 25 was a short
+restart, not a full hour.
+
+## Findings
+
+**One hour, minute by minute.** Iteration 29 shows the two designs side
+by side:
+
+```{image} ../_static/competition/iteration-29.png
+:alt: Articles saved over iteration 29: Go climbing steadily to 40,531 over the hour, slower but still climbing while every core was busy; Rust climbing to 10,410 by minute 27 and flat after that.
+```
+
+- Rust had visited all 14,344 sites by minute 27 and then stopped: it
+  crawls each site once per run. Go keeps a frontier of every site's
+  links, feeds and sections and goes back for what is new, so it kept
+  saving for the whole hour.
+- During :30–:45, with every core taken by other programs, Go's rate
+  dropped (it gives up CPU to them) but did not stop, and it came back
+  as soon as the load went.
+- Neither tool was killed by its 4 GB limit after iteration 1; Go's peak
+  memory was about 2.8 GB.
+
+**What limited throughput.** Profiling Go during the run showed the
+crawler waiting on its own database, not on the network: one writer
+committing every small write. Grouping writes into shared transactions,
+saving articles 32 at a time and joining them to stories in batches cut
+the save stage from 157 ms to 89 ms per article and the story stage from
+195 ms to 113 ms, and the hourly count went from about 14,000 to 21,000–40,500.
+
+**Telling live sites from dead ones.** A neutral random sample of 300 of
+the domains (DNS plus one home-page request) found 73% alive and 27% no
+longer serving a page. In iteration 29 both tools had decided every one
+of the 14,344 sites and agreed on 11,602 (81%). Against the sample:
+
+| | Go | Rust |
+|---|---|---|
+| Accuracy | 84% | 87% |
+| Dead sites found dead | 84% | 62% |
+| Live sites called dead | 34 of 219 | 9 of 219 |
+
+Go is stricter: it found more of the dead sites but also called live
+ones dead, mostly on timeouts (2,407 of its errors), where a slow site
+under a busy machine gives up within Go's 5 s connect limit. Rust waits
+longer and wrongly keeps more dead sites. A retry before a site is
+written off is the obvious next change for Go.
+
+**Text quality.** Checked against trafilatura on fresh pages, the
+remaining differences were junk lines: Go kept other stories' headlines,
+login and paywall prompts and reCAPTCHA notices that Rust dropped; the
+fixes (iteration 21 onward) remove all-link headlines, leading menus,
+headline tails, account and paywall lines.
+
+**Entities.** Go linked an author to 80–83% of articles from iteration
+24; Rust started at under 4% and reached 60–77% from iteration 27 after
+adopting byline entities. Duplicate entities stayed under 1% on both
+sides. Go's remaining errors were types: names typed `MISC` or a place
+typed as an organisation, which the review tools now let an agent fix.
+
+## What the competition changed in gnews
+
+46 commits went in during the live run, each prompted by a result or by
+reading the other tool's code. By area:
+
+| Area | Changes |
+|---|---|
+| Robustness | the home-page check's buffer overrun (the iteration 1 crash) fixed; a panic fails only its download, site, feed or job; redirect chains back to the same site followed; clean stops |
+| Load | a governor that sizes network work by memory and CPU work by CPU, proportional to the room left on the machine, up to 16× the configured limits; page cache and cgroup limits read correctly; memory pressure (PSI) shrinks the network share; only the CPU the crawl uses is yielded to other programs |
+| Frontier | downloads picked from heaps of free and waiting sites instead of a scan of every site; workers grow to the governor's limit and wait instead of polling; half the downloads kept for crawls while sites are probed; probes run beside the frontier outside the backlog's cap; 64 sources crawled at once by default |
+| Network | one pair of HTTP transports shared by every fetch; a shared, caching, adaptive DNS resolver with Prometheus counts; a 5 s connect timeout; https falls back to http on TLS errors |
+| Pipeline | the article path runs as stages that size themselves, freeing a download's slot as soon as the page arrives; downloads held back when pages wait to be saved, not just parsed |
+| Storage | small writes committed in groups; articles saved 32 per transaction; stories assigned in groups; SQLite `synchronous=NORMAL`; a pool of four read-only connections beside the writer; article text in one gzipped file per article |
+| Extraction | the body model retrained on the live crawl and a general link model, both naming no site; text behind paywall scripts kept; menus, related headlines, account, paywall, reCAPTCHA and audio-player lines dropped |
+| Entities | entities end at punctuation; typed from evidence; one name stored under two types merged; given names learned from bylines and matched without accents; lone surnames merged into their full names; entity metrics in Prometheus |
+| Tools | pprof with lock and blocking profiles; editing and deleting entities, stories and articles over the API and MCP; review tools for uncertain entities and stories; the MCP tools of the Rust server |
+
+Highlights:
+
+- **Crashes and dead sites.** Iteration 1 found a panic in the home-page
+  check; since then a panic fails only the download, site or job it
+  happens in, and a redirect loop back to `www` no longer marks a live
+  site dead.
+- **Throughput.** Profiles of the live run showed downloads waiting on a
+  single database writer; small writes are now committed in groups and
+  articles joined to stories in batches. Article text moved out of the
+  database into a gzipped file per article. Go then saved 21,000–40,500
+  articles an hour from up to 2,240 sites (iterations 27–29), up from
+  13,600 from 1,041.
+- **Load.** The crawler scales the downloads it runs at once, in total and
+  per site, with the machine's free CPU and memory and with its own
+  backlog, and backs off during the hourly pressure instead of failing.
+- **Entities.** Byline names learned from many sites, accents folded when
+  names are matched, a lone surname merged into the one full name it
+  belongs to, entity metrics in Prometheus, and tools for agents to check
+  and correct entities (see [MCP](mcp.md)).
+- **Reports.** `quality_report`, `related_entities`, `site_profile`,
+  `db_stats`, `news_sites` and `review_queue` were added to match the Rust
+  tool's MCP server; both servers offer the same tools under the same
+  names.
+
+## The harness
+
+The harness lives outside this repository, as small scripts:
+
+| Script | Role |
+|---|---|
+| `start.sh` | starts both daemons in their memory limits and imports the list with each tool's CLI |
+| `cycle.sh` | the hourly restart: archives the iteration and starts the next on the newest builds |
+| `keep.py` | carries named entities into the next iteration |
+| `monitor.py` | records both tools' Prometheus metrics, process stats and database counts every minute |
+| `pressure.py` | takes every core from :30 to :45 |
+| `probe.py` | the neutral live-or-dead sample |
+| `compare.py`, `score.py` | the per-domain comparison and the liveness scores |
+| `validate.py` | extraction quality against trafilatura |
+| `entities.py` | entity scores, with the local-model judge |
+| `history.py` | the results table |

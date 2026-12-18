@@ -111,6 +111,7 @@ user_guide/tui
 user_guide/api_reference
 user_guide/benchmarks
 user_guide/benchmark_history
+user_guide/competition
 user_guide/known_newssites
 user_guide/known_issues
 user_guide/languages
