@@ -68,6 +68,9 @@ type NamedEntity struct {
 	Mentions    int
 	FirstSeen   time.Time
 	LastSeen    time.Time
+	// Review lists why it may be wrong, unless someone checked it:
+	// two_types, misc, short_person, one_article.
+	Review []string
 }
 
 // Story orders.
@@ -126,7 +129,7 @@ func fromStory(s *pb.Story) Story {
 func fromEntity(e *pb.NamedEntity) NamedEntity {
 	return NamedEntity{ID: e.GetId(), Name: e.GetName(), Type: e.GetType(), Title: e.GetTitle(), Description: e.GetDescription(),
 		Aliases: e.GetAliases(), Meta: e.GetMeta().AsMap(), Articles: int(e.GetArticles()), Mentions: int(e.GetMentions()),
-		FirstSeen: toTime(e.GetFirstSeen()), LastSeen: toTime(e.GetLastSeen())}
+		FirstSeen: toTime(e.GetFirstSeen()), LastSeen: toTime(e.GetLastSeen()), Review: e.GetReview()}
 }
 
 // Stories returns one page of stories.
@@ -164,6 +167,20 @@ func (c *Client) Story(ctx context.Context, id uint64) (*Story, error) {
 func (c *Client) Entities(ctx context.Context, search, typ string, since time.Time, limit int) ([]NamedEntity, error) {
 	r, err := c.rpc.ListEntities(ctx, &pb.ListEntitiesRequest{Search: search, Type: typ, Since: toTimestamp(since),
 		PageSize: int32(min(max(limit, 0), 1<<20))})
+	if err != nil {
+		return nil, convert(err)
+	}
+	out := make([]NamedEntity, len(r.GetEntities()))
+	for i, e := range r.GetEntities() {
+		out[i] = fromEntity(e)
+	}
+	return out, nil
+}
+
+// EntitiesToReview returns up to limit entities most worth checking by
+// hand (each with its review reasons), of type typ if given.
+func (c *Client) EntitiesToReview(ctx context.Context, typ string, limit int) ([]NamedEntity, error) {
+	r, err := c.rpc.ListEntities(ctx, &pb.ListEntitiesRequest{Review: true, Type: typ, PageSize: int32(min(max(limit, 0), 1<<20))})
 	if err != nil {
 		return nil, convert(err)
 	}

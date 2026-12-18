@@ -151,9 +151,7 @@ func (g *rpcAPI) GetStory(_ context.Context, req *pb.GetStoryRequest) (*pb.GetSt
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
-	for i := range ents {
-		out.Entities = append(out.Entities, entityProto(&ents[i]))
-	}
+	out.Entities = g.entityProtos(ents)
 	return &pb.GetStoryResponse{Story: out}, nil
 }
 
@@ -169,7 +167,9 @@ func (g *rpcAPI) ListEntities(_ context.Context, req *pb.ListEntitiesRequest) (*
 		return nil, newError(connect.CodeInvalidArgument, "type must be PERSON, ORG, LOCATION, EVENT or MISC")
 	}
 	var ents []store.Entity
-	if search := req.GetSearch(); search != "" {
+	if req.GetReview() {
+		ents, err = g.s.store.EntitiesToReview(typ, limit)
+	} else if search := req.GetSearch(); search != "" {
 		// A search already written as TYPE:name keeps its own type.
 		if _, t := store.ParseEntityQuery(search); typ != "" && t == "" {
 			search = typ + ":" + search
@@ -185,10 +185,7 @@ func (g *rpcAPI) ListEntities(_ context.Context, req *pb.ListEntitiesRequest) (*
 	if err != nil {
 		return nil, g.rpcError(err)
 	}
-	out := &pb.ListEntitiesResponse{}
-	for i := range ents {
-		out.Entities = append(out.Entities, entityProto(&ents[i]))
-	}
+	out := &pb.ListEntitiesResponse{Entities: g.entityProtos(ents)}
 	return out, nil
 }
 
@@ -298,4 +295,18 @@ func (g *rpcAPI) DeleteStory(_ context.Context, req *pb.DeleteStoryRequest) (*pb
 		return nil, g.entityError(err)
 	}
 	return &pb.DeleteStoryResponse{}, nil
+}
+
+// entityProtos is ents with their review reasons.
+func (g *rpcAPI) entityProtos(ents []store.Entity) []*pb.NamedEntity {
+	why, err := g.s.store.ReviewReasons(ents)
+	if err != nil {
+		g.s.log.Warn("review reasons", "err", err)
+	}
+	out := make([]*pb.NamedEntity, len(ents))
+	for i := range ents {
+		out[i] = entityProto(&ents[i])
+		out[i].Review = why[ents[i].ID]
+	}
+	return out
 }

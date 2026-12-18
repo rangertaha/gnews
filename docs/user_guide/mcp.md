@@ -70,7 +70,7 @@ tool runs.
 | `review_article` | `url`, `read?`, `starred?` | marks it read or unread and stars or unstars it, on every server that has it |
 | `search_stories` | `search?`, `entity?`, `topic?` (IPTC code; topics under it count), `watch?` (`*` for any), `since?`, `min_sources?`, `min_sites?`, `order?` (`recent`, `sources`, `rate`, `sites`), `limit?` (default 20), `server?` | stories (groups of articles about one event) with their metrics, IPTC topics and AI summary if written; `left_out` |
 | `get_story` | `id`, `server?` | one story with its source articles, topics and the entities its articles mention most |
-| `find_entities` | `search?` (part of a name or alias; `TYPE:part` narrows), `type?`, `since?`, `limit?` (default 20), `server?` | named entities with their type, title, description, aliases, meta and article and mention counts; pass one as `entity` to the two search tools |
+| `find_entities` | `search?` (part of a name or alias; `TYPE:part` narrows), `type?`, `since?`, `limit?` (default 20), `review?` (instead, the entities most worth checking), `server?` | named entities with their type, title, description, aliases, meta and article and mention counts; pass one as `entity` to the two search tools |
 | `get_entity` | `id`, `server?` | one named entity |
 | `update_entity` | `id`, `name?` (the old one stays an alias), `type?`, `title?`, `description?`, `add_aliases?`, `remove_aliases?`, `meta?` (keys to set; `null` removes one), `server?` | the corrected entity; refused if another entity has the new name and type (merge them) |
 | `delete_entity` | `id`, `server?` | deletes an entity that is not one and its links to articles; the articles stay |
@@ -142,6 +142,17 @@ Prompts are ready-made tasks; clients usually offer them as slash commands.
 | `summarize_article` | `url`, `length?` (sentences, default 5) | downloads the article and attaches it to the prompt, so the agent can summarize without a tool call |
 | `site_digest` | `url`, `articles?` (default 8) | what a site or section is publishing now, grouped by theme |
 | `research_saved` | `question` | answers from saved articles only, with citations |
+| `review_entities` | `limit?` (default 20), `type?` | goes through the entities most likely to be wrong and fixes, merges, deletes or confirms those the agent can tell |
+| `review_stories` | `limit?` (default 10) | checks the newest stories group one event each and have fitting titles; flags or retitles the rest |
+
+Agents are invited, never required, to help keep entities and stories
+clean. The server's instructions say so, and `find_entities` and `get_story`
+results carry `next_steps` when something may need a look. Each entity in
+a result has `review`: why it may be wrong (`two_types`: the name is also
+saved under another type; `misc`; `short_person`: one word; `one_article`).
+`find_entities` with `review: true` lists the ones most worth checking. An
+entity edited by hand gets `meta.checked` and is not listed again; a type
+correction also keeps the old type in `meta.type_was`.
 | `catch_up` | `limit?` (default 20), `search?` | briefs the unread saved articles by theme, then marks them read and stars the ones worth coming back to |
 
 ## Example prompts

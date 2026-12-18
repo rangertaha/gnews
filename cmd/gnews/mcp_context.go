@@ -206,6 +206,59 @@ func (t *mcpTools) addPrompts(srv *mcp.Server) {
 				"2. Call get_saved_article for the results that look relevant.\n"+
 				"3. Answer with citations (title and URL). If the saved articles do not answer the question, say so "+
 				"instead of using outside knowledge.", args["question"]), nil
+		})}, promptDef{&mcp.Prompt{
+			Name:  "review_entities",
+			Title: "Check uncertain named entities",
+			Description: "Go through the named entities most likely to be wrong (a name saved under two types, MISC, " +
+				"one-word people) and correct those you can tell are wrong. Optional help; skip what you are unsure of.",
+			Arguments: []*mcp.PromptArgument{
+				{Name: "limit", Description: "how many entities to check (default 20, at most 100)"},
+				{Name: "type", Description: "only this type: PERSON, ORG, LOCATION, EVENT or MISC"},
+			},
+		}, textPrompt("Check uncertain named entities", func(args map[string]string) (string, error) {
+			n, err := intArg(args, "limit", 20, 1, 100)
+			if err != nil {
+				return "", err
+			}
+			typ, err := entityTypeOK(args["type"])
+			if err != nil {
+				return "", err
+			}
+			q, _ := json.Marshal(map[string]any{"review": true, "limit": n, "type": typ})
+			return fmt.Sprintf("Help check the named entities the news crawler is least sure of.\n\n"+
+				"1. Call find_entities with %s. Each entity's review field says why it may be wrong: two_types "+
+				"(the same name is also saved under another type), misc (the type is unknown), short_person "+
+				"(one word: often the surname of someone saved in full), one_article.\n"+
+				"2. For each, decide only what you can tell from the name, your knowledge and, if needed, the "+
+				"articles (search_saved_articles with entity set to its name):\n"+
+				"   - wrong type: update_entity with the right type;\n"+
+				"   - the same person, organisation or place as another entity (a surname, an acronym, a "+
+				"misspelling): find_entities to find the full one, then merge_entities keeping the full name;\n"+
+				"   - not an entity at all (a phrase, a heading, a site's name taken for a person): delete_entity;\n"+
+				"   - right as it is: update_entity with meta {\"checked_by\": \"agent\"} so it is not asked again;\n"+
+				"   - you can add title, description or meta.wikidata when you know them for sure.\n"+
+				"3. Skip any you are unsure of. End with a short list of what you changed and why.", q), nil
+		})}, promptDef{&mcp.Prompt{
+			Name:  "review_stories",
+			Title: "Check the newest stories",
+			Description: "Check that each of the newest stories groups articles about one event and has a fitting title, " +
+				"and flag or fix those that do not. Optional help.",
+			Arguments: []*mcp.PromptArgument{
+				{Name: "limit", Description: "how many stories to check (default 10, at most 50)"},
+			},
+		}, textPrompt("Check the newest stories", func(args map[string]string) (string, error) {
+			n, err := intArg(args, "limit", 10, 1, 50)
+			if err != nil {
+				return "", err
+			}
+			q, _ := json.Marshal(map[string]any{"order": "recent", "min_sources": 2, "limit": n})
+			return fmt.Sprintf("Help check the stories the news crawler grouped most recently.\n\n"+
+				"1. Call search_stories with %s.\n"+
+				"2. For each, call get_story and read its articles' titles (get_saved_article when titles are not enough).\n"+
+				"3. If the articles are about different events, call update_story with flagged true. If the title "+
+				"does not describe the event, call update_story with a short factual title. If the summary states "+
+				"something no article supports, fix it with update_story body.\n"+
+				"4. Skip any you are unsure of. End with a short list of what you changed and why.", q), nil
 		})})
 	}
 	for _, d := range defs {

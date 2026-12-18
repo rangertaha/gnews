@@ -6074,8 +6074,12 @@ type NamedEntity struct {
 	Description string `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
 	// Other names it goes by (as keys); queries match them too.
 	Aliases []string `protobuf:"bytes,10,rep,name=aliases,proto3" json:"aliases,omitempty"`
-	// Anything else, e.g. {"wikidata": "Q1340034"}.
-	Meta          *structpb.Struct `protobuf:"bytes,11,opt,name=meta,proto3" json:"meta,omitempty"`
+	// Anything else, e.g. {"wikidata": "Q1340034"}; "checked" once someone
+	// corrected or confirmed it.
+	Meta *structpb.Struct `protobuf:"bytes,11,opt,name=meta,proto3" json:"meta,omitempty"`
+	// Why it may be wrong, unless checked: two_types (the name is also saved
+	// under another type), misc, short_person (one word), one_article.
+	Review        []string `protobuf:"bytes,12,rep,name=review,proto3" json:"review,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6183,6 +6187,13 @@ func (x *NamedEntity) GetAliases() []string {
 func (x *NamedEntity) GetMeta() *structpb.Struct {
 	if x != nil {
 		return x.Meta
+	}
+	return nil
+}
+
+func (x *NamedEntity) GetReview() []string {
+	if x != nil {
+		return x.Review
 	}
 	return nil
 }
@@ -6464,7 +6475,10 @@ type ListEntitiesRequest struct {
 	// search).
 	Since *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=since,proto3" json:"since,omitempty"`
 	// 1 to 500; default 50.
-	PageSize      int32 `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageSize int32 `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// Instead, the entities most worth checking by hand (they have review
+	// reasons), most mentioned first; search and since are ignored.
+	Review        bool `protobuf:"varint,5,opt,name=review,proto3" json:"review,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6525,6 +6539,13 @@ func (x *ListEntitiesRequest) GetPageSize() int32 {
 		return x.PageSize
 	}
 	return 0
+}
+
+func (x *ListEntitiesRequest) GetReview() bool {
+	if x != nil {
+		return x.Review
+	}
+	return false
 }
 
 type ListEntitiesResponse struct {
@@ -7614,7 +7635,7 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
 	"\x04path\x18\x03 \x03(\tR\x04path\x12\x12\n" +
 	"\x04rank\x18\x04 \x01(\x05R\x04rank\x12\x14\n" +
-	"\x05score\x18\x05 \x01(\x02R\x05score\"\xf0\x02\n" +
+	"\x05score\x18\x05 \x01(\x02R\x05score\"\x88\x03\n" +
 	"\vNamedEntity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -7628,7 +7649,8 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\vdescription\x18\t \x01(\tR\vdescription\x12\x18\n" +
 	"\aaliases\x18\n" +
 	" \x03(\tR\aaliases\x12+\n" +
-	"\x04meta\x18\v \x01(\v2\x17.google.protobuf.StructR\x04meta\"\xcc\x02\n" +
+	"\x04meta\x18\v \x01(\v2\x17.google.protobuf.StructR\x04meta\x12\x16\n" +
+	"\x06review\x18\f \x03(\tR\x06review\"\xcc\x02\n" +
 	"\x12ListStoriesRequest\x12\x16\n" +
 	"\x06search\x18\x01 \x01(\tR\x06search\x12\x16\n" +
 	"\x06entity\x18\x02 \x01(\tR\x06entity\x12\x14\n" +
@@ -7649,12 +7671,13 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x0fGetStoryRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\"=\n" +
 	"\x10GetStoryResponse\x12)\n" +
-	"\x05story\x18\x01 \x01(\v2\x13.newspaper.v1.StoryR\x05story\"\x90\x01\n" +
+	"\x05story\x18\x01 \x01(\v2\x13.newspaper.v1.StoryR\x05story\"\xa8\x01\n" +
 	"\x13ListEntitiesRequest\x12\x16\n" +
 	"\x06search\x18\x01 \x01(\tR\x06search\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x120\n" +
 	"\x05since\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x1b\n" +
-	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\"M\n" +
+	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x16\n" +
+	"\x06review\x18\x05 \x01(\bR\x06review\"M\n" +
 	"\x14ListEntitiesResponse\x125\n" +
 	"\bentities\x18\x01 \x03(\v2\x19.newspaper.v1.NamedEntityR\bentities\"\"\n" +
 	"\x10GetEntityRequest\x12\x0e\n" +

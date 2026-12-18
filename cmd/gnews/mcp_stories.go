@@ -51,6 +51,7 @@ type namedEntityOut struct {
 	FirstSeen   string         `json:"first_seen,omitempty" jsonschema:"RFC 3339"`
 	LastSeen    string         `json:"last_seen,omitempty" jsonschema:"RFC 3339"`
 	Server      string         `json:"server,omitempty"`
+	Review      []string       `json:"review,omitempty" jsonschema:"why it may be wrong: two_types (the name is also saved under another type), misc, short_person (one word), one_article"`
 }
 
 type storyArticleOut struct {
@@ -77,6 +78,7 @@ type storyOut struct {
 	Topics      []storyTopicOut   `json:"topics,omitempty"`
 	Articles    []storyArticleOut `json:"articles,omitempty" jsonschema:"only from get_story"`
 	Entities    []namedEntityOut  `json:"entities,omitempty" jsonschema:"only from get_story"`
+	NextSteps   []string          `json:"next_steps,omitempty" jsonschema:"optional checks you can help with"`
 }
 
 type searchStoriesOut struct {
@@ -95,11 +97,13 @@ type findEntitiesIn struct {
 	Since  string `json:"since,omitempty" jsonschema:"without search: count mentions in articles saved on or after YYYY-MM-DD (default: a week ago)"`
 	Server string `json:"server,omitempty" jsonschema:"one server's name from list_servers; default: every server"`
 	Limit  int    `json:"limit,omitempty" jsonschema:"maximum results (default 20)"`
+	Review bool   `json:"review,omitempty" jsonschema:"instead, the entities most worth checking by hand (with review reasons), most mentioned first"`
 }
 
 type findEntitiesOut struct {
-	Entities []namedEntityOut `json:"entities"`
-	LeftOut  []string         `json:"left_out,omitempty"`
+	Entities  []namedEntityOut `json:"entities"`
+	LeftOut   []string         `json:"left_out,omitempty"`
+	NextSteps []string         `json:"next_steps,omitempty" jsonschema:"optional checks you can help with"`
 }
 
 func topicOut(code string, score float32) storyTopicOut {
@@ -147,7 +151,7 @@ func clientStoryOut(s *client.Story, server string) storyOut {
 func clientEntityOut(e *client.NamedEntity, server string) namedEntityOut {
 	return namedEntityOut{ID: e.ID, Name: e.Name, Type: e.Type, Title: e.Title, Description: e.Description, Aliases: e.Aliases,
 		Meta: e.Meta, Articles: e.Articles, Mentions: e.Mentions, FirstSeen: rfc3339(e.FirstSeen), LastSeen: rfc3339(e.LastSeen),
-		Server: server}
+		Server: server, Review: e.Review}
 }
 
 func entityTypeOK(t string) (string, error) {
@@ -313,9 +317,11 @@ func (t *mcpTools) getStory(ctx context.Context, in getStoryIn) (*storyOut, erro
 		if err != nil {
 			return nil, err
 		}
-		for i := range ents {
-			out.Entities = append(out.Entities, storeEntityOut(&ents[i]))
+		out.Entities, err = t.storeEntitiesOut(ents)
+		if err != nil {
+			return nil, err
 		}
+		out.NextSteps = storyNextSteps(&out)
 		return &out, nil
 	}
 	c, err := t.pool.Client(in.Server)
@@ -331,6 +337,7 @@ func (t *mcpTools) getStory(ctx context.Context, in getStoryIn) (*storyOut, erro
 		name = t.pool.Current().Name
 	}
 	out := clientStoryOut(s, name)
+	out.NextSteps = storyNextSteps(&out)
 	return &out, nil
 }
 
@@ -347,7 +354,9 @@ func (t *mcpTools) findEntities(ctx context.Context, in findEntitiesIn) (findEnt
 	out := findEntitiesOut{Entities: []namedEntityOut{}}
 	if t.store != nil {
 		var list []store.Entity
-		if in.Search != "" {
+		if in.Review {
+			list, err = t.store.EntitiesToReview(typ, n)
+		} else if in.Search != "" {
 			q := in.Search
 			if typ != "" && !strings.Contains(q, ":") {
 				q = typ + ":" + q
@@ -362,13 +371,20 @@ func (t *mcpTools) findEntities(ctx context.Context, in findEntitiesIn) (findEnt
 		if err != nil {
 			return out, err
 		}
-		for i := range list {
-			out.Entities = append(out.Entities, storeEntityOut(&list[i]))
+		if out.Entities, err = t.storeEntitiesOut(list); err != nil {
+			return out, err
 		}
+		out.NextSteps = entityNextSteps(out.Entities)
 		return out, nil
 	}
 	out.LeftOut, err = t.eachServer(in.Server, func(name string, c *client.Client) error {
-		list, err := c.Entities(ctx, in.Search, typ, since, n)
+		var list []client.NamedEntity
+		var err error
+		if in.Review {
+			list, err = c.EntitiesToReview(ctx, typ, n)
+		} else {
+			list, err = c.Entities(ctx, in.Search, typ, since, n)
+		}
 		if err != nil {
 			return err
 		}
@@ -384,7 +400,55 @@ func (t *mcpTools) findEntities(ctx context.Context, in findEntitiesIn) (findEnt
 	if len(out.Entities) > n {
 		out.Entities = out.Entities[:n]
 	}
+	out.NextSteps = entityNextSteps(out.Entities)
 	return out, nil
+}
+
+// storeEntitiesOut is ents with their review reasons.
+func (t *mcpTools) storeEntitiesOut(ents []store.Entity) ([]namedEntityOut, error) {
+	why, err := t.store.ReviewReasons(ents)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]namedEntityOut, len(ents))
+	for i := range ents {
+		out[i] = storeEntityOut(&ents[i])
+		out[i].Review = why[ents[i].ID]
+	}
+	return out, nil
+}
+
+// entityNextSteps suggests, when some entities may be wrong, how an agent
+// can correct them. It is an offer, never required.
+func entityNextSteps(ents []namedEntityOut) []string {
+	n := 0
+	for _, e := range ents {
+		if len(e.Review) > 0 && !slices.Equal(e.Review, []string{store.ReviewOneArticle}) {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("Optional: %d of these may be wrong (see review). If you can tell, fix the type or name with "+
+		"update_entity, fold a duplicate into the full name with merge_entities, or remove a non-entity with "+
+		"delete_entity; update_entity with only meta confirms one as right. The review_entities prompt "+
+		"walks through a batch.", n)}
+}
+
+// storyNextSteps suggests checks on a story an agent can help with.
+func storyNextSteps(s *storyOut) []string {
+	var out []string
+	if s.Flagged {
+		out = append(out, "Optional: the summary names or numbers something no source has (see unsupported). Check it "+
+			"against the articles; fix it with update_story body, or clear the flag with update_story flagged false.")
+	}
+	out = append(out, entityNextSteps(s.Entities)...)
+	if len(s.Articles) > 1 {
+		out = append(out, "Optional: if these articles are not about one event, or the title does not fit them, "+
+			"set update_story flagged true or give it a better title (review_stories walks through the newest).")
+	}
+	return out
 }
 
 // addStoryTools adds the tools that read stories and named entities.

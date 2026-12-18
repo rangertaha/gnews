@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -64,7 +65,7 @@ func (s *Store) UpdateEntity(id uint, edit EntityEdit) (*Entity, error) {
 		} else if err != nil {
 			return err
 		}
-		oldKey := e.Key
+		oldKey, oldType := e.Key, e.Type
 		if edit.Name != nil {
 			e.Name, e.Key = *edit.Name, EntityKey(*edit.Name)
 		}
@@ -112,6 +113,15 @@ func (s *Store) UpdateEntity(id uint, edit EntityEdit) (*Entity, error) {
 			} else {
 				e.Meta[k] = v
 			}
+		}
+		// Edited by hand: no longer to review. The type it had before a
+		// correction is kept as a label for the recogniser.
+		if e.Meta == nil {
+			e.Meta = map[string]any{}
+		}
+		e.Meta["checked"] = time.Now().UTC().Format(time.RFC3339)
+		if edit.Type != nil && *edit.Type != oldType {
+			e.Meta["type_was"] = oldType
 		}
 		if e.Aliases == nil {
 			e.Aliases = []string{}
@@ -206,4 +216,89 @@ func (s *Store) UpdateStory(id uint, edit StoryEdit) (*Story, error) {
 		}
 	}
 	return s.GetStory(id)
+}
+
+// Review reasons: why an entity may be wrong and worth a look.
+const (
+	ReviewTwoTypes    = "two_types"    // the same name is also saved under another type
+	ReviewMisc        = "misc"         // typed MISC: the recogniser was unsure
+	ReviewShortPerson = "short_person" // a person known by one word, maybe a surname of someone saved in full
+	ReviewOneArticle  = "one_article"  // seen in one article only
+)
+
+// checked reports whether someone corrected or confirmed e by hand.
+func checked(e *Entity) bool {
+	_, ok := e.Meta["checked"]
+	return ok
+}
+
+// ReviewReasons returns why each entity may be wrong, for those that have
+// a reason and were not checked by hand.
+func (s *Store) ReviewReasons(ents []Entity) (map[uint][]string, error) {
+	out := map[uint][]string{}
+	keys := map[string]bool{}
+	for i := range ents {
+		keys[ents[i].Key] = true
+	}
+	two := map[string]map[string]bool{} // key -> types saved
+	if len(keys) > 0 {
+		list := make([]string, 0, len(keys))
+		for k := range keys {
+			list = append(list, k)
+		}
+		var rows []struct{ Key, Type string }
+		for start := 0; start < len(list); start += 500 {
+			var part []struct{ Key, Type string }
+			if err := s.read().Model(&Entity{}).Select("key, type").Where("key IN ?", list[start:min(start+500, len(list))]).Scan(&part).Error; err != nil {
+				return nil, err
+			}
+			rows = append(rows, part...)
+		}
+		for _, r := range rows {
+			if two[r.Key] == nil {
+				two[r.Key] = map[string]bool{}
+			}
+			two[r.Key][r.Type] = true
+		}
+	}
+	for i := range ents {
+		e := &ents[i]
+		if checked(e) {
+			continue
+		}
+		var why []string
+		if len(two[e.Key]) > 1 {
+			why = append(why, ReviewTwoTypes)
+		}
+		if e.Type == "MISC" {
+			why = append(why, ReviewMisc)
+		}
+		if e.Type == "PERSON" && !strings.Contains(e.Key, " ") {
+			why = append(why, ReviewShortPerson)
+		}
+		if e.Articles <= 1 {
+			why = append(why, ReviewOneArticle)
+		}
+		if len(why) > 0 {
+			out[e.ID] = why
+		}
+	}
+	return out, nil
+}
+
+// EntitiesToReview returns up to limit entities most worth checking, of
+// type typ if given: names saved under two types, MISC entities and
+// one-word people, not yet checked by hand, most mentioned first.
+func (s *Store) EntitiesToReview(typ string, limit int) ([]Entity, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	q := s.read().Model(&Entity{}).
+		Where(`COALESCE(meta, '') NOT LIKE '%"checked"%'`).
+		Where(`type = 'MISC' OR (type = 'PERSON' AND key NOT LIKE '% %') OR key IN (SELECT key FROM entities GROUP BY key HAVING COUNT(DISTINCT type) > 1)`)
+	if typ != "" {
+		q = q.Where("type = ?", typ)
+	}
+	var out []Entity
+	return out, q.Order("articles DESC, id").Limit(limit).Find(&out).Error
 }

@@ -923,8 +923,12 @@ message NamedEntity {
   string description = 9;
   // Other names it goes by (as keys); queries match them too.
   repeated string aliases = 10;
-  // Anything else, e.g. {"wikidata": "Q1340034"}.
+  // Anything else, e.g. {"wikidata": "Q1340034"}; "checked" once someone
+  // corrected or confirmed it.
   google.protobuf.Struct meta = 11;
+  // Why it may be wrong, unless checked: two_types (the name is also saved
+  // under another type), misc, short_person (one word), one_article.
+  repeated string review = 12;
 }
 
 enum StoryOrder {
@@ -986,6 +990,9 @@ message ListEntitiesRequest {
   google.protobuf.Timestamp since = 3;
   // 1 to 500; default 50.
   int32 page_size = 4;
+  // Instead, the entities most worth checking by hand (they have review
+  // reasons), most mentioned first; search and since are ignored.
+  bool review = 5;
 }
 
 message ListEntitiesResponse {

@@ -240,11 +240,19 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store, pool 
 	case pool != nil:
 		t.saved = poolSaved{pool}
 	}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "newspaper", Title: "Newspaper", Version: newspaper.Version()}, &mcp.ServerOptions{
-		Instructions: "Tools for reading news on the web. extract_article returns an article's clean text and " +
-			"metadata without the page's navigation and ads. To find articles, use discover_source for a " +
-			"known site, then extract_articles on the URLs you want; with newspaper servers, search_saved_articles finds what they have saved.",
-	})
+	instructions := "Tools for reading news on the web. extract_article returns an article's clean text and " +
+		"metadata without the page's navigation and ads. To find articles, use discover_source for a " +
+		"known site, then extract_articles on the URLs you want; with newspaper servers, search_saved_articles finds what they have saved."
+	if t.saved != nil {
+		instructions += " Saved articles are grouped into stories (search_stories) and their named entities are " +
+			"found automatically (find_entities), which can go wrong. If you notice an entity with the wrong type, " +
+			"a duplicate of another, or something that is not an entity, you are welcome (never required) to fix it " +
+			"with update_entity, merge_entities or delete_entity, and to flag or retitle a story that mixes events " +
+			"with update_story; next_steps in results points out what may need it, and the review_entities and " +
+			"review_stories prompts go through a batch. Each correction is kept with the entity (meta.checked), so it is not asked again."
+	}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "newspaper", Title: "Newspaper", Version: newspaper.Version()},
+		&mcp.ServerOptions{Instructions: instructions})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(true)}
 	offline := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)}
 
