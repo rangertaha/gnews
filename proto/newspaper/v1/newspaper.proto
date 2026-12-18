@@ -151,6 +151,17 @@ service NewspaperService {
   rpc UpdateStory(UpdateStoryRequest) returns (UpdateStoryResponse);
   // DeleteStory deletes a story; its articles stay and may form new ones.
   rpc DeleteStory(DeleteStoryRequest) returns (DeleteStoryResponse);
+  // GetCounts counts what the server's database holds.
+  rpc GetCounts(GetCountsRequest) returns (GetCountsResponse);
+  // RelatedEntities lists the entities named with one more often than
+  // chance in its latest articles, or with role "author" the writers
+  // covering it.
+  rpc RelatedEntities(RelatedEntitiesRequest) returns (RelatedEntitiesResponse);
+  // GetQualityReport measures how well the saved data is extracted, from
+  // the database alone: articles, URLs, entities and topics.
+  rpc GetQualityReport(GetQualityReportRequest) returns (GetQualityReportResponse);
+  // GetSiteProfile returns what the server learned about one site.
+  rpc GetSiteProfile(GetSiteProfileRequest) returns (GetSiteProfileResponse);
 }
 
 // Article is a saved article.
@@ -1060,3 +1071,65 @@ message DeleteStoryRequest {
 }
 
 message DeleteStoryResponse {}
+
+message GetCountsRequest {}
+
+message GetCountsResponse {
+  int64 articles = 1;
+  int64 stories = 2;
+  int64 entities = 3;
+  // Distinct sites with saved articles.
+  int64 sites = 4;
+  // News sources the server knows.
+  int64 sources = 5;
+  int64 feeds = 6;
+  int64 crawl_runs = 7;
+  int64 failures = 8;
+  int64 watches = 9;
+  // Training pages not labelled yet, labelled, and labelled not an article.
+  int64 pending = 10;
+  int64 reviewed = 11;
+  int64 rejected = 12;
+}
+
+message RelatedEntitiesRequest {
+  uint64 id = 1;
+  // "author" or "publisher": only entities linked in that role.
+  string role = 2;
+  // 1 to 100; default 20.
+  int32 page_size = 3;
+}
+
+message RelatedEntitiesResponse {
+  repeated RelatedEntity entities = 1;
+}
+
+// RelatedEntity is an entity named with another.
+message RelatedEntity {
+  NamedEntity entity = 1;
+  // Articles naming both, of the entity's latest 500.
+  int32 together = 2;
+  // together times pointwise mutual information.
+  double score = 3;
+}
+
+message GetQualityReportRequest {}
+
+message GetQualityReportResponse {
+  // Section (articles, urls, entities, topics) to figure name to
+  // {"value": a share from 0 to 1 or a count, "about": what it measures}.
+  google.protobuf.Struct report = 1;
+}
+
+message GetSiteProfileRequest {
+  // A domain or URL.
+  string site = 1;
+}
+
+message GetSiteProfileResponse {
+  string site = 1;
+  // Its source record and ranking, its saved articles' fields, its
+  // failures by cause and its feeds; unset when the server knows nothing
+  // about it.
+  google.protobuf.Struct profile = 2;
+}

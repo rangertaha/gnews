@@ -168,6 +168,18 @@ const (
 	// NewspaperServiceDeleteStoryProcedure is the fully-qualified name of the NewspaperService's
 	// DeleteStory RPC.
 	NewspaperServiceDeleteStoryProcedure = "/newspaper.v1.NewspaperService/DeleteStory"
+	// NewspaperServiceGetCountsProcedure is the fully-qualified name of the NewspaperService's
+	// GetCounts RPC.
+	NewspaperServiceGetCountsProcedure = "/newspaper.v1.NewspaperService/GetCounts"
+	// NewspaperServiceRelatedEntitiesProcedure is the fully-qualified name of the NewspaperService's
+	// RelatedEntities RPC.
+	NewspaperServiceRelatedEntitiesProcedure = "/newspaper.v1.NewspaperService/RelatedEntities"
+	// NewspaperServiceGetQualityReportProcedure is the fully-qualified name of the NewspaperService's
+	// GetQualityReport RPC.
+	NewspaperServiceGetQualityReportProcedure = "/newspaper.v1.NewspaperService/GetQualityReport"
+	// NewspaperServiceGetSiteProfileProcedure is the fully-qualified name of the NewspaperService's
+	// GetSiteProfile RPC.
+	NewspaperServiceGetSiteProfileProcedure = "/newspaper.v1.NewspaperService/GetSiteProfile"
 )
 
 // NewspaperServiceClient is a client for the newspaper.v1.NewspaperService service.
@@ -301,6 +313,17 @@ type NewspaperServiceClient interface {
 	UpdateStory(context.Context, *v1.UpdateStoryRequest) (*v1.UpdateStoryResponse, error)
 	// DeleteStory deletes a story; its articles stay and may form new ones.
 	DeleteStory(context.Context, *v1.DeleteStoryRequest) (*v1.DeleteStoryResponse, error)
+	// GetCounts counts what the server's database holds.
+	GetCounts(context.Context, *v1.GetCountsRequest) (*v1.GetCountsResponse, error)
+	// RelatedEntities lists the entities named with one more often than
+	// chance in its latest articles, or with role "author" the writers
+	// covering it.
+	RelatedEntities(context.Context, *v1.RelatedEntitiesRequest) (*v1.RelatedEntitiesResponse, error)
+	// GetQualityReport measures how well the saved data is extracted, from
+	// the database alone: articles, URLs, entities and topics.
+	GetQualityReport(context.Context, *v1.GetQualityReportRequest) (*v1.GetQualityReportResponse, error)
+	// GetSiteProfile returns what the server learned about one site.
+	GetSiteProfile(context.Context, *v1.GetSiteProfileRequest) (*v1.GetSiteProfileResponse, error)
 }
 
 // NewNewspaperServiceClient constructs a client for the newspaper.v1.NewspaperService service. By
@@ -584,6 +607,30 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("DeleteStory")),
 			connect.WithClientOptions(opts...),
 		),
+		getCounts: connect.NewClient[v1.GetCountsRequest, v1.GetCountsResponse](
+			httpClient,
+			baseURL+NewspaperServiceGetCountsProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("GetCounts")),
+			connect.WithClientOptions(opts...),
+		),
+		relatedEntities: connect.NewClient[v1.RelatedEntitiesRequest, v1.RelatedEntitiesResponse](
+			httpClient,
+			baseURL+NewspaperServiceRelatedEntitiesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("RelatedEntities")),
+			connect.WithClientOptions(opts...),
+		),
+		getQualityReport: connect.NewClient[v1.GetQualityReportRequest, v1.GetQualityReportResponse](
+			httpClient,
+			baseURL+NewspaperServiceGetQualityReportProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("GetQualityReport")),
+			connect.WithClientOptions(opts...),
+		),
+		getSiteProfile: connect.NewClient[v1.GetSiteProfileRequest, v1.GetSiteProfileResponse](
+			httpClient,
+			baseURL+NewspaperServiceGetSiteProfileProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("GetSiteProfile")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -634,6 +681,10 @@ type newspaperServiceClient struct {
 	mergeEntities     *connect.Client[v1.MergeEntitiesRequest, v1.MergeEntitiesResponse]
 	updateStory       *connect.Client[v1.UpdateStoryRequest, v1.UpdateStoryResponse]
 	deleteStory       *connect.Client[v1.DeleteStoryRequest, v1.DeleteStoryResponse]
+	getCounts         *connect.Client[v1.GetCountsRequest, v1.GetCountsResponse]
+	relatedEntities   *connect.Client[v1.RelatedEntitiesRequest, v1.RelatedEntitiesResponse]
+	getQualityReport  *connect.Client[v1.GetQualityReportRequest, v1.GetQualityReportResponse]
+	getSiteProfile    *connect.Client[v1.GetSiteProfileRequest, v1.GetSiteProfileResponse]
 }
 
 // ListArticles calls newspaper.v1.NewspaperService.ListArticles.
@@ -1037,6 +1088,42 @@ func (c *newspaperServiceClient) DeleteStory(ctx context.Context, req *v1.Delete
 	return nil, err
 }
 
+// GetCounts calls newspaper.v1.NewspaperService.GetCounts.
+func (c *newspaperServiceClient) GetCounts(ctx context.Context, req *v1.GetCountsRequest) (*v1.GetCountsResponse, error) {
+	response, err := c.getCounts.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// RelatedEntities calls newspaper.v1.NewspaperService.RelatedEntities.
+func (c *newspaperServiceClient) RelatedEntities(ctx context.Context, req *v1.RelatedEntitiesRequest) (*v1.RelatedEntitiesResponse, error) {
+	response, err := c.relatedEntities.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetQualityReport calls newspaper.v1.NewspaperService.GetQualityReport.
+func (c *newspaperServiceClient) GetQualityReport(ctx context.Context, req *v1.GetQualityReportRequest) (*v1.GetQualityReportResponse, error) {
+	response, err := c.getQualityReport.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// GetSiteProfile calls newspaper.v1.NewspaperService.GetSiteProfile.
+func (c *newspaperServiceClient) GetSiteProfile(ctx context.Context, req *v1.GetSiteProfileRequest) (*v1.GetSiteProfileResponse, error) {
+	response, err := c.getSiteProfile.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // NewspaperServiceHandler is an implementation of the newspaper.v1.NewspaperService service.
 type NewspaperServiceHandler interface {
 	// ListArticles lists saved articles, newest first by default, without
@@ -1168,6 +1255,17 @@ type NewspaperServiceHandler interface {
 	UpdateStory(context.Context, *v1.UpdateStoryRequest) (*v1.UpdateStoryResponse, error)
 	// DeleteStory deletes a story; its articles stay and may form new ones.
 	DeleteStory(context.Context, *v1.DeleteStoryRequest) (*v1.DeleteStoryResponse, error)
+	// GetCounts counts what the server's database holds.
+	GetCounts(context.Context, *v1.GetCountsRequest) (*v1.GetCountsResponse, error)
+	// RelatedEntities lists the entities named with one more often than
+	// chance in its latest articles, or with role "author" the writers
+	// covering it.
+	RelatedEntities(context.Context, *v1.RelatedEntitiesRequest) (*v1.RelatedEntitiesResponse, error)
+	// GetQualityReport measures how well the saved data is extracted, from
+	// the database alone: articles, URLs, entities and topics.
+	GetQualityReport(context.Context, *v1.GetQualityReportRequest) (*v1.GetQualityReportResponse, error)
+	// GetSiteProfile returns what the server learned about one site.
+	GetSiteProfile(context.Context, *v1.GetSiteProfileRequest) (*v1.GetSiteProfileResponse, error)
 }
 
 // NewNewspaperServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -1447,6 +1545,30 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("DeleteStory")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceGetCountsHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceGetCountsProcedure,
+		svc.GetCounts,
+		connect.WithSchema(newspaperServiceMethods.ByName("GetCounts")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceRelatedEntitiesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceRelatedEntitiesProcedure,
+		svc.RelatedEntities,
+		connect.WithSchema(newspaperServiceMethods.ByName("RelatedEntities")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceGetQualityReportHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceGetQualityReportProcedure,
+		svc.GetQualityReport,
+		connect.WithSchema(newspaperServiceMethods.ByName("GetQualityReport")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceGetSiteProfileHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceGetSiteProfileProcedure,
+		svc.GetSiteProfile,
+		connect.WithSchema(newspaperServiceMethods.ByName("GetSiteProfile")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/newspaper.v1.NewspaperService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NewspaperServiceListArticlesProcedure:
@@ -1539,6 +1661,14 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceUpdateStoryHandler.ServeHTTP(w, r)
 		case NewspaperServiceDeleteStoryProcedure:
 			newspaperServiceDeleteStoryHandler.ServeHTTP(w, r)
+		case NewspaperServiceGetCountsProcedure:
+			newspaperServiceGetCountsHandler.ServeHTTP(w, r)
+		case NewspaperServiceRelatedEntitiesProcedure:
+			newspaperServiceRelatedEntitiesHandler.ServeHTTP(w, r)
+		case NewspaperServiceGetQualityReportProcedure:
+			newspaperServiceGetQualityReportHandler.ServeHTTP(w, r)
+		case NewspaperServiceGetSiteProfileProcedure:
+			newspaperServiceGetSiteProfileHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1726,4 +1856,20 @@ func (UnimplementedNewspaperServiceHandler) UpdateStory(context.Context, *v1.Upd
 
 func (UnimplementedNewspaperServiceHandler) DeleteStory(context.Context, *v1.DeleteStoryRequest) (*v1.DeleteStoryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteStory is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) GetCounts(context.Context, *v1.GetCountsRequest) (*v1.GetCountsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.GetCounts is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) RelatedEntities(context.Context, *v1.RelatedEntitiesRequest) (*v1.RelatedEntitiesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.RelatedEntities is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) GetQualityReport(context.Context, *v1.GetQualityReportRequest) (*v1.GetQualityReportResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.GetQualityReport is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) GetSiteProfile(context.Context, *v1.GetSiteProfileRequest) (*v1.GetSiteProfileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.GetSiteProfile is not implemented"))
 }

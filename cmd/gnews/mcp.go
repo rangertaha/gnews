@@ -302,6 +302,7 @@ func newMCPServer(cfg *newspaper.Config, allowFiles bool, st *store.Store, pool 
 		t.addSavedTools(srv)
 		t.addStoryTools(srv)
 		t.addEditTools(srv)
+		t.addReportTools(srv)
 	}
 	if pool != nil {
 		t.addServerTools(srv)

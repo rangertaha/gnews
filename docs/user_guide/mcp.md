@@ -82,6 +82,12 @@ tool runs.
 | `delete_article` | `url`, `server?` | deletes a saved article with its text, entity links and topics |
 | `list_sites` | `server?` | sites with saved articles: how many, unread, newest |
 | `list_runs` | `job?`, `limit?` (default 20), `server?` | recent job runs and what each found and saved |
+| `db_stats` | `server?` | counts: articles, stories, entities, sites, sources, feeds, crawl runs, failures, watches, and training pages pending, reviewed and rejected |
+| `news_sites` | `url?`, `country?` (ISO code), `text?`, `limit?` (default 50, at most 500) | the known news sites (14,000+ domains, built in) with country and home page; with `url`, whether its host is one (`listed`) |
+| `related_entities` | `id`, `role?` (`author`, `publisher`), `limit?` (default 20, at most 100), `server?` | the entities named with it more often than chance in its latest 500 articles: `together` (articles naming both) and `score` (together × pointwise mutual information); with `author`, the writers covering it |
+| `quality_report` | `server?` | how well the saved data is extracted, without gold labels: `articles` (fields present, future dates, duplicate texts, banners), `urls` (share of downloaded links that were articles, duplicates), `entities` (names found in their article's text, junk names), `topics` (coverage, agreement with the URL's section); each figure is `{value, about}` |
+| `review_queue` | `limit?` (default 10), `server?` | pages kept from crawls that wait for review, the least certain first (where the extractors disagreed) |
+| `site_profile` | `site` (domain or URL), `server?` | what the server learned about a site: source record and ranking, its articles' field shares, failures by cause, feeds |
 | `list_failures` | `limit?` (default 100), `server?` | URLs that could not be saved, why, and when they are retried |
 | `list_servers`† | | each server's name and URL, which is the default, and whether it answers |
 | `save_article`† | `url`, `skip_nlp?`, `max_chars?`, `server?` | the server downloads and saves the article and returns it |

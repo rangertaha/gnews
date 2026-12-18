@@ -4,7 +4,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
 	"slices"
 	"strings"
 
@@ -309,4 +311,112 @@ func (g *rpcAPI) entityProtos(ents []store.Entity) []*pb.NamedEntity {
 		out[i].Review = why[ents[i].ID]
 	}
 	return out
+}
+
+func (g *rpcAPI) GetCounts(_ context.Context, _ *pb.GetCountsRequest) (*pb.GetCountsResponse, error) {
+	c, err := g.s.store.Counts()
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.GetCountsResponse{Articles: c.Articles, Stories: c.Stories, Entities: c.Entities, Sites: c.Sites,
+		Sources: c.Sources, Feeds: c.Feeds, CrawlRuns: c.CrawlRuns, Failures: c.Failures, Watches: c.Watches,
+		Pending: c.Pending, Reviewed: c.Reviewed, Rejected: c.Rejected}, nil
+}
+
+func (g *rpcAPI) RelatedEntities(_ context.Context, req *pb.RelatedEntitiesRequest) (*pb.RelatedEntitiesResponse, error) {
+	if req.GetId() == 0 {
+		return nil, newError(connect.CodeInvalidArgument, "id is required")
+	}
+	switch req.GetRole() {
+	case "", "author", "publisher":
+	default:
+		return nil, newError(connect.CodeInvalidArgument, "role must be author or publisher")
+	}
+	limit, err := pageSize(req.GetPageSize(), 20, 100)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := g.s.store.GetEntity(uint(req.GetId())); err != nil {
+		return nil, g.entityError(err)
+	}
+	rel, err := g.s.store.RelatedEntities(uint(req.GetId()), req.GetRole(), limit)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	ents := make([]store.Entity, len(rel))
+	for i := range rel {
+		ents[i] = rel[i].Entity
+	}
+	protos := g.entityProtos(ents)
+	out := &pb.RelatedEntitiesResponse{}
+	for i := range rel {
+		out.Entities = append(out.Entities, &pb.RelatedEntity{Entity: protos[i], Together: int32(rel[i].Together), Score: rel[i].Score})
+	}
+	return out, nil
+}
+
+func (g *rpcAPI) GetQualityReport(_ context.Context, _ *pb.GetQualityReportRequest) (*pb.GetQualityReportResponse, error) {
+	r, err := g.s.store.QualityReport(g.s.now(), iptcRoot)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	st, err := toStruct(r)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.GetQualityReportResponse{Report: st}, nil
+}
+
+func (g *rpcAPI) GetSiteProfile(_ context.Context, req *pb.GetSiteProfileRequest) (*pb.GetSiteProfileResponse, error) {
+	site := siteDomain(req.GetSite())
+	if site == "" {
+		return nil, newError(connect.CodeInvalidArgument, "site is required")
+	}
+	p, err := g.s.store.SiteProfile(site)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	out := &pb.GetSiteProfileResponse{Site: site}
+	if p != nil {
+		if out.Profile, err = toStruct(p); err != nil {
+			return nil, g.rpcError(err)
+		}
+	}
+	return out, nil
+}
+
+// iptcRoot is an IPTC topic's top-level code.
+func iptcRoot(code string) string {
+	if p := iptc.Path(code); len(p) > 0 {
+		return p[0].Code
+	}
+	return ""
+}
+
+// siteDomain is a domain or URL's host, lower case, without "www.".
+func siteDomain(s string) string {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if i := strings.Index(s, "://"); i >= 0 {
+		s = s[i+3:]
+	}
+	if i := strings.IndexAny(s, "/?#"); i >= 0 {
+		s = s[:i]
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
+	}
+	return strings.TrimPrefix(s, "www.")
+}
+
+// toStruct is v as a protobuf Struct, through JSON.
+func toStruct(v any) (*structpb.Struct, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	return structpb.NewStruct(m)
 }

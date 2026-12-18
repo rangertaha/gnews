@@ -247,3 +247,92 @@ func TestMCPReviewServer(t *testing.T) {
 		return ""
 	})
 }
+
+func checkReports(t *testing.T, st *store.Store, call func(name string, args, out any) string) {
+	t.Helper()
+	for i := range 3 {
+		saveWith(t, st, fmt.Sprintf("https://q.example/politics/%d", i), fmt.Sprintf("Vote %d", i),
+			newspaper.Entity{Text: "Keir Starmer", Type: "PERSON", Count: 2}, newspaper.Entity{Text: "Labour Party", Type: "ORG", Count: 1})
+	}
+	for i := range 4 {
+		saveWith(t, st, fmt.Sprintf("https://q.example/sport/%d", i), fmt.Sprintf("Match %d", i),
+			newspaper.Entity{Text: "Arsenal", Type: "ORG", Count: 1})
+	}
+	var stats dbStatsOut
+	if e := call("db_stats", map[string]any{}, &stats); e != "" || stats.Articles != 7 || stats.Entities != 3 || stats.Sites != 1 {
+		t.Fatalf("db_stats: %s %+v", e, stats)
+	}
+	var found findEntitiesOut
+	call("find_entities", map[string]any{"search": "starmer"}, &found)
+	if len(found.Entities) != 1 {
+		t.Fatalf("starmer: %+v", found)
+	}
+	var rel relatedEntitiesOut
+	if e := call("related_entities", map[string]any{"id": found.Entities[0].ID}, &rel); e != "" {
+		t.Fatal(e)
+	}
+	if len(rel.Entities) != 1 || rel.Entities[0].Entity.Name != "Labour Party" || rel.Entities[0].Together != 3 || rel.Entities[0].Score <= 0 {
+		t.Errorf("related: %+v", rel)
+	}
+	if e := call("related_entities", map[string]any{"id": found.Entities[0].ID, "role": "editor"}, nil); e == "" {
+		t.Error("a bad role was taken")
+	}
+	var q qualityReportOut
+	if e := call("quality_report", map[string]any{}, &q); e != "" {
+		t.Fatal(e)
+	}
+	if q.Articles["title"].Value != 1 || q.Articles["count"].Value != 7 || q.Entities["count"].Value != 3 || q.Articles["title"].About == "" {
+		t.Errorf("quality_report: %+v", q)
+	}
+	var prof siteProfileOut
+	if e := call("site_profile", map[string]any{"site": "https://www.q.example/x"}, &prof); e != "" || prof.Site != "q.example" {
+		t.Fatalf("site_profile: %s %+v", e, prof)
+	}
+	if arts, _ := prof.Profile["articles"].(map[string]any); arts == nil || arts["count"] != float64(7) {
+		t.Errorf("profile: %+v", prof.Profile)
+	}
+	prof = siteProfileOut{}
+	if e := call("site_profile", map[string]any{"site": "nothing.example"}, &prof); e != "" || prof.Profile != nil {
+		t.Errorf("unknown site: %s %+v", e, prof)
+	}
+	var rq reviewQueueOut
+	if e := call("review_queue", map[string]any{"limit": 5}, &rq); e != "" {
+		t.Fatal(e)
+	}
+	var ns newsSitesOut
+	if e := call("news_sites", map[string]any{"url": "https://www.ana.ad/news/1"}, &ns); e != "" || ns.Listed == nil || !*ns.Listed {
+		t.Errorf("news_sites url: %s %+v", e, ns)
+	}
+	if e := call("news_sites", map[string]any{"country": "AD", "limit": 2}, &ns); e != "" || len(ns.Sites) != 2 || ns.Total < 2 {
+		t.Errorf("news_sites country: %s %+v", e, ns)
+	}
+}
+
+func TestMCPReportsLocal(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "q.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	cs := mcpSessionWith(t, st)
+	checkReports(t, st, func(name string, args, out any) string {
+		if res := callTool(t, cs, name, args, out); res.IsError {
+			return errorText(res)
+		}
+		return ""
+	})
+}
+
+func TestMCPReportsServer(t *testing.T) {
+	url, st := newsServer(t)
+	cs := mcpPoolSession(t, fmt.Sprintf("servers:\n  - {name: home, url: %q}\n", url))
+	checkReports(t, st, func(name string, args, out any) string {
+		if m, ok := args.(map[string]any); ok && name != "find_entities" && name != "news_sites" && name != "review_queue" {
+			m["server"] = "home"
+		}
+		if res := callTool(t, cs, name, args, out); res.IsError {
+			return errorText(res)
+		}
+		return ""
+	})
+}
