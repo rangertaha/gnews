@@ -288,3 +288,35 @@ func TestSynchronousNormal(t *testing.T) {
 		t.Errorf("synchronous = %d, want 1 (NORMAL)", mode)
 	}
 }
+
+// Two databases keep their texts apart: deleting an article from one
+// leaves the other's copy of the same URL readable.
+func TestTextsPerDatabase(t *testing.T) {
+	dir := t.TempDir()
+	open := func(name string) *Store {
+		st, err := Open(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		return st
+	}
+	a, b := open("a.db"), open("b.db")
+	if a.TextDir() == b.TextDir() || filepath.Base(a.TextDir()) != "a-articles" {
+		t.Fatalf("text dirs %q and %q", a.TextDir(), b.TextDir())
+	}
+	art := newspaper.NewArticle("https://t.example/one")
+	art.Title, art.Text = "One", "The text of one."
+	for _, st := range []*Store{a, b} {
+		if _, err := st.SaveArticle(art); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.DeleteArticle(art.URL); err != nil {
+		t.Fatal(err)
+	}
+	r, err := b.GetArticle(art.URL)
+	if err != nil || r.Text != "The text of one." {
+		t.Fatalf("b lost its text: %v %+v", err, r)
+	}
+}

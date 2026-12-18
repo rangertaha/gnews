@@ -34,6 +34,11 @@ article, named by the SHA-256 of its URL, under the user cache directory:
  "language", "top_image", "keywords", "saved_at"}
 ```
 
+That folder is for the default database. Any other database keeps its
+texts in a folder beside it named after it (`news.db` keeps them in
+`news-articles/`), so deleting an article from one database never
+removes a text another database still uses.
+
 newspaper-rs keeps the same files, so either tool's scripts can read
 them. The article's HTML is not kept; with the HTTP cache on, the page
 itself stays in the cache.

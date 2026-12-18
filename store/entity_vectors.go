@@ -117,15 +117,46 @@ func (s *Store) EntityTopics(entityID uint) ([]EntityTopic, error) {
 // mergeMinCosine and closer than any other by mergeMinLead. It looks at up
 // to limit entities and returns the merges, dropped id to kept id.
 func (s *Store) ReconcileEntities(model string, limit int) (map[uint]uint, error) {
+	merged, _, err := s.reconcile(model, false, 0, limit)
+	return merged, err
+}
+
+// ReconcileEntitiesAfter is ReconcileEntities over the next limit short
+// names with ids above after, in id order, and returns the last id looked
+// at (0 once past the end, to start again). Called in turn it reaches every
+// short name, where the best known first would look at the same ones each
+// time, most of them with no full name to merge into.
+func (s *Store) ReconcileEntitiesAfter(model string, after uint, limit int) (map[uint]uint, uint, error) {
+	return s.reconcile(model, true, after, limit)
+}
+
+// reconcile merges short names: the best known first, or, inTurn, those
+// with ids above after, in id order.
+func (s *Store) reconcile(model string, inTurn bool, after uint, limit int) (map[uint]uint, uint, error) {
 	// Short names: one word, a person's surname or an acronym. Those
 	// without a vector are merged only when a single full name fits.
 	var shorts []Entity
-	err := s.db.Where(`(entities.type IN ('PERSON', 'MISC') AND entities.key NOT LIKE '% %')
-			OR (entities.type = 'ORG' AND entities.key NOT LIKE '% %' AND length(entities.key) BETWEEN 2 AND 6)`).
-		Order("entities.articles DESC").Limit(limit).Find(&shorts).Error
-	if err != nil {
-		return nil, err
+	q := s.db.Where(`((entities.type IN ('PERSON', 'MISC') AND entities.key NOT LIKE '% %')
+			OR (entities.type = 'ORG' AND entities.key NOT LIKE '% %' AND length(entities.key) BETWEEN 2 AND 6))`)
+	if !inTurn {
+		q = q.Order("entities.articles DESC")
+	} else {
+		q = q.Where("entities.id > ?", after).Order("entities.id")
 	}
+	if err := q.Limit(limit).Find(&shorts).Error; err != nil {
+		return nil, 0, err
+	}
+	var last uint
+	if inTurn && len(shorts) == limit {
+		last = shorts[len(shorts)-1].ID
+	}
+	merged, err := s.mergeShorts(model, shorts)
+	return merged, last, err
+}
+
+// mergeShorts merges each short name into the full name it is, if one
+// fits.
+func (s *Store) mergeShorts(model string, shorts []Entity) (map[uint]uint, error) {
 	merged := map[uint]uint{}
 	for _, sh := range shorts {
 		key := MatchKey(sh.Name, sh.Type)

@@ -305,7 +305,8 @@
   to be saved no longer holds them back: in a live run at that cap, Go
   probed 430 of 14,344 sites in 18 minutes.
 - Without Ollama, lone surnames and acronyms are merged every ten minutes
-  into the one full name that fits ("Starmer" into "Keir Starmer"). The
+  into the one full name that fits ("Starmer" into "Keir Starmer"),
+  reading every short name in turn, 2,000 at a time. The
   merge ran only in the topic loop, which needs Ollama, so a surname seen
   before its full name stayed an entity of its own (203 people in one
   live hour).
@@ -333,6 +334,10 @@
   Searches match the title, description and keywords; body words no
   longer match. Saves write a smaller row, and the database stops growing
   with every article's text.
+- Each database keeps its own text files: the default one in the cache
+  folder, any other in a folder beside it (`news.db`, `news-articles/`).
+  All databases had shared the cache folder, so deleting or expiring an
+  article in one removed the text another database still used.
 - Entity types come from evidence, not a default. A country's name in any
   language (CLDR data from golang.org/x/text) is a place; a street ending
   ("Fair St", "Maloney Rd") is a place; more organisation words (Aerospace,

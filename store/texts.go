@@ -11,7 +11,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/rangertaha/newspaper/internal/paths"
 )
 
 // The database holds an article's metadata only. Its text is kept as one
@@ -42,6 +45,23 @@ func DefaultTextDir() string {
 		d = os.TempDir()
 	}
 	return filepath.Join(d, "newspaper", "articles")
+}
+
+// textDirFor is where the database at path keeps its texts: the shared
+// cache folder for the default database, and a folder beside any other
+// ("news.db" keeps them in "news-articles"), so two databases never
+// share, and deleting from one never removes a text the other uses.
+func textDirFor(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	if def, err := paths.DefaultDB(); err == nil {
+		if d, err := filepath.Abs(def); err == nil && d == abs {
+			return DefaultTextDir()
+		}
+	}
+	return strings.TrimSuffix(abs, filepath.Ext(abs)) + "-articles"
 }
 
 // SetTextDir changes where the store keeps article texts.

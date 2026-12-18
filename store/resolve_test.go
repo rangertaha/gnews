@@ -289,3 +289,45 @@ func TestGuessedTypeJoinsTypedEntity(t *testing.T) {
 		}
 	}
 }
+
+// Short names are read in turn: one ranked below many that cannot merge
+// is still merged, and the cursor starts again past the end.
+func TestReconcileInTurn(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	save := func(url string, ents ...newspaper.Entity) {
+		if _, err := s.SaveArticle(&newspaper.Article{URL: url, Title: "t", Text: "x", Entities: ents}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, w := range []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo"} { // no full names: never merge
+		for j := range 3 {
+			save(fmt.Sprintf("https://r.example/%d-%d", i, j), newspaper.Entity{Text: w, Type: "PERSON", Count: 1})
+		}
+	}
+	save("https://r.example/s", newspaper.Entity{Text: "Starmer", Type: "PERSON", Count: 1})
+	save("https://r.example/f1", newspaper.Entity{Text: "Keir Starmer", Type: "PERSON", Count: 1})
+	save("https://r.example/f2", newspaper.Entity{Text: "Keir Starmer", Type: "PERSON", Count: 1})
+	if m, err := s.ReconcileEntities("", 2); err != nil || len(m) != 0 {
+		t.Fatalf("best known first: %v %v", m, err)
+	}
+	var after uint
+	total, wrapped := 0, false
+	for range 10 {
+		m, last, err := s.ReconcileEntitiesAfter("", after, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += len(m)
+		if last == 0 {
+			wrapped = true
+		}
+		after = last
+	}
+	if total != 1 || !wrapped {
+		t.Errorf("merged %d, wrapped %v", total, wrapped)
+	}
+}

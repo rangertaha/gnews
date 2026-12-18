@@ -167,7 +167,7 @@ func Open(path string) (*Store, error) {
 	}
 	st := &Store{db: db, memText: map[string]string{}}
 	if path != ":memory:" {
-		st.texts = DefaultTextDir()
+		st.texts = textDirFor(path)
 		rdb, err := gorm.Open(sqlite.Open(dsn+"&_pragma=query_only(1)"), &gorm.Config{Logger: logger.Discard, NamingStrategy: namer{}})
 		if err != nil {
 			_ = sqlDB.Close()
