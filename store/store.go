@@ -228,6 +228,12 @@ func migrate(db *gorm.DB) error {
 			if err := mergeLegacyTopics(db); err != nil {
 				return err
 			}
+			// The sites still to probe, a few hundred of thousands: the
+			// probe loop lists them after every probe, and through the
+			// status index that read every site.
+			if err := db.Exec("CREATE INDEX IF NOT EXISTS idx_sites_unprobed ON sites(id) WHERE probed IS NULL AND crawls = 0").Error; err != nil {
+				return err
+			}
 			// Sites added before they were ranked start at the unranked score.
 			return db.Model(&NewsSource{}).Where("crawls = 0 AND score = 0").Update("score", unrankedScore).Error
 		} else if !transient(err) {

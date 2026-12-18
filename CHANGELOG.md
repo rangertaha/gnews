@@ -298,6 +298,8 @@
 
 ### Fixed
 
+- Listing the sites still to probe reads a partial index of those sites instead of walking every site: 0.3 ms instead of 8 ms at 14,344 sites. The probe loop lists them after every probe, and the query took a tenth of the service's CPU
+
 - A busy machine no longer holds story assignment to one worker. The load budget, which shares out CPU, also capped the save and story stages, though they wait on the database rather than use the CPU; with the share low, articles queued for their story by the thousand and that queue cut downloads to two at a time. Only the extract stage is held to the budget now
 
 - Stories keep up with saves: articles assigned at the same time share

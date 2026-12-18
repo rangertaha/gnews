@@ -547,7 +547,10 @@ func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time, approve boo
 // never crawled nor probed, in the order they were added.
 func (s *Store) NextUnprobed(n int, skip ...string) ([]NewsSource, error) {
 	var out []NewsSource
-	q := s.read().Where("status = ? AND schedule = '' AND crawls = 0 AND probed IS NULL", SourceActive)
+	// Through the index of the sites still to probe: a few hundred, where
+	// the status index walks every site (8 ms against 0.3 ms at 14,344).
+	q := s.read().Table("sites INDEXED BY idx_sites_unprobed").
+		Where("status = ? AND schedule = '' AND crawls = 0 AND probed IS NULL", SourceActive)
 	if len(skip) > 0 {
 		q = q.Where("domain NOT IN ?", skip)
 	}

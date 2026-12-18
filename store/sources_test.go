@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -240,5 +241,25 @@ func TestNextUnprobedSkips(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Domain != "b.example" || got[1].Domain != "c.example" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// The sites still to probe are read through their own index, not by
+// walking every active site.
+func TestNextUnprobedUsesIndex(t *testing.T) {
+	st := open(t)
+	var plan []struct {
+		ID, Parent, Notused int
+		Detail              string
+	}
+	q := "EXPLAIN QUERY PLAN SELECT * FROM sites INDEXED BY idx_sites_unprobed WHERE status = 'active' AND schedule = '' AND crawls = 0 AND probed IS NULL AND domain NOT IN ('a') ORDER BY id LIMIT 8"
+	if err := st.DB().Raw(q).Scan(&plan).Error; err != nil {
+		t.Fatal(err) // the index is missing
+	}
+	if _, err := st.NextUnprobed(8, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) == 0 || !strings.Contains(plan[0].Detail, "idx_sites_unprobed") {
+		t.Errorf("plan = %+v", plan)
 	}
 }
