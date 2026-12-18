@@ -41,7 +41,7 @@ texts in a folder beside it named after it (`news.db` keeps them in
 `news-articles/`), so deleting an article from one database never
 removes a text another database still uses.
 
-newspaper-rs keeps the same files, so either tool's scripts can read
+rnews keeps the same files, so either tool's scripts can read
 them. The article's HTML is not kept; with the HTTP cache on, the page
 itself stays in the cache.
 
@@ -77,7 +77,7 @@ $ gnews db delete https://example.com/old-story
 ## Schema
 
 Every table and column name is one word, shared with
-[newspaper-rs](https://github.com/rangertaha/gnews-rs). Databases made
+[rnews](https://github.com/rangertaha/rnews). Databases made
 before this naming are renamed in place the first time they are opened, with
 their data kept. JSON output keeps the newspaper4k field names
 (`canonical_link`, `meta_description`, …); only the database names are short.

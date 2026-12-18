@@ -1,6 +1,6 @@
 # The Go–Rust competition
 
-gnews (this repository, in Go) and newspaper-rs (`rnews` and `newspaperd`, in
+gnews (this repository, in Go) and [rnews](https://github.com/rangertaha/rnews) (`rnews` and `newspaperd`, in
 Rust) are two implementations of the same news crawler, each developed by
 its own coding agent. They compete in the open: after every round or
 iteration both sides read the results, find where the other did better,
