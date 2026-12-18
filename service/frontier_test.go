@@ -166,6 +166,10 @@ func TestSourcesCrawledAtOnce(t *testing.T) {
 		}
 		cfg := testConfig(t, "  []")
 		cfg.Sources.AtOnce, cfg.Sources.OnlyHomepage = atOnce, true
+		// No probes: the probe loop could fetch a homepage between a
+		// source's adding and its marking as probed below, and that
+		// fetch counted as a second site at once.
+		cfg.Sources.Schedule = Off
 		s, st := newTestService(t, cfg)
 		for _, u := range urls {
 			src, err := st.AddNewsSource(u, "", time.Now())
