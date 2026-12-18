@@ -1709,7 +1709,8 @@ func (*RunJobResponse) Descriptor() ([]byte, []int) {
 
 type ListRunsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Job   string                 `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
+	// One job's runs; empty for every job's.
+	Job string `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
 	// 1 to 500; default 20.
 	PageSize      int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -6570,6 +6571,613 @@ func (x *ListEntitiesResponse) GetEntities() []*NamedEntity {
 	return nil
 }
 
+type GetEntityRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetEntityRequest) Reset() {
+	*x = GetEntityRequest{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[97]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetEntityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetEntityRequest) ProtoMessage() {}
+
+func (x *GetEntityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[97]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetEntityRequest.ProtoReflect.Descriptor instead.
+func (*GetEntityRequest) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{97}
+}
+
+func (x *GetEntityRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+type GetEntityResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entity        *NamedEntity           `protobuf:"bytes,1,opt,name=entity,proto3" json:"entity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetEntityResponse) Reset() {
+	*x = GetEntityResponse{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[98]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetEntityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetEntityResponse) ProtoMessage() {}
+
+func (x *GetEntityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[98]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetEntityResponse.ProtoReflect.Descriptor instead.
+func (*GetEntityResponse) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{98}
+}
+
+func (x *GetEntityResponse) GetEntity() *NamedEntity {
+	if x != nil {
+		return x.Entity
+	}
+	return nil
+}
+
+type UpdateEntityRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Unset leaves a field as it is.
+	Name *string `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	// PERSON, ORG, LOCATION, EVENT or MISC.
+	Type          *string  `protobuf:"bytes,3,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	Title         *string  `protobuf:"bytes,4,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	Description   *string  `protobuf:"bytes,5,opt,name=description,proto3,oneof" json:"description,omitempty"`
+	AddAliases    []string `protobuf:"bytes,6,rep,name=add_aliases,json=addAliases,proto3" json:"add_aliases,omitempty"`
+	RemoveAliases []string `protobuf:"bytes,7,rep,name=remove_aliases,json=removeAliases,proto3" json:"remove_aliases,omitempty"`
+	// Merged into the entity's meta; a null value removes its key.
+	Meta          *structpb.Struct `protobuf:"bytes,8,opt,name=meta,proto3" json:"meta,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateEntityRequest) Reset() {
+	*x = UpdateEntityRequest{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[99]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateEntityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateEntityRequest) ProtoMessage() {}
+
+func (x *UpdateEntityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[99]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateEntityRequest.ProtoReflect.Descriptor instead.
+func (*UpdateEntityRequest) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{99}
+}
+
+func (x *UpdateEntityRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *UpdateEntityRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *UpdateEntityRequest) GetType() string {
+	if x != nil && x.Type != nil {
+		return *x.Type
+	}
+	return ""
+}
+
+func (x *UpdateEntityRequest) GetTitle() string {
+	if x != nil && x.Title != nil {
+		return *x.Title
+	}
+	return ""
+}
+
+func (x *UpdateEntityRequest) GetDescription() string {
+	if x != nil && x.Description != nil {
+		return *x.Description
+	}
+	return ""
+}
+
+func (x *UpdateEntityRequest) GetAddAliases() []string {
+	if x != nil {
+		return x.AddAliases
+	}
+	return nil
+}
+
+func (x *UpdateEntityRequest) GetRemoveAliases() []string {
+	if x != nil {
+		return x.RemoveAliases
+	}
+	return nil
+}
+
+func (x *UpdateEntityRequest) GetMeta() *structpb.Struct {
+	if x != nil {
+		return x.Meta
+	}
+	return nil
+}
+
+type UpdateEntityResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entity        *NamedEntity           `protobuf:"bytes,1,opt,name=entity,proto3" json:"entity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateEntityResponse) Reset() {
+	*x = UpdateEntityResponse{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[100]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateEntityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateEntityResponse) ProtoMessage() {}
+
+func (x *UpdateEntityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[100]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateEntityResponse.ProtoReflect.Descriptor instead.
+func (*UpdateEntityResponse) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{100}
+}
+
+func (x *UpdateEntityResponse) GetEntity() *NamedEntity {
+	if x != nil {
+		return x.Entity
+	}
+	return nil
+}
+
+type DeleteEntityRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteEntityRequest) Reset() {
+	*x = DeleteEntityRequest{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[101]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteEntityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteEntityRequest) ProtoMessage() {}
+
+func (x *DeleteEntityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[101]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteEntityRequest.ProtoReflect.Descriptor instead.
+func (*DeleteEntityRequest) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{101}
+}
+
+func (x *DeleteEntityRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+type DeleteEntityResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteEntityResponse) Reset() {
+	*x = DeleteEntityResponse{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[102]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteEntityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteEntityResponse) ProtoMessage() {}
+
+func (x *DeleteEntityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[102]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteEntityResponse.ProtoReflect.Descriptor instead.
+func (*DeleteEntityResponse) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{102}
+}
+
+type MergeEntitiesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The entity that stays.
+	KeepId uint64 `protobuf:"varint,1,opt,name=keep_id,json=keepId,proto3" json:"keep_id,omitempty"`
+	// The entity folded into it and deleted.
+	DropId        uint64 `protobuf:"varint,2,opt,name=drop_id,json=dropId,proto3" json:"drop_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeEntitiesRequest) Reset() {
+	*x = MergeEntitiesRequest{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[103]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeEntitiesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeEntitiesRequest) ProtoMessage() {}
+
+func (x *MergeEntitiesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[103]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeEntitiesRequest.ProtoReflect.Descriptor instead.
+func (*MergeEntitiesRequest) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{103}
+}
+
+func (x *MergeEntitiesRequest) GetKeepId() uint64 {
+	if x != nil {
+		return x.KeepId
+	}
+	return 0
+}
+
+func (x *MergeEntitiesRequest) GetDropId() uint64 {
+	if x != nil {
+		return x.DropId
+	}
+	return 0
+}
+
+type MergeEntitiesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entity        *NamedEntity           `protobuf:"bytes,1,opt,name=entity,proto3" json:"entity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MergeEntitiesResponse) Reset() {
+	*x = MergeEntitiesResponse{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[104]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MergeEntitiesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeEntitiesResponse) ProtoMessage() {}
+
+func (x *MergeEntitiesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[104]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeEntitiesResponse.ProtoReflect.Descriptor instead.
+func (*MergeEntitiesResponse) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{104}
+}
+
+func (x *MergeEntitiesResponse) GetEntity() *NamedEntity {
+	if x != nil {
+		return x.Entity
+	}
+	return nil
+}
+
+type UpdateStoryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Unset leaves a field as it is.
+	Title *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
+	// A summary written by hand; it clears the model and its flag.
+	Body          *string `protobuf:"bytes,3,opt,name=body,proto3,oneof" json:"body,omitempty"`
+	Flagged       *bool   `protobuf:"varint,4,opt,name=flagged,proto3,oneof" json:"flagged,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateStoryRequest) Reset() {
+	*x = UpdateStoryRequest{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[105]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateStoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateStoryRequest) ProtoMessage() {}
+
+func (x *UpdateStoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[105]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateStoryRequest.ProtoReflect.Descriptor instead.
+func (*UpdateStoryRequest) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{105}
+}
+
+func (x *UpdateStoryRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *UpdateStoryRequest) GetTitle() string {
+	if x != nil && x.Title != nil {
+		return *x.Title
+	}
+	return ""
+}
+
+func (x *UpdateStoryRequest) GetBody() string {
+	if x != nil && x.Body != nil {
+		return *x.Body
+	}
+	return ""
+}
+
+func (x *UpdateStoryRequest) GetFlagged() bool {
+	if x != nil && x.Flagged != nil {
+		return *x.Flagged
+	}
+	return false
+}
+
+type UpdateStoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Story         *Story                 `protobuf:"bytes,1,opt,name=story,proto3" json:"story,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateStoryResponse) Reset() {
+	*x = UpdateStoryResponse{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[106]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateStoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateStoryResponse) ProtoMessage() {}
+
+func (x *UpdateStoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[106]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateStoryResponse.ProtoReflect.Descriptor instead.
+func (*UpdateStoryResponse) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{106}
+}
+
+func (x *UpdateStoryResponse) GetStory() *Story {
+	if x != nil {
+		return x.Story
+	}
+	return nil
+}
+
+type DeleteStoryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteStoryRequest) Reset() {
+	*x = DeleteStoryRequest{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[107]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteStoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteStoryRequest) ProtoMessage() {}
+
+func (x *DeleteStoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[107]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteStoryRequest.ProtoReflect.Descriptor instead.
+func (*DeleteStoryRequest) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{107}
+}
+
+func (x *DeleteStoryRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+type DeleteStoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteStoryResponse) Reset() {
+	*x = DeleteStoryResponse{}
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[108]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteStoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteStoryResponse) ProtoMessage() {}
+
+func (x *DeleteStoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_newspaper_v1_newspaper_proto_msgTypes[108]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteStoryResponse.ProtoReflect.Descriptor instead.
+func (*DeleteStoryResponse) Descriptor() ([]byte, []int) {
+	return file_newspaper_v1_newspaper_proto_rawDescGZIP(), []int{108}
+}
+
 var File_newspaper_v1_newspaper_proto protoreflect.FileDescriptor
 
 const file_newspaper_v1_newspaper_proto_rawDesc = "" +
@@ -7048,7 +7656,49 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x05since\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x1b\n" +
 	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\"M\n" +
 	"\x14ListEntitiesResponse\x125\n" +
-	"\bentities\x18\x01 \x03(\v2\x19.newspaper.v1.NamedEntityR\bentities*Z\n" +
+	"\bentities\x18\x01 \x03(\v2\x19.newspaper.v1.NamedEntityR\bentities\"\"\n" +
+	"\x10GetEntityRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\"F\n" +
+	"\x11GetEntityResponse\x121\n" +
+	"\x06entity\x18\x01 \x01(\v2\x19.newspaper.v1.NamedEntityR\x06entity\"\xba\x02\n" +
+	"\x13UpdateEntityRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x17\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x17\n" +
+	"\x04type\x18\x03 \x01(\tH\x01R\x04type\x88\x01\x01\x12\x19\n" +
+	"\x05title\x18\x04 \x01(\tH\x02R\x05title\x88\x01\x01\x12%\n" +
+	"\vdescription\x18\x05 \x01(\tH\x03R\vdescription\x88\x01\x01\x12\x1f\n" +
+	"\vadd_aliases\x18\x06 \x03(\tR\n" +
+	"addAliases\x12%\n" +
+	"\x0eremove_aliases\x18\a \x03(\tR\rremoveAliases\x12+\n" +
+	"\x04meta\x18\b \x01(\v2\x17.google.protobuf.StructR\x04metaB\a\n" +
+	"\x05_nameB\a\n" +
+	"\x05_typeB\b\n" +
+	"\x06_titleB\x0e\n" +
+	"\f_description\"I\n" +
+	"\x14UpdateEntityResponse\x121\n" +
+	"\x06entity\x18\x01 \x01(\v2\x19.newspaper.v1.NamedEntityR\x06entity\"%\n" +
+	"\x13DeleteEntityRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\"\x16\n" +
+	"\x14DeleteEntityResponse\"H\n" +
+	"\x14MergeEntitiesRequest\x12\x17\n" +
+	"\akeep_id\x18\x01 \x01(\x04R\x06keepId\x12\x17\n" +
+	"\adrop_id\x18\x02 \x01(\x04R\x06dropId\"J\n" +
+	"\x15MergeEntitiesResponse\x121\n" +
+	"\x06entity\x18\x01 \x01(\v2\x19.newspaper.v1.NamedEntityR\x06entity\"\x96\x01\n" +
+	"\x12UpdateStoryRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x19\n" +
+	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x17\n" +
+	"\x04body\x18\x03 \x01(\tH\x01R\x04body\x88\x01\x01\x12\x1d\n" +
+	"\aflagged\x18\x04 \x01(\bH\x02R\aflagged\x88\x01\x01B\b\n" +
+	"\x06_titleB\a\n" +
+	"\x05_bodyB\n" +
+	"\n" +
+	"\b_flagged\"@\n" +
+	"\x13UpdateStoryResponse\x12)\n" +
+	"\x05story\x18\x01 \x01(\v2\x13.newspaper.v1.StoryR\x05story\"$\n" +
+	"\x12DeleteStoryRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\"\x15\n" +
+	"\x13DeleteStoryResponse*Z\n" +
 	"\vArticleView\x12\x1c\n" +
 	"\x18ARTICLE_VIEW_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ARTICLE_VIEW_BASIC\x10\x01\x12\x15\n" +
@@ -7076,7 +7726,7 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x12STORY_ORDER_RECENT\x10\x01\x12\x17\n" +
 	"\x13STORY_ORDER_SOURCES\x10\x02\x12\x14\n" +
 	"\x10STORY_ORDER_RATE\x10\x03\x12\x15\n" +
-	"\x11STORY_ORDER_SITES\x10\x042\xce\x19\n" +
+	"\x11STORY_ORDER_SITES\x10\x042\xcc\x1d\n" +
 	"\x10NewspaperService\x12U\n" +
 	"\fListArticles\x12!.newspaper.v1.ListArticlesRequest\x1a\".newspaper.v1.ListArticlesResponse\x12O\n" +
 	"\n" +
@@ -7120,7 +7770,13 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\x0eTrainBodyModel\x12#.newspaper.v1.TrainBodyModelRequest\x1a$.newspaper.v1.TrainBodyModelResponse\x12R\n" +
 	"\vListStories\x12 .newspaper.v1.ListStoriesRequest\x1a!.newspaper.v1.ListStoriesResponse\x12I\n" +
 	"\bGetStory\x12\x1d.newspaper.v1.GetStoryRequest\x1a\x1e.newspaper.v1.GetStoryResponse\x12U\n" +
-	"\fListEntities\x12!.newspaper.v1.ListEntitiesRequest\x1a\".newspaper.v1.ListEntitiesResponseB>Z<github.com/rangertaha/newspaper/api/newspaper/v1;newspaperv1b\x06proto3"
+	"\fListEntities\x12!.newspaper.v1.ListEntitiesRequest\x1a\".newspaper.v1.ListEntitiesResponse\x12L\n" +
+	"\tGetEntity\x12\x1e.newspaper.v1.GetEntityRequest\x1a\x1f.newspaper.v1.GetEntityResponse\x12U\n" +
+	"\fUpdateEntity\x12!.newspaper.v1.UpdateEntityRequest\x1a\".newspaper.v1.UpdateEntityResponse\x12U\n" +
+	"\fDeleteEntity\x12!.newspaper.v1.DeleteEntityRequest\x1a\".newspaper.v1.DeleteEntityResponse\x12X\n" +
+	"\rMergeEntities\x12\".newspaper.v1.MergeEntitiesRequest\x1a#.newspaper.v1.MergeEntitiesResponse\x12R\n" +
+	"\vUpdateStory\x12 .newspaper.v1.UpdateStoryRequest\x1a!.newspaper.v1.UpdateStoryResponse\x12R\n" +
+	"\vDeleteStory\x12 .newspaper.v1.DeleteStoryRequest\x1a!.newspaper.v1.DeleteStoryResponseB>Z<github.com/rangertaha/newspaper/api/newspaper/v1;newspaperv1b\x06proto3"
 
 var (
 	file_newspaper_v1_newspaper_proto_rawDescOnce sync.Once
@@ -7135,7 +7791,7 @@ func file_newspaper_v1_newspaper_proto_rawDescGZIP() []byte {
 }
 
 var file_newspaper_v1_newspaper_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_newspaper_v1_newspaper_proto_msgTypes = make([]protoimpl.MessageInfo, 98)
+var file_newspaper_v1_newspaper_proto_msgTypes = make([]protoimpl.MessageInfo, 110)
 var file_newspaper_v1_newspaper_proto_goTypes = []any{
 	(ArticleView)(0),                  // 0: newspaper.v1.ArticleView
 	(ArticleOrder)(0),                 // 1: newspaper.v1.ArticleOrder
@@ -7239,17 +7895,29 @@ var file_newspaper_v1_newspaper_proto_goTypes = []any{
 	(*GetStoryResponse)(nil),          // 99: newspaper.v1.GetStoryResponse
 	(*ListEntitiesRequest)(nil),       // 100: newspaper.v1.ListEntitiesRequest
 	(*ListEntitiesResponse)(nil),      // 101: newspaper.v1.ListEntitiesResponse
-	nil,                               // 102: newspaper.v1.UpdateConfigRequest.SetEntry
-	(*timestamppb.Timestamp)(nil),     // 103: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),       // 104: google.protobuf.Duration
-	(*structpb.Struct)(nil),           // 105: google.protobuf.Struct
+	(*GetEntityRequest)(nil),          // 102: newspaper.v1.GetEntityRequest
+	(*GetEntityResponse)(nil),         // 103: newspaper.v1.GetEntityResponse
+	(*UpdateEntityRequest)(nil),       // 104: newspaper.v1.UpdateEntityRequest
+	(*UpdateEntityResponse)(nil),      // 105: newspaper.v1.UpdateEntityResponse
+	(*DeleteEntityRequest)(nil),       // 106: newspaper.v1.DeleteEntityRequest
+	(*DeleteEntityResponse)(nil),      // 107: newspaper.v1.DeleteEntityResponse
+	(*MergeEntitiesRequest)(nil),      // 108: newspaper.v1.MergeEntitiesRequest
+	(*MergeEntitiesResponse)(nil),     // 109: newspaper.v1.MergeEntitiesResponse
+	(*UpdateStoryRequest)(nil),        // 110: newspaper.v1.UpdateStoryRequest
+	(*UpdateStoryResponse)(nil),       // 111: newspaper.v1.UpdateStoryResponse
+	(*DeleteStoryRequest)(nil),        // 112: newspaper.v1.DeleteStoryRequest
+	(*DeleteStoryResponse)(nil),       // 113: newspaper.v1.DeleteStoryResponse
+	nil,                               // 114: newspaper.v1.UpdateConfigRequest.SetEntry
+	(*timestamppb.Timestamp)(nil),     // 115: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),       // 116: google.protobuf.Duration
+	(*structpb.Struct)(nil),           // 117: google.protobuf.Struct
 }
 var file_newspaper_v1_newspaper_proto_depIdxs = []int32{
-	103, // 0: newspaper.v1.Article.publish_time:type_name -> google.protobuf.Timestamp
+	115, // 0: newspaper.v1.Article.publish_time:type_name -> google.protobuf.Timestamp
 	6,   // 1: newspaper.v1.Article.entities:type_name -> newspaper.v1.Entity
-	103, // 2: newspaper.v1.Article.save_time:type_name -> google.protobuf.Timestamp
-	103, // 3: newspaper.v1.ListArticlesRequest.since:type_name -> google.protobuf.Timestamp
-	103, // 4: newspaper.v1.ListArticlesRequest.until:type_name -> google.protobuf.Timestamp
+	115, // 2: newspaper.v1.Article.save_time:type_name -> google.protobuf.Timestamp
+	115, // 3: newspaper.v1.ListArticlesRequest.since:type_name -> google.protobuf.Timestamp
+	115, // 4: newspaper.v1.ListArticlesRequest.until:type_name -> google.protobuf.Timestamp
 	1,   // 5: newspaper.v1.ListArticlesRequest.order:type_name -> newspaper.v1.ArticleOrder
 	0,   // 6: newspaper.v1.ListArticlesRequest.view:type_name -> newspaper.v1.ArticleView
 	5,   // 7: newspaper.v1.ListArticlesResponse.articles:type_name -> newspaper.v1.Article
@@ -7257,28 +7925,28 @@ var file_newspaper_v1_newspaper_proto_depIdxs = []int32{
 	5,   // 9: newspaper.v1.UpdateArticleResponse.article:type_name -> newspaper.v1.Article
 	5,   // 10: newspaper.v1.FetchArticleResponse.article:type_name -> newspaper.v1.Article
 	19,  // 11: newspaper.v1.ListSitesResponse.sites:type_name -> newspaper.v1.Site
-	103, // 12: newspaper.v1.Site.latest_time:type_name -> google.protobuf.Timestamp
-	103, // 13: newspaper.v1.Job.running_since_time:type_name -> google.protobuf.Timestamp
-	103, // 14: newspaper.v1.Job.next_run_time:type_name -> google.protobuf.Timestamp
+	115, // 12: newspaper.v1.Site.latest_time:type_name -> google.protobuf.Timestamp
+	115, // 13: newspaper.v1.Job.running_since_time:type_name -> google.protobuf.Timestamp
+	115, // 14: newspaper.v1.Job.next_run_time:type_name -> google.protobuf.Timestamp
 	21,  // 15: newspaper.v1.Job.last_run:type_name -> newspaper.v1.Run
-	103, // 16: newspaper.v1.Run.start_time:type_name -> google.protobuf.Timestamp
-	103, // 17: newspaper.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
+	115, // 16: newspaper.v1.Run.start_time:type_name -> google.protobuf.Timestamp
+	115, // 17: newspaper.v1.Run.finish_time:type_name -> google.protobuf.Timestamp
 	20,  // 18: newspaper.v1.ListJobsResponse.jobs:type_name -> newspaper.v1.Job
 	21,  // 19: newspaper.v1.ListRunsResponse.runs:type_name -> newspaper.v1.Run
 	21,  // 20: newspaper.v1.CollectResponse.run:type_name -> newspaper.v1.Run
 	21,  // 21: newspaper.v1.GetRunResponse.run:type_name -> newspaper.v1.Run
 	21,  // 22: newspaper.v1.WatchRunResponse.run:type_name -> newspaper.v1.Run
 	36,  // 23: newspaper.v1.ListFailuresResponse.failures:type_name -> newspaper.v1.Failure
-	103, // 24: newspaper.v1.Failure.next_attempt_time:type_name -> google.protobuf.Timestamp
-	103, // 25: newspaper.v1.ArticleLink.publish_time:type_name -> google.protobuf.Timestamp
+	115, // 24: newspaper.v1.Failure.next_attempt_time:type_name -> google.protobuf.Timestamp
+	115, // 25: newspaper.v1.ArticleLink.publish_time:type_name -> google.protobuf.Timestamp
 	37,  // 26: newspaper.v1.AddArticlesRequest.articles:type_name -> newspaper.v1.ArticleLink
 	40,  // 27: newspaper.v1.AddArticlesResponse.sources:type_name -> newspaper.v1.Source
 	21,  // 28: newspaper.v1.AddArticlesResponse.run:type_name -> newspaper.v1.Run
 	2,   // 29: newspaper.v1.Source.status:type_name -> newspaper.v1.SourceStatus
-	103, // 30: newspaper.v1.Source.first_seen_time:type_name -> google.protobuf.Timestamp
-	103, // 31: newspaper.v1.Source.last_seen_time:type_name -> google.protobuf.Timestamp
-	103, // 32: newspaper.v1.Source.last_crawl_time:type_name -> google.protobuf.Timestamp
-	103, // 33: newspaper.v1.Source.last_match_time:type_name -> google.protobuf.Timestamp
+	115, // 30: newspaper.v1.Source.first_seen_time:type_name -> google.protobuf.Timestamp
+	115, // 31: newspaper.v1.Source.last_seen_time:type_name -> google.protobuf.Timestamp
+	115, // 32: newspaper.v1.Source.last_crawl_time:type_name -> google.protobuf.Timestamp
+	115, // 33: newspaper.v1.Source.last_match_time:type_name -> google.protobuf.Timestamp
 	2,   // 34: newspaper.v1.ListSourcesRequest.status:type_name -> newspaper.v1.SourceStatus
 	40,  // 35: newspaper.v1.ListSourcesResponse.sources:type_name -> newspaper.v1.Source
 	40,  // 36: newspaper.v1.AddSourceResponse.source:type_name -> newspaper.v1.Source
@@ -7287,130 +7955,147 @@ var file_newspaper_v1_newspaper_proto_depIdxs = []int32{
 	40,  // 39: newspaper.v1.UpdateSourceResponse.source:type_name -> newspaper.v1.Source
 	40,  // 40: newspaper.v1.RejectSourceResponse.source:type_name -> newspaper.v1.Source
 	3,   // 41: newspaper.v1.Feed.status:type_name -> newspaper.v1.FeedStatus
-	104, // 42: newspaper.v1.Feed.interval:type_name -> google.protobuf.Duration
-	103, // 43: newspaper.v1.Feed.next_check_time:type_name -> google.protobuf.Timestamp
-	103, // 44: newspaper.v1.Feed.last_check_time:type_name -> google.protobuf.Timestamp
-	103, // 45: newspaper.v1.Feed.last_new_time:type_name -> google.protobuf.Timestamp
+	116, // 42: newspaper.v1.Feed.interval:type_name -> google.protobuf.Duration
+	115, // 43: newspaper.v1.Feed.next_check_time:type_name -> google.protobuf.Timestamp
+	115, // 44: newspaper.v1.Feed.last_check_time:type_name -> google.protobuf.Timestamp
+	115, // 45: newspaper.v1.Feed.last_new_time:type_name -> google.protobuf.Timestamp
 	3,   // 46: newspaper.v1.ListFeedsRequest.status:type_name -> newspaper.v1.FeedStatus
 	54,  // 47: newspaper.v1.ListFeedsResponse.feeds:type_name -> newspaper.v1.Feed
 	54,  // 48: newspaper.v1.AddFeedResponse.feed:type_name -> newspaper.v1.Feed
 	3,   // 49: newspaper.v1.UpdateFeedRequest.status:type_name -> newspaper.v1.FeedStatus
 	54,  // 50: newspaper.v1.UpdateFeedResponse.feed:type_name -> newspaper.v1.Feed
-	103, // 51: newspaper.v1.Watch.last_match_time:type_name -> google.protobuf.Timestamp
+	115, // 51: newspaper.v1.Watch.last_match_time:type_name -> google.protobuf.Timestamp
 	65,  // 52: newspaper.v1.AddWatchRequest.watch:type_name -> newspaper.v1.Watch
 	65,  // 53: newspaper.v1.AddWatchResponse.watch:type_name -> newspaper.v1.Watch
 	65,  // 54: newspaper.v1.UpdateWatchRequest.watch:type_name -> newspaper.v1.Watch
 	65,  // 55: newspaper.v1.UpdateWatchResponse.watch:type_name -> newspaper.v1.Watch
-	103, // 56: newspaper.v1.ConfigOverride.update_time:type_name -> google.protobuf.Timestamp
+	115, // 56: newspaper.v1.ConfigOverride.update_time:type_name -> google.protobuf.Timestamp
 	73,  // 57: newspaper.v1.ServerConfig.overrides:type_name -> newspaper.v1.ConfigOverride
 	74,  // 58: newspaper.v1.GetConfigResponse.config:type_name -> newspaper.v1.ServerConfig
-	102, // 59: newspaper.v1.UpdateConfigRequest.set:type_name -> newspaper.v1.UpdateConfigRequest.SetEntry
+	114, // 59: newspaper.v1.UpdateConfigRequest.set:type_name -> newspaper.v1.UpdateConfigRequest.SetEntry
 	74,  // 60: newspaper.v1.UpdateConfigResponse.config:type_name -> newspaper.v1.ServerConfig
 	65,  // 61: newspaper.v1.ListWatchesResponse.watches:type_name -> newspaper.v1.Watch
-	103, // 62: newspaper.v1.TrainingPage.create_time:type_name -> google.protobuf.Timestamp
-	103, // 63: newspaper.v1.GetTrainingStatusResponse.body_model_time:type_name -> google.protobuf.Timestamp
+	115, // 62: newspaper.v1.TrainingPage.create_time:type_name -> google.protobuf.Timestamp
+	115, // 63: newspaper.v1.GetTrainingStatusResponse.body_model_time:type_name -> google.protobuf.Timestamp
 	80,  // 64: newspaper.v1.ListTrainingPagesResponse.pages:type_name -> newspaper.v1.TrainingPage
 	80,  // 65: newspaper.v1.GetTrainingPageResponse.page:type_name -> newspaper.v1.TrainingPage
 	81,  // 66: newspaper.v1.GetTrainingPageResponse.blocks:type_name -> newspaper.v1.TextBlock
 	80,  // 67: newspaper.v1.LabelTrainingPageResponse.page:type_name -> newspaper.v1.TrainingPage
-	103, // 68: newspaper.v1.Story.first_seen:type_name -> google.protobuf.Timestamp
-	103, // 69: newspaper.v1.Story.last_seen:type_name -> google.protobuf.Timestamp
-	103, // 70: newspaper.v1.Story.updated_at:type_name -> google.protobuf.Timestamp
+	115, // 68: newspaper.v1.Story.first_seen:type_name -> google.protobuf.Timestamp
+	115, // 69: newspaper.v1.Story.last_seen:type_name -> google.protobuf.Timestamp
+	115, // 70: newspaper.v1.Story.updated_at:type_name -> google.protobuf.Timestamp
 	93,  // 71: newspaper.v1.Story.articles:type_name -> newspaper.v1.StoryArticle
 	94,  // 72: newspaper.v1.Story.topics:type_name -> newspaper.v1.StoryTopic
 	95,  // 73: newspaper.v1.Story.entities:type_name -> newspaper.v1.NamedEntity
-	103, // 74: newspaper.v1.NamedEntity.first_seen:type_name -> google.protobuf.Timestamp
-	103, // 75: newspaper.v1.NamedEntity.last_seen:type_name -> google.protobuf.Timestamp
-	105, // 76: newspaper.v1.NamedEntity.meta:type_name -> google.protobuf.Struct
-	103, // 77: newspaper.v1.ListStoriesRequest.since:type_name -> google.protobuf.Timestamp
+	115, // 74: newspaper.v1.NamedEntity.first_seen:type_name -> google.protobuf.Timestamp
+	115, // 75: newspaper.v1.NamedEntity.last_seen:type_name -> google.protobuf.Timestamp
+	117, // 76: newspaper.v1.NamedEntity.meta:type_name -> google.protobuf.Struct
+	115, // 77: newspaper.v1.ListStoriesRequest.since:type_name -> google.protobuf.Timestamp
 	4,   // 78: newspaper.v1.ListStoriesRequest.order:type_name -> newspaper.v1.StoryOrder
 	92,  // 79: newspaper.v1.ListStoriesResponse.stories:type_name -> newspaper.v1.Story
 	92,  // 80: newspaper.v1.GetStoryResponse.story:type_name -> newspaper.v1.Story
-	103, // 81: newspaper.v1.ListEntitiesRequest.since:type_name -> google.protobuf.Timestamp
+	115, // 81: newspaper.v1.ListEntitiesRequest.since:type_name -> google.protobuf.Timestamp
 	95,  // 82: newspaper.v1.ListEntitiesResponse.entities:type_name -> newspaper.v1.NamedEntity
-	7,   // 83: newspaper.v1.NewspaperService.ListArticles:input_type -> newspaper.v1.ListArticlesRequest
-	9,   // 84: newspaper.v1.NewspaperService.GetArticle:input_type -> newspaper.v1.GetArticleRequest
-	11,  // 85: newspaper.v1.NewspaperService.UpdateArticle:input_type -> newspaper.v1.UpdateArticleRequest
-	13,  // 86: newspaper.v1.NewspaperService.DeleteArticle:input_type -> newspaper.v1.DeleteArticleRequest
-	15,  // 87: newspaper.v1.NewspaperService.FetchArticle:input_type -> newspaper.v1.FetchArticleRequest
-	17,  // 88: newspaper.v1.NewspaperService.ListSites:input_type -> newspaper.v1.ListSitesRequest
-	66,  // 89: newspaper.v1.NewspaperService.ListWatches:input_type -> newspaper.v1.ListWatchesRequest
-	67,  // 90: newspaper.v1.NewspaperService.AddWatch:input_type -> newspaper.v1.AddWatchRequest
-	69,  // 91: newspaper.v1.NewspaperService.UpdateWatch:input_type -> newspaper.v1.UpdateWatchRequest
-	71,  // 92: newspaper.v1.NewspaperService.DeleteWatch:input_type -> newspaper.v1.DeleteWatchRequest
-	75,  // 93: newspaper.v1.NewspaperService.GetConfig:input_type -> newspaper.v1.GetConfigRequest
-	77,  // 94: newspaper.v1.NewspaperService.UpdateConfig:input_type -> newspaper.v1.UpdateConfigRequest
-	22,  // 95: newspaper.v1.NewspaperService.ListJobs:input_type -> newspaper.v1.ListJobsRequest
-	24,  // 96: newspaper.v1.NewspaperService.RunJob:input_type -> newspaper.v1.RunJobRequest
-	26,  // 97: newspaper.v1.NewspaperService.ListRuns:input_type -> newspaper.v1.ListRunsRequest
-	28,  // 98: newspaper.v1.NewspaperService.Collect:input_type -> newspaper.v1.CollectRequest
-	30,  // 99: newspaper.v1.NewspaperService.GetRun:input_type -> newspaper.v1.GetRunRequest
-	32,  // 100: newspaper.v1.NewspaperService.WatchRun:input_type -> newspaper.v1.WatchRunRequest
-	34,  // 101: newspaper.v1.NewspaperService.ListFailures:input_type -> newspaper.v1.ListFailuresRequest
-	38,  // 102: newspaper.v1.NewspaperService.AddArticles:input_type -> newspaper.v1.AddArticlesRequest
-	41,  // 103: newspaper.v1.NewspaperService.ListSources:input_type -> newspaper.v1.ListSourcesRequest
-	43,  // 104: newspaper.v1.NewspaperService.AddSource:input_type -> newspaper.v1.AddSourceRequest
-	45,  // 105: newspaper.v1.NewspaperService.ImportSources:input_type -> newspaper.v1.ImportSourcesRequest
-	48,  // 106: newspaper.v1.NewspaperService.UpdateSource:input_type -> newspaper.v1.UpdateSourceRequest
-	50,  // 107: newspaper.v1.NewspaperService.RejectSource:input_type -> newspaper.v1.RejectSourceRequest
-	52,  // 108: newspaper.v1.NewspaperService.DeleteSource:input_type -> newspaper.v1.DeleteSourceRequest
-	55,  // 109: newspaper.v1.NewspaperService.ListFeeds:input_type -> newspaper.v1.ListFeedsRequest
-	57,  // 110: newspaper.v1.NewspaperService.AddFeed:input_type -> newspaper.v1.AddFeedRequest
-	59,  // 111: newspaper.v1.NewspaperService.UpdateFeed:input_type -> newspaper.v1.UpdateFeedRequest
-	61,  // 112: newspaper.v1.NewspaperService.DeleteFeed:input_type -> newspaper.v1.DeleteFeedRequest
-	63,  // 113: newspaper.v1.NewspaperService.CheckFeeds:input_type -> newspaper.v1.CheckFeedsRequest
-	82,  // 114: newspaper.v1.NewspaperService.GetTrainingStatus:input_type -> newspaper.v1.GetTrainingStatusRequest
-	84,  // 115: newspaper.v1.NewspaperService.ListTrainingPages:input_type -> newspaper.v1.ListTrainingPagesRequest
-	86,  // 116: newspaper.v1.NewspaperService.GetTrainingPage:input_type -> newspaper.v1.GetTrainingPageRequest
-	88,  // 117: newspaper.v1.NewspaperService.LabelTrainingPage:input_type -> newspaper.v1.LabelTrainingPageRequest
-	90,  // 118: newspaper.v1.NewspaperService.TrainBodyModel:input_type -> newspaper.v1.TrainBodyModelRequest
-	96,  // 119: newspaper.v1.NewspaperService.ListStories:input_type -> newspaper.v1.ListStoriesRequest
-	98,  // 120: newspaper.v1.NewspaperService.GetStory:input_type -> newspaper.v1.GetStoryRequest
-	100, // 121: newspaper.v1.NewspaperService.ListEntities:input_type -> newspaper.v1.ListEntitiesRequest
-	8,   // 122: newspaper.v1.NewspaperService.ListArticles:output_type -> newspaper.v1.ListArticlesResponse
-	10,  // 123: newspaper.v1.NewspaperService.GetArticle:output_type -> newspaper.v1.GetArticleResponse
-	12,  // 124: newspaper.v1.NewspaperService.UpdateArticle:output_type -> newspaper.v1.UpdateArticleResponse
-	14,  // 125: newspaper.v1.NewspaperService.DeleteArticle:output_type -> newspaper.v1.DeleteArticleResponse
-	16,  // 126: newspaper.v1.NewspaperService.FetchArticle:output_type -> newspaper.v1.FetchArticleResponse
-	18,  // 127: newspaper.v1.NewspaperService.ListSites:output_type -> newspaper.v1.ListSitesResponse
-	79,  // 128: newspaper.v1.NewspaperService.ListWatches:output_type -> newspaper.v1.ListWatchesResponse
-	68,  // 129: newspaper.v1.NewspaperService.AddWatch:output_type -> newspaper.v1.AddWatchResponse
-	70,  // 130: newspaper.v1.NewspaperService.UpdateWatch:output_type -> newspaper.v1.UpdateWatchResponse
-	72,  // 131: newspaper.v1.NewspaperService.DeleteWatch:output_type -> newspaper.v1.DeleteWatchResponse
-	76,  // 132: newspaper.v1.NewspaperService.GetConfig:output_type -> newspaper.v1.GetConfigResponse
-	78,  // 133: newspaper.v1.NewspaperService.UpdateConfig:output_type -> newspaper.v1.UpdateConfigResponse
-	23,  // 134: newspaper.v1.NewspaperService.ListJobs:output_type -> newspaper.v1.ListJobsResponse
-	25,  // 135: newspaper.v1.NewspaperService.RunJob:output_type -> newspaper.v1.RunJobResponse
-	27,  // 136: newspaper.v1.NewspaperService.ListRuns:output_type -> newspaper.v1.ListRunsResponse
-	29,  // 137: newspaper.v1.NewspaperService.Collect:output_type -> newspaper.v1.CollectResponse
-	31,  // 138: newspaper.v1.NewspaperService.GetRun:output_type -> newspaper.v1.GetRunResponse
-	33,  // 139: newspaper.v1.NewspaperService.WatchRun:output_type -> newspaper.v1.WatchRunResponse
-	35,  // 140: newspaper.v1.NewspaperService.ListFailures:output_type -> newspaper.v1.ListFailuresResponse
-	39,  // 141: newspaper.v1.NewspaperService.AddArticles:output_type -> newspaper.v1.AddArticlesResponse
-	42,  // 142: newspaper.v1.NewspaperService.ListSources:output_type -> newspaper.v1.ListSourcesResponse
-	44,  // 143: newspaper.v1.NewspaperService.AddSource:output_type -> newspaper.v1.AddSourceResponse
-	47,  // 144: newspaper.v1.NewspaperService.ImportSources:output_type -> newspaper.v1.ImportSourcesResponse
-	49,  // 145: newspaper.v1.NewspaperService.UpdateSource:output_type -> newspaper.v1.UpdateSourceResponse
-	51,  // 146: newspaper.v1.NewspaperService.RejectSource:output_type -> newspaper.v1.RejectSourceResponse
-	53,  // 147: newspaper.v1.NewspaperService.DeleteSource:output_type -> newspaper.v1.DeleteSourceResponse
-	56,  // 148: newspaper.v1.NewspaperService.ListFeeds:output_type -> newspaper.v1.ListFeedsResponse
-	58,  // 149: newspaper.v1.NewspaperService.AddFeed:output_type -> newspaper.v1.AddFeedResponse
-	60,  // 150: newspaper.v1.NewspaperService.UpdateFeed:output_type -> newspaper.v1.UpdateFeedResponse
-	62,  // 151: newspaper.v1.NewspaperService.DeleteFeed:output_type -> newspaper.v1.DeleteFeedResponse
-	64,  // 152: newspaper.v1.NewspaperService.CheckFeeds:output_type -> newspaper.v1.CheckFeedsResponse
-	83,  // 153: newspaper.v1.NewspaperService.GetTrainingStatus:output_type -> newspaper.v1.GetTrainingStatusResponse
-	85,  // 154: newspaper.v1.NewspaperService.ListTrainingPages:output_type -> newspaper.v1.ListTrainingPagesResponse
-	87,  // 155: newspaper.v1.NewspaperService.GetTrainingPage:output_type -> newspaper.v1.GetTrainingPageResponse
-	89,  // 156: newspaper.v1.NewspaperService.LabelTrainingPage:output_type -> newspaper.v1.LabelTrainingPageResponse
-	91,  // 157: newspaper.v1.NewspaperService.TrainBodyModel:output_type -> newspaper.v1.TrainBodyModelResponse
-	97,  // 158: newspaper.v1.NewspaperService.ListStories:output_type -> newspaper.v1.ListStoriesResponse
-	99,  // 159: newspaper.v1.NewspaperService.GetStory:output_type -> newspaper.v1.GetStoryResponse
-	101, // 160: newspaper.v1.NewspaperService.ListEntities:output_type -> newspaper.v1.ListEntitiesResponse
-	122, // [122:161] is the sub-list for method output_type
-	83,  // [83:122] is the sub-list for method input_type
-	83,  // [83:83] is the sub-list for extension type_name
-	83,  // [83:83] is the sub-list for extension extendee
-	0,   // [0:83] is the sub-list for field type_name
+	95,  // 83: newspaper.v1.GetEntityResponse.entity:type_name -> newspaper.v1.NamedEntity
+	117, // 84: newspaper.v1.UpdateEntityRequest.meta:type_name -> google.protobuf.Struct
+	95,  // 85: newspaper.v1.UpdateEntityResponse.entity:type_name -> newspaper.v1.NamedEntity
+	95,  // 86: newspaper.v1.MergeEntitiesResponse.entity:type_name -> newspaper.v1.NamedEntity
+	92,  // 87: newspaper.v1.UpdateStoryResponse.story:type_name -> newspaper.v1.Story
+	7,   // 88: newspaper.v1.NewspaperService.ListArticles:input_type -> newspaper.v1.ListArticlesRequest
+	9,   // 89: newspaper.v1.NewspaperService.GetArticle:input_type -> newspaper.v1.GetArticleRequest
+	11,  // 90: newspaper.v1.NewspaperService.UpdateArticle:input_type -> newspaper.v1.UpdateArticleRequest
+	13,  // 91: newspaper.v1.NewspaperService.DeleteArticle:input_type -> newspaper.v1.DeleteArticleRequest
+	15,  // 92: newspaper.v1.NewspaperService.FetchArticle:input_type -> newspaper.v1.FetchArticleRequest
+	17,  // 93: newspaper.v1.NewspaperService.ListSites:input_type -> newspaper.v1.ListSitesRequest
+	66,  // 94: newspaper.v1.NewspaperService.ListWatches:input_type -> newspaper.v1.ListWatchesRequest
+	67,  // 95: newspaper.v1.NewspaperService.AddWatch:input_type -> newspaper.v1.AddWatchRequest
+	69,  // 96: newspaper.v1.NewspaperService.UpdateWatch:input_type -> newspaper.v1.UpdateWatchRequest
+	71,  // 97: newspaper.v1.NewspaperService.DeleteWatch:input_type -> newspaper.v1.DeleteWatchRequest
+	75,  // 98: newspaper.v1.NewspaperService.GetConfig:input_type -> newspaper.v1.GetConfigRequest
+	77,  // 99: newspaper.v1.NewspaperService.UpdateConfig:input_type -> newspaper.v1.UpdateConfigRequest
+	22,  // 100: newspaper.v1.NewspaperService.ListJobs:input_type -> newspaper.v1.ListJobsRequest
+	24,  // 101: newspaper.v1.NewspaperService.RunJob:input_type -> newspaper.v1.RunJobRequest
+	26,  // 102: newspaper.v1.NewspaperService.ListRuns:input_type -> newspaper.v1.ListRunsRequest
+	28,  // 103: newspaper.v1.NewspaperService.Collect:input_type -> newspaper.v1.CollectRequest
+	30,  // 104: newspaper.v1.NewspaperService.GetRun:input_type -> newspaper.v1.GetRunRequest
+	32,  // 105: newspaper.v1.NewspaperService.WatchRun:input_type -> newspaper.v1.WatchRunRequest
+	34,  // 106: newspaper.v1.NewspaperService.ListFailures:input_type -> newspaper.v1.ListFailuresRequest
+	38,  // 107: newspaper.v1.NewspaperService.AddArticles:input_type -> newspaper.v1.AddArticlesRequest
+	41,  // 108: newspaper.v1.NewspaperService.ListSources:input_type -> newspaper.v1.ListSourcesRequest
+	43,  // 109: newspaper.v1.NewspaperService.AddSource:input_type -> newspaper.v1.AddSourceRequest
+	45,  // 110: newspaper.v1.NewspaperService.ImportSources:input_type -> newspaper.v1.ImportSourcesRequest
+	48,  // 111: newspaper.v1.NewspaperService.UpdateSource:input_type -> newspaper.v1.UpdateSourceRequest
+	50,  // 112: newspaper.v1.NewspaperService.RejectSource:input_type -> newspaper.v1.RejectSourceRequest
+	52,  // 113: newspaper.v1.NewspaperService.DeleteSource:input_type -> newspaper.v1.DeleteSourceRequest
+	55,  // 114: newspaper.v1.NewspaperService.ListFeeds:input_type -> newspaper.v1.ListFeedsRequest
+	57,  // 115: newspaper.v1.NewspaperService.AddFeed:input_type -> newspaper.v1.AddFeedRequest
+	59,  // 116: newspaper.v1.NewspaperService.UpdateFeed:input_type -> newspaper.v1.UpdateFeedRequest
+	61,  // 117: newspaper.v1.NewspaperService.DeleteFeed:input_type -> newspaper.v1.DeleteFeedRequest
+	63,  // 118: newspaper.v1.NewspaperService.CheckFeeds:input_type -> newspaper.v1.CheckFeedsRequest
+	82,  // 119: newspaper.v1.NewspaperService.GetTrainingStatus:input_type -> newspaper.v1.GetTrainingStatusRequest
+	84,  // 120: newspaper.v1.NewspaperService.ListTrainingPages:input_type -> newspaper.v1.ListTrainingPagesRequest
+	86,  // 121: newspaper.v1.NewspaperService.GetTrainingPage:input_type -> newspaper.v1.GetTrainingPageRequest
+	88,  // 122: newspaper.v1.NewspaperService.LabelTrainingPage:input_type -> newspaper.v1.LabelTrainingPageRequest
+	90,  // 123: newspaper.v1.NewspaperService.TrainBodyModel:input_type -> newspaper.v1.TrainBodyModelRequest
+	96,  // 124: newspaper.v1.NewspaperService.ListStories:input_type -> newspaper.v1.ListStoriesRequest
+	98,  // 125: newspaper.v1.NewspaperService.GetStory:input_type -> newspaper.v1.GetStoryRequest
+	100, // 126: newspaper.v1.NewspaperService.ListEntities:input_type -> newspaper.v1.ListEntitiesRequest
+	102, // 127: newspaper.v1.NewspaperService.GetEntity:input_type -> newspaper.v1.GetEntityRequest
+	104, // 128: newspaper.v1.NewspaperService.UpdateEntity:input_type -> newspaper.v1.UpdateEntityRequest
+	106, // 129: newspaper.v1.NewspaperService.DeleteEntity:input_type -> newspaper.v1.DeleteEntityRequest
+	108, // 130: newspaper.v1.NewspaperService.MergeEntities:input_type -> newspaper.v1.MergeEntitiesRequest
+	110, // 131: newspaper.v1.NewspaperService.UpdateStory:input_type -> newspaper.v1.UpdateStoryRequest
+	112, // 132: newspaper.v1.NewspaperService.DeleteStory:input_type -> newspaper.v1.DeleteStoryRequest
+	8,   // 133: newspaper.v1.NewspaperService.ListArticles:output_type -> newspaper.v1.ListArticlesResponse
+	10,  // 134: newspaper.v1.NewspaperService.GetArticle:output_type -> newspaper.v1.GetArticleResponse
+	12,  // 135: newspaper.v1.NewspaperService.UpdateArticle:output_type -> newspaper.v1.UpdateArticleResponse
+	14,  // 136: newspaper.v1.NewspaperService.DeleteArticle:output_type -> newspaper.v1.DeleteArticleResponse
+	16,  // 137: newspaper.v1.NewspaperService.FetchArticle:output_type -> newspaper.v1.FetchArticleResponse
+	18,  // 138: newspaper.v1.NewspaperService.ListSites:output_type -> newspaper.v1.ListSitesResponse
+	79,  // 139: newspaper.v1.NewspaperService.ListWatches:output_type -> newspaper.v1.ListWatchesResponse
+	68,  // 140: newspaper.v1.NewspaperService.AddWatch:output_type -> newspaper.v1.AddWatchResponse
+	70,  // 141: newspaper.v1.NewspaperService.UpdateWatch:output_type -> newspaper.v1.UpdateWatchResponse
+	72,  // 142: newspaper.v1.NewspaperService.DeleteWatch:output_type -> newspaper.v1.DeleteWatchResponse
+	76,  // 143: newspaper.v1.NewspaperService.GetConfig:output_type -> newspaper.v1.GetConfigResponse
+	78,  // 144: newspaper.v1.NewspaperService.UpdateConfig:output_type -> newspaper.v1.UpdateConfigResponse
+	23,  // 145: newspaper.v1.NewspaperService.ListJobs:output_type -> newspaper.v1.ListJobsResponse
+	25,  // 146: newspaper.v1.NewspaperService.RunJob:output_type -> newspaper.v1.RunJobResponse
+	27,  // 147: newspaper.v1.NewspaperService.ListRuns:output_type -> newspaper.v1.ListRunsResponse
+	29,  // 148: newspaper.v1.NewspaperService.Collect:output_type -> newspaper.v1.CollectResponse
+	31,  // 149: newspaper.v1.NewspaperService.GetRun:output_type -> newspaper.v1.GetRunResponse
+	33,  // 150: newspaper.v1.NewspaperService.WatchRun:output_type -> newspaper.v1.WatchRunResponse
+	35,  // 151: newspaper.v1.NewspaperService.ListFailures:output_type -> newspaper.v1.ListFailuresResponse
+	39,  // 152: newspaper.v1.NewspaperService.AddArticles:output_type -> newspaper.v1.AddArticlesResponse
+	42,  // 153: newspaper.v1.NewspaperService.ListSources:output_type -> newspaper.v1.ListSourcesResponse
+	44,  // 154: newspaper.v1.NewspaperService.AddSource:output_type -> newspaper.v1.AddSourceResponse
+	47,  // 155: newspaper.v1.NewspaperService.ImportSources:output_type -> newspaper.v1.ImportSourcesResponse
+	49,  // 156: newspaper.v1.NewspaperService.UpdateSource:output_type -> newspaper.v1.UpdateSourceResponse
+	51,  // 157: newspaper.v1.NewspaperService.RejectSource:output_type -> newspaper.v1.RejectSourceResponse
+	53,  // 158: newspaper.v1.NewspaperService.DeleteSource:output_type -> newspaper.v1.DeleteSourceResponse
+	56,  // 159: newspaper.v1.NewspaperService.ListFeeds:output_type -> newspaper.v1.ListFeedsResponse
+	58,  // 160: newspaper.v1.NewspaperService.AddFeed:output_type -> newspaper.v1.AddFeedResponse
+	60,  // 161: newspaper.v1.NewspaperService.UpdateFeed:output_type -> newspaper.v1.UpdateFeedResponse
+	62,  // 162: newspaper.v1.NewspaperService.DeleteFeed:output_type -> newspaper.v1.DeleteFeedResponse
+	64,  // 163: newspaper.v1.NewspaperService.CheckFeeds:output_type -> newspaper.v1.CheckFeedsResponse
+	83,  // 164: newspaper.v1.NewspaperService.GetTrainingStatus:output_type -> newspaper.v1.GetTrainingStatusResponse
+	85,  // 165: newspaper.v1.NewspaperService.ListTrainingPages:output_type -> newspaper.v1.ListTrainingPagesResponse
+	87,  // 166: newspaper.v1.NewspaperService.GetTrainingPage:output_type -> newspaper.v1.GetTrainingPageResponse
+	89,  // 167: newspaper.v1.NewspaperService.LabelTrainingPage:output_type -> newspaper.v1.LabelTrainingPageResponse
+	91,  // 168: newspaper.v1.NewspaperService.TrainBodyModel:output_type -> newspaper.v1.TrainBodyModelResponse
+	97,  // 169: newspaper.v1.NewspaperService.ListStories:output_type -> newspaper.v1.ListStoriesResponse
+	99,  // 170: newspaper.v1.NewspaperService.GetStory:output_type -> newspaper.v1.GetStoryResponse
+	101, // 171: newspaper.v1.NewspaperService.ListEntities:output_type -> newspaper.v1.ListEntitiesResponse
+	103, // 172: newspaper.v1.NewspaperService.GetEntity:output_type -> newspaper.v1.GetEntityResponse
+	105, // 173: newspaper.v1.NewspaperService.UpdateEntity:output_type -> newspaper.v1.UpdateEntityResponse
+	107, // 174: newspaper.v1.NewspaperService.DeleteEntity:output_type -> newspaper.v1.DeleteEntityResponse
+	109, // 175: newspaper.v1.NewspaperService.MergeEntities:output_type -> newspaper.v1.MergeEntitiesResponse
+	111, // 176: newspaper.v1.NewspaperService.UpdateStory:output_type -> newspaper.v1.UpdateStoryResponse
+	113, // 177: newspaper.v1.NewspaperService.DeleteStory:output_type -> newspaper.v1.DeleteStoryResponse
+	133, // [133:178] is the sub-list for method output_type
+	88,  // [88:133] is the sub-list for method input_type
+	88,  // [88:88] is the sub-list for extension type_name
+	88,  // [88:88] is the sub-list for extension extendee
+	0,   // [0:88] is the sub-list for field type_name
 }
 
 func init() { file_newspaper_v1_newspaper_proto_init() }
@@ -7424,13 +8109,15 @@ func file_newspaper_v1_newspaper_proto_init() {
 	file_newspaper_v1_newspaper_proto_msgTypes[33].OneofWrappers = []any{}
 	file_newspaper_v1_newspaper_proto_msgTypes[43].OneofWrappers = []any{}
 	file_newspaper_v1_newspaper_proto_msgTypes[54].OneofWrappers = []any{}
+	file_newspaper_v1_newspaper_proto_msgTypes[99].OneofWrappers = []any{}
+	file_newspaper_v1_newspaper_proto_msgTypes[105].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_newspaper_v1_newspaper_proto_rawDesc), len(file_newspaper_v1_newspaper_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   98,
+			NumMessages:   110,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

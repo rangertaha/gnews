@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"google.golang.org/protobuf/types/known/structpb"
+
 	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
 )
 
@@ -170,4 +172,76 @@ func (c *Client) Entities(ctx context.Context, search, typ string, since time.Ti
 		out[i] = fromEntity(e)
 	}
 	return out, nil
+}
+
+// Entity returns one named entity.
+func (c *Client) Entity(ctx context.Context, id uint64) (*NamedEntity, error) {
+	r, err := c.rpc.GetEntity(ctx, &pb.GetEntityRequest{Id: id})
+	if err != nil {
+		return nil, convert(err)
+	}
+	e := fromEntity(r.GetEntity())
+	return &e, nil
+}
+
+// EntityEdit is a change to an entity; nil and empty fields are left as
+// they are.
+type EntityEdit struct {
+	Name, Type, Title, Description *string
+	AddAliases, RemoveAliases      []string
+	// Meta is merged into the entity's meta; a nil value removes its key.
+	Meta map[string]any
+}
+
+// UpdateEntity changes an entity and returns it. A new name keeps the old
+// one as an alias.
+func (c *Client) UpdateEntity(ctx context.Context, id uint64, e EntityEdit) (*NamedEntity, error) {
+	req := &pb.UpdateEntityRequest{Id: id, Name: e.Name, Type: e.Type, Title: e.Title, Description: e.Description,
+		AddAliases: e.AddAliases, RemoveAliases: e.RemoveAliases}
+	if len(e.Meta) > 0 {
+		m, err := structpb.NewStruct(e.Meta)
+		if err != nil {
+			return nil, fmt.Errorf("%w: meta: %w", ErrInvalidArgument, err)
+		}
+		req.Meta = m
+	}
+	r, err := c.rpc.UpdateEntity(ctx, req)
+	if err != nil {
+		return nil, convert(err)
+	}
+	out := fromEntity(r.GetEntity())
+	return &out, nil
+}
+
+// DeleteEntity deletes an entity and its links to articles.
+func (c *Client) DeleteEntity(ctx context.Context, id uint64) error {
+	_, err := c.rpc.DeleteEntity(ctx, &pb.DeleteEntityRequest{Id: id})
+	return convert(err)
+}
+
+// MergeEntities folds entity drop into keep and returns keep.
+func (c *Client) MergeEntities(ctx context.Context, keep, drop uint64) (*NamedEntity, error) {
+	r, err := c.rpc.MergeEntities(ctx, &pb.MergeEntitiesRequest{KeepId: keep, DropId: drop})
+	if err != nil {
+		return nil, convert(err)
+	}
+	out := fromEntity(r.GetEntity())
+	return &out, nil
+}
+
+// UpdateStory changes a story's title, summary or review flag; nil leaves
+// one as it is. It returns the story without its articles.
+func (c *Client) UpdateStory(ctx context.Context, id uint64, title, body *string, flagged *bool) (*Story, error) {
+	r, err := c.rpc.UpdateStory(ctx, &pb.UpdateStoryRequest{Id: id, Title: title, Body: body, Flagged: flagged})
+	if err != nil {
+		return nil, convert(err)
+	}
+	s := fromStory(r.GetStory())
+	return &s, nil
+}
+
+// DeleteStory deletes a story; its articles stay.
+func (c *Client) DeleteStory(ctx context.Context, id uint64) error {
+	_, err := c.rpc.DeleteStory(ctx, &pb.DeleteStoryRequest{Id: id})
+	return convert(err)
 }

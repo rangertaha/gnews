@@ -358,8 +358,10 @@ func (g *rpcAPI) RunJob(_ context.Context, req *pb.RunJobRequest) (*pb.RunJobRes
 }
 
 func (g *rpcAPI) ListRuns(_ context.Context, req *pb.ListRunsRequest) (*pb.ListRunsResponse, error) {
-	if _, ok := g.s.job(req.GetJob()); !ok && req.GetJob() != CollectJob && req.GetJob() != ClientJob {
-		return nil, newError(connect.CodeNotFound, "no such job")
+	if j := req.GetJob(); j != "" && j != CollectJob && j != ClientJob {
+		if _, ok := g.s.job(j); !ok {
+			return nil, newError(connect.CodeNotFound, "no such job")
+		}
 	}
 	n, err := pageSize(req.GetPageSize(), 20, 500)
 	if err != nil {

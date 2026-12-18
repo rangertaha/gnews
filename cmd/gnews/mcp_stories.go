@@ -39,6 +39,7 @@ type storyTopicOut struct {
 }
 
 type namedEntityOut struct {
+	ID          uint64         `json:"id" jsonschema:"pass to get_entity, update_entity, delete_entity or merge_entities"`
 	Name        string         `json:"name"`
 	Type        string         `json:"type" jsonschema:"PERSON, ORG, LOCATION, EVENT or MISC"`
 	Title       string         `json:"title,omitempty" jsonschema:"role or position"`
@@ -123,7 +124,7 @@ func storeStoryOut(st *store.Story, topics []store.StoryTopic) storyOut {
 }
 
 func storeEntityOut(e *store.Entity) namedEntityOut {
-	return namedEntityOut{Name: e.Name, Type: e.Type, Title: e.Title, Description: e.Description, Aliases: e.Aliases,
+	return namedEntityOut{ID: uint64(e.ID), Name: e.Name, Type: e.Type, Title: e.Title, Description: e.Description, Aliases: e.Aliases,
 		Meta: e.Meta, Articles: e.Articles, Mentions: e.Mentions, FirstSeen: rfc3339(e.FirstSeen.Time), LastSeen: rfc3339(e.LastSeen.Time)}
 }
 
@@ -144,7 +145,7 @@ func clientStoryOut(s *client.Story, server string) storyOut {
 }
 
 func clientEntityOut(e *client.NamedEntity, server string) namedEntityOut {
-	return namedEntityOut{Name: e.Name, Type: e.Type, Title: e.Title, Description: e.Description, Aliases: e.Aliases,
+	return namedEntityOut{ID: e.ID, Name: e.Name, Type: e.Type, Title: e.Title, Description: e.Description, Aliases: e.Aliases,
 		Meta: e.Meta, Articles: e.Articles, Mentions: e.Mentions, FirstSeen: rfc3339(e.FirstSeen), LastSeen: rfc3339(e.LastSeen),
 		Server: server}
 }

@@ -136,6 +136,21 @@ service NewspaperService {
   // ListEntities lists the named entities (people, organisations, places)
   // saved articles mention, most-mentioned first.
   rpc ListEntities(ListEntitiesRequest) returns (ListEntitiesResponse);
+  // GetEntity returns one named entity.
+  rpc GetEntity(GetEntityRequest) returns (GetEntityResponse);
+  // UpdateEntity changes an entity's name, type, title, description,
+  // aliases or meta. A new name keeps the old one as an alias.
+  rpc UpdateEntity(UpdateEntityRequest) returns (UpdateEntityResponse);
+  // DeleteEntity deletes an entity and its links to articles; the articles
+  // stay.
+  rpc DeleteEntity(DeleteEntityRequest) returns (DeleteEntityResponse);
+  // MergeEntities folds one entity into another: its mentions, names and
+  // aliases move over and it is deleted.
+  rpc MergeEntities(MergeEntitiesRequest) returns (MergeEntitiesResponse);
+  // UpdateStory changes a story's title or summary, or its review flag.
+  rpc UpdateStory(UpdateStoryRequest) returns (UpdateStoryResponse);
+  // DeleteStory deletes a story; its articles stay and may form new ones.
+  rpc DeleteStory(DeleteStoryRequest) returns (DeleteStoryResponse);
 }
 
 // Article is a saved article.
@@ -328,6 +343,7 @@ message RunJobRequest {
 message RunJobResponse {}
 
 message ListRunsRequest {
+  // One job's runs; empty for every job's.
   string job = 1;
   // 1 to 500; default 20.
   int32 page_size = 2;
@@ -975,3 +991,65 @@ message ListEntitiesRequest {
 message ListEntitiesResponse {
   repeated NamedEntity entities = 1;
 }
+
+message GetEntityRequest {
+  uint64 id = 1;
+}
+
+message GetEntityResponse {
+  NamedEntity entity = 1;
+}
+
+message UpdateEntityRequest {
+  uint64 id = 1;
+  // Unset leaves a field as it is.
+  optional string name = 2;
+  // PERSON, ORG, LOCATION, EVENT or MISC.
+  optional string type = 3;
+  optional string title = 4;
+  optional string description = 5;
+  repeated string add_aliases = 6;
+  repeated string remove_aliases = 7;
+  // Merged into the entity's meta; a null value removes its key.
+  google.protobuf.Struct meta = 8;
+}
+
+message UpdateEntityResponse {
+  NamedEntity entity = 1;
+}
+
+message DeleteEntityRequest {
+  uint64 id = 1;
+}
+
+message DeleteEntityResponse {}
+
+message MergeEntitiesRequest {
+  // The entity that stays.
+  uint64 keep_id = 1;
+  // The entity folded into it and deleted.
+  uint64 drop_id = 2;
+}
+
+message MergeEntitiesResponse {
+  NamedEntity entity = 1;
+}
+
+message UpdateStoryRequest {
+  uint64 id = 1;
+  // Unset leaves a field as it is.
+  optional string title = 2;
+  // A summary written by hand; it clears the model and its flag.
+  optional string body = 3;
+  optional bool flagged = 4;
+}
+
+message UpdateStoryResponse {
+  Story story = 1;
+}
+
+message DeleteStoryRequest {
+  uint64 id = 1;
+}
+
+message DeleteStoryResponse {}

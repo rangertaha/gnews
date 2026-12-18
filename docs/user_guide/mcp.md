@@ -71,6 +71,17 @@ tool runs.
 | `search_stories` | `search?`, `entity?`, `topic?` (IPTC code; topics under it count), `watch?` (`*` for any), `since?`, `min_sources?`, `min_sites?`, `order?` (`recent`, `sources`, `rate`, `sites`), `limit?` (default 20), `server?` | stories (groups of articles about one event) with their metrics, IPTC topics and AI summary if written; `left_out` |
 | `get_story` | `id`, `server?` | one story with its source articles, topics and the entities its articles mention most |
 | `find_entities` | `search?` (part of a name or alias; `TYPE:part` narrows), `type?`, `since?`, `limit?` (default 20), `server?` | named entities with their type, title, description, aliases, meta and article and mention counts; pass one as `entity` to the two search tools |
+| `get_entity` | `id`, `server?` | one named entity |
+| `update_entity` | `id`, `name?` (the old one stays an alias), `type?`, `title?`, `description?`, `add_aliases?`, `remove_aliases?`, `meta?` (keys to set; `null` removes one), `server?` | the corrected entity; refused if another entity has the new name and type (merge them) |
+| `delete_entity` | `id`, `server?` | deletes an entity that is not one and its links to articles; the articles stay |
+| `merge_entities` | `keep_id`, `drop_id`, `server?` | folds a duplicate into the entity that stays: its mentions, names and aliases move over; refused when their Wikidata ids differ |
+| `update_story` | `id`, `title?`, `body?` (a summary written by hand), `flagged?`, `server?` | the edited story |
+| `delete_story` | `id`, `server?` | deletes a story; its articles stay and can form new stories |
+| `update_article` | `url`, `read?`, `starred?`, `server?` | marks one saved article on one server |
+| `delete_article` | `url`, `server?` | deletes a saved article with its text, entity links and topics |
+| `list_sites` | `server?` | sites with saved articles: how many, unread, newest |
+| `list_runs` | `job?`, `limit?` (default 20), `server?` | recent job runs and what each found and saved |
+| `list_failures` | `limit?` (default 100), `server?` | URLs that could not be saved, why, and when they are retried |
 | `list_servers`† | | each server's name and URL, which is the default, and whether it answers |
 | `save_article`† | `url`, `skip_nlp?`, `max_chars?`, `server?` | the server downloads and saves the article and returns it |
 | `collect_articles`† | `site`, `limit?`, `only_homepage?`, `server?` | the server crawls the site once and saves the new articles; waits and returns the counts |

@@ -5,6 +5,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -189,4 +190,112 @@ func (g *rpcAPI) ListEntities(_ context.Context, req *pb.ListEntitiesRequest) (*
 		out.Entities = append(out.Entities, entityProto(&ents[i]))
 	}
 	return out, nil
+}
+
+// entityError maps the store's entity errors to RPC codes.
+func (g *rpcAPI) entityError(err error) error {
+	switch {
+	case errors.Is(err, store.ErrEntityNotFound):
+		return newError(connect.CodeNotFound, "no such entity")
+	case errors.Is(err, store.ErrEntityExists), errors.Is(err, store.ErrDifferentEntities):
+		return newError(connect.CodeFailedPrecondition, err.Error())
+	case errors.Is(err, store.ErrStoryNotFound):
+		return newError(connect.CodeNotFound, "no such story")
+	}
+	return g.rpcError(err)
+}
+
+func (g *rpcAPI) GetEntity(_ context.Context, req *pb.GetEntityRequest) (*pb.GetEntityResponse, error) {
+	if req.GetId() == 0 {
+		return nil, newError(connect.CodeInvalidArgument, "id is required")
+	}
+	e, err := g.s.store.GetEntity(uint(req.GetId()))
+	if err != nil {
+		return nil, g.entityError(err)
+	}
+	return &pb.GetEntityResponse{Entity: entityProto(e)}, nil
+}
+
+func (g *rpcAPI) UpdateEntity(_ context.Context, req *pb.UpdateEntityRequest) (*pb.UpdateEntityResponse, error) {
+	if req.GetId() == 0 {
+		return nil, newError(connect.CodeInvalidArgument, "id is required")
+	}
+	edit := store.EntityEdit{Name: req.Name, Type: req.Type, Title: req.Title, Description: req.Description,
+		AddAliases: req.GetAddAliases(), RemoveAliases: req.GetRemoveAliases()}
+	if req.Type != nil {
+		t := strings.ToUpper(strings.TrimSpace(req.GetType()))
+		if !slices.Contains(store.EntityTypes, t) {
+			return nil, newError(connect.CodeInvalidArgument, "type must be PERSON, ORG, LOCATION, EVENT or MISC")
+		}
+	}
+	if req.Name != nil && store.EntityKey(req.GetName()) == "" {
+		return nil, newError(connect.CodeInvalidArgument, "name is empty")
+	}
+	if m := req.GetMeta(); m != nil {
+		edit.Meta = m.AsMap()
+	}
+	e, err := g.s.store.UpdateEntity(uint(req.GetId()), edit)
+	if err != nil {
+		return nil, g.entityError(err)
+	}
+	return &pb.UpdateEntityResponse{Entity: entityProto(e)}, nil
+}
+
+func (g *rpcAPI) DeleteEntity(_ context.Context, req *pb.DeleteEntityRequest) (*pb.DeleteEntityResponse, error) {
+	if req.GetId() == 0 {
+		return nil, newError(connect.CodeInvalidArgument, "id is required")
+	}
+	if err := g.s.store.DeleteEntity(uint(req.GetId())); err != nil {
+		return nil, g.entityError(err)
+	}
+	return &pb.DeleteEntityResponse{}, nil
+}
+
+func (g *rpcAPI) MergeEntities(_ context.Context, req *pb.MergeEntitiesRequest) (*pb.MergeEntitiesResponse, error) {
+	keep, drop := uint(req.GetKeepId()), uint(req.GetDropId())
+	if keep == 0 || drop == 0 {
+		return nil, newError(connect.CodeInvalidArgument, "keep_id and drop_id are required")
+	}
+	if keep == drop {
+		return nil, newError(connect.CodeInvalidArgument, "keep_id and drop_id are the same entity")
+	}
+	for _, id := range []uint{keep, drop} {
+		if _, err := g.s.store.GetEntity(id); err != nil {
+			return nil, g.entityError(err)
+		}
+	}
+	if err := g.s.store.MergeEntities(keep, drop); err != nil {
+		return nil, g.entityError(err)
+	}
+	e, err := g.s.store.GetEntity(keep)
+	if err != nil {
+		return nil, g.entityError(err)
+	}
+	return &pb.MergeEntitiesResponse{Entity: entityProto(e)}, nil
+}
+
+func (g *rpcAPI) UpdateStory(_ context.Context, req *pb.UpdateStoryRequest) (*pb.UpdateStoryResponse, error) {
+	if req.GetId() == 0 {
+		return nil, newError(connect.CodeInvalidArgument, "id is required")
+	}
+	id := uint(req.GetId())
+	st, err := g.s.store.UpdateStory(id, store.StoryEdit{Title: req.Title, Body: req.Body, Flagged: req.Flagged})
+	if err != nil {
+		return nil, g.entityError(err)
+	}
+	topics, err := g.s.store.StoryTopics(id)
+	if err != nil {
+		return nil, g.rpcError(err)
+	}
+	return &pb.UpdateStoryResponse{Story: storyProto(st, topics)}, nil
+}
+
+func (g *rpcAPI) DeleteStory(_ context.Context, req *pb.DeleteStoryRequest) (*pb.DeleteStoryResponse, error) {
+	if req.GetId() == 0 {
+		return nil, newError(connect.CodeInvalidArgument, "id is required")
+	}
+	if err := g.s.store.DeleteStory(uint(req.GetId())); err != nil {
+		return nil, g.entityError(err)
+	}
+	return &pb.DeleteStoryResponse{}, nil
 }

@@ -150,6 +150,24 @@ const (
 	// NewspaperServiceListEntitiesProcedure is the fully-qualified name of the NewspaperService's
 	// ListEntities RPC.
 	NewspaperServiceListEntitiesProcedure = "/newspaper.v1.NewspaperService/ListEntities"
+	// NewspaperServiceGetEntityProcedure is the fully-qualified name of the NewspaperService's
+	// GetEntity RPC.
+	NewspaperServiceGetEntityProcedure = "/newspaper.v1.NewspaperService/GetEntity"
+	// NewspaperServiceUpdateEntityProcedure is the fully-qualified name of the NewspaperService's
+	// UpdateEntity RPC.
+	NewspaperServiceUpdateEntityProcedure = "/newspaper.v1.NewspaperService/UpdateEntity"
+	// NewspaperServiceDeleteEntityProcedure is the fully-qualified name of the NewspaperService's
+	// DeleteEntity RPC.
+	NewspaperServiceDeleteEntityProcedure = "/newspaper.v1.NewspaperService/DeleteEntity"
+	// NewspaperServiceMergeEntitiesProcedure is the fully-qualified name of the NewspaperService's
+	// MergeEntities RPC.
+	NewspaperServiceMergeEntitiesProcedure = "/newspaper.v1.NewspaperService/MergeEntities"
+	// NewspaperServiceUpdateStoryProcedure is the fully-qualified name of the NewspaperService's
+	// UpdateStory RPC.
+	NewspaperServiceUpdateStoryProcedure = "/newspaper.v1.NewspaperService/UpdateStory"
+	// NewspaperServiceDeleteStoryProcedure is the fully-qualified name of the NewspaperService's
+	// DeleteStory RPC.
+	NewspaperServiceDeleteStoryProcedure = "/newspaper.v1.NewspaperService/DeleteStory"
 )
 
 // NewspaperServiceClient is a client for the newspaper.v1.NewspaperService service.
@@ -268,6 +286,21 @@ type NewspaperServiceClient interface {
 	// ListEntities lists the named entities (people, organisations, places)
 	// saved articles mention, most-mentioned first.
 	ListEntities(context.Context, *v1.ListEntitiesRequest) (*v1.ListEntitiesResponse, error)
+	// GetEntity returns one named entity.
+	GetEntity(context.Context, *v1.GetEntityRequest) (*v1.GetEntityResponse, error)
+	// UpdateEntity changes an entity's name, type, title, description,
+	// aliases or meta. A new name keeps the old one as an alias.
+	UpdateEntity(context.Context, *v1.UpdateEntityRequest) (*v1.UpdateEntityResponse, error)
+	// DeleteEntity deletes an entity and its links to articles; the articles
+	// stay.
+	DeleteEntity(context.Context, *v1.DeleteEntityRequest) (*v1.DeleteEntityResponse, error)
+	// MergeEntities folds one entity into another: its mentions, names and
+	// aliases move over and it is deleted.
+	MergeEntities(context.Context, *v1.MergeEntitiesRequest) (*v1.MergeEntitiesResponse, error)
+	// UpdateStory changes a story's title or summary, or its review flag.
+	UpdateStory(context.Context, *v1.UpdateStoryRequest) (*v1.UpdateStoryResponse, error)
+	// DeleteStory deletes a story; its articles stay and may form new ones.
+	DeleteStory(context.Context, *v1.DeleteStoryRequest) (*v1.DeleteStoryResponse, error)
 }
 
 // NewNewspaperServiceClient constructs a client for the newspaper.v1.NewspaperService service. By
@@ -515,6 +548,42 @@ func NewNewspaperServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(newspaperServiceMethods.ByName("ListEntities")),
 			connect.WithClientOptions(opts...),
 		),
+		getEntity: connect.NewClient[v1.GetEntityRequest, v1.GetEntityResponse](
+			httpClient,
+			baseURL+NewspaperServiceGetEntityProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("GetEntity")),
+			connect.WithClientOptions(opts...),
+		),
+		updateEntity: connect.NewClient[v1.UpdateEntityRequest, v1.UpdateEntityResponse](
+			httpClient,
+			baseURL+NewspaperServiceUpdateEntityProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("UpdateEntity")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteEntity: connect.NewClient[v1.DeleteEntityRequest, v1.DeleteEntityResponse](
+			httpClient,
+			baseURL+NewspaperServiceDeleteEntityProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("DeleteEntity")),
+			connect.WithClientOptions(opts...),
+		),
+		mergeEntities: connect.NewClient[v1.MergeEntitiesRequest, v1.MergeEntitiesResponse](
+			httpClient,
+			baseURL+NewspaperServiceMergeEntitiesProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("MergeEntities")),
+			connect.WithClientOptions(opts...),
+		),
+		updateStory: connect.NewClient[v1.UpdateStoryRequest, v1.UpdateStoryResponse](
+			httpClient,
+			baseURL+NewspaperServiceUpdateStoryProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("UpdateStory")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteStory: connect.NewClient[v1.DeleteStoryRequest, v1.DeleteStoryResponse](
+			httpClient,
+			baseURL+NewspaperServiceDeleteStoryProcedure,
+			connect.WithSchema(newspaperServiceMethods.ByName("DeleteStory")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -559,6 +628,12 @@ type newspaperServiceClient struct {
 	listStories       *connect.Client[v1.ListStoriesRequest, v1.ListStoriesResponse]
 	getStory          *connect.Client[v1.GetStoryRequest, v1.GetStoryResponse]
 	listEntities      *connect.Client[v1.ListEntitiesRequest, v1.ListEntitiesResponse]
+	getEntity         *connect.Client[v1.GetEntityRequest, v1.GetEntityResponse]
+	updateEntity      *connect.Client[v1.UpdateEntityRequest, v1.UpdateEntityResponse]
+	deleteEntity      *connect.Client[v1.DeleteEntityRequest, v1.DeleteEntityResponse]
+	mergeEntities     *connect.Client[v1.MergeEntitiesRequest, v1.MergeEntitiesResponse]
+	updateStory       *connect.Client[v1.UpdateStoryRequest, v1.UpdateStoryResponse]
+	deleteStory       *connect.Client[v1.DeleteStoryRequest, v1.DeleteStoryResponse]
 }
 
 // ListArticles calls newspaper.v1.NewspaperService.ListArticles.
@@ -908,6 +983,60 @@ func (c *newspaperServiceClient) ListEntities(ctx context.Context, req *v1.ListE
 	return nil, err
 }
 
+// GetEntity calls newspaper.v1.NewspaperService.GetEntity.
+func (c *newspaperServiceClient) GetEntity(ctx context.Context, req *v1.GetEntityRequest) (*v1.GetEntityResponse, error) {
+	response, err := c.getEntity.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UpdateEntity calls newspaper.v1.NewspaperService.UpdateEntity.
+func (c *newspaperServiceClient) UpdateEntity(ctx context.Context, req *v1.UpdateEntityRequest) (*v1.UpdateEntityResponse, error) {
+	response, err := c.updateEntity.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteEntity calls newspaper.v1.NewspaperService.DeleteEntity.
+func (c *newspaperServiceClient) DeleteEntity(ctx context.Context, req *v1.DeleteEntityRequest) (*v1.DeleteEntityResponse, error) {
+	response, err := c.deleteEntity.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// MergeEntities calls newspaper.v1.NewspaperService.MergeEntities.
+func (c *newspaperServiceClient) MergeEntities(ctx context.Context, req *v1.MergeEntitiesRequest) (*v1.MergeEntitiesResponse, error) {
+	response, err := c.mergeEntities.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// UpdateStory calls newspaper.v1.NewspaperService.UpdateStory.
+func (c *newspaperServiceClient) UpdateStory(ctx context.Context, req *v1.UpdateStoryRequest) (*v1.UpdateStoryResponse, error) {
+	response, err := c.updateStory.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// DeleteStory calls newspaper.v1.NewspaperService.DeleteStory.
+func (c *newspaperServiceClient) DeleteStory(ctx context.Context, req *v1.DeleteStoryRequest) (*v1.DeleteStoryResponse, error) {
+	response, err := c.deleteStory.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // NewspaperServiceHandler is an implementation of the newspaper.v1.NewspaperService service.
 type NewspaperServiceHandler interface {
 	// ListArticles lists saved articles, newest first by default, without
@@ -1024,6 +1153,21 @@ type NewspaperServiceHandler interface {
 	// ListEntities lists the named entities (people, organisations, places)
 	// saved articles mention, most-mentioned first.
 	ListEntities(context.Context, *v1.ListEntitiesRequest) (*v1.ListEntitiesResponse, error)
+	// GetEntity returns one named entity.
+	GetEntity(context.Context, *v1.GetEntityRequest) (*v1.GetEntityResponse, error)
+	// UpdateEntity changes an entity's name, type, title, description,
+	// aliases or meta. A new name keeps the old one as an alias.
+	UpdateEntity(context.Context, *v1.UpdateEntityRequest) (*v1.UpdateEntityResponse, error)
+	// DeleteEntity deletes an entity and its links to articles; the articles
+	// stay.
+	DeleteEntity(context.Context, *v1.DeleteEntityRequest) (*v1.DeleteEntityResponse, error)
+	// MergeEntities folds one entity into another: its mentions, names and
+	// aliases move over and it is deleted.
+	MergeEntities(context.Context, *v1.MergeEntitiesRequest) (*v1.MergeEntitiesResponse, error)
+	// UpdateStory changes a story's title or summary, or its review flag.
+	UpdateStory(context.Context, *v1.UpdateStoryRequest) (*v1.UpdateStoryResponse, error)
+	// DeleteStory deletes a story; its articles stay and may form new ones.
+	DeleteStory(context.Context, *v1.DeleteStoryRequest) (*v1.DeleteStoryResponse, error)
 }
 
 // NewNewspaperServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -1267,6 +1411,42 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 		connect.WithSchema(newspaperServiceMethods.ByName("ListEntities")),
 		connect.WithHandlerOptions(opts...),
 	)
+	newspaperServiceGetEntityHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceGetEntityProcedure,
+		svc.GetEntity,
+		connect.WithSchema(newspaperServiceMethods.ByName("GetEntity")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceUpdateEntityHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceUpdateEntityProcedure,
+		svc.UpdateEntity,
+		connect.WithSchema(newspaperServiceMethods.ByName("UpdateEntity")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceDeleteEntityHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceDeleteEntityProcedure,
+		svc.DeleteEntity,
+		connect.WithSchema(newspaperServiceMethods.ByName("DeleteEntity")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceMergeEntitiesHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceMergeEntitiesProcedure,
+		svc.MergeEntities,
+		connect.WithSchema(newspaperServiceMethods.ByName("MergeEntities")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceUpdateStoryHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceUpdateStoryProcedure,
+		svc.UpdateStory,
+		connect.WithSchema(newspaperServiceMethods.ByName("UpdateStory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	newspaperServiceDeleteStoryHandler := connect.NewUnaryHandlerSimple(
+		NewspaperServiceDeleteStoryProcedure,
+		svc.DeleteStory,
+		connect.WithSchema(newspaperServiceMethods.ByName("DeleteStory")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/newspaper.v1.NewspaperService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NewspaperServiceListArticlesProcedure:
@@ -1347,6 +1527,18 @@ func NewNewspaperServiceHandler(svc NewspaperServiceHandler, opts ...connect.Han
 			newspaperServiceGetStoryHandler.ServeHTTP(w, r)
 		case NewspaperServiceListEntitiesProcedure:
 			newspaperServiceListEntitiesHandler.ServeHTTP(w, r)
+		case NewspaperServiceGetEntityProcedure:
+			newspaperServiceGetEntityHandler.ServeHTTP(w, r)
+		case NewspaperServiceUpdateEntityProcedure:
+			newspaperServiceUpdateEntityHandler.ServeHTTP(w, r)
+		case NewspaperServiceDeleteEntityProcedure:
+			newspaperServiceDeleteEntityHandler.ServeHTTP(w, r)
+		case NewspaperServiceMergeEntitiesProcedure:
+			newspaperServiceMergeEntitiesHandler.ServeHTTP(w, r)
+		case NewspaperServiceUpdateStoryProcedure:
+			newspaperServiceUpdateStoryHandler.ServeHTTP(w, r)
+		case NewspaperServiceDeleteStoryProcedure:
+			newspaperServiceDeleteStoryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -1510,4 +1702,28 @@ func (UnimplementedNewspaperServiceHandler) GetStory(context.Context, *v1.GetSto
 
 func (UnimplementedNewspaperServiceHandler) ListEntities(context.Context, *v1.ListEntitiesRequest) (*v1.ListEntitiesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.ListEntities is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) GetEntity(context.Context, *v1.GetEntityRequest) (*v1.GetEntityResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.GetEntity is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) UpdateEntity(context.Context, *v1.UpdateEntityRequest) (*v1.UpdateEntityResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.UpdateEntity is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) DeleteEntity(context.Context, *v1.DeleteEntityRequest) (*v1.DeleteEntityResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteEntity is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) MergeEntities(context.Context, *v1.MergeEntitiesRequest) (*v1.MergeEntitiesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.MergeEntities is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) UpdateStory(context.Context, *v1.UpdateStoryRequest) (*v1.UpdateStoryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.UpdateStory is not implemented"))
+}
+
+func (UnimplementedNewspaperServiceHandler) DeleteStory(context.Context, *v1.DeleteStoryRequest) (*v1.DeleteStoryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("newspaper.v1.NewspaperService.DeleteStory is not implemented"))
 }

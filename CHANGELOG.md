@@ -4,6 +4,7 @@
 
 ### Added
 
+- Editing saved data over the API and MCP: new `GetEntity`, `UpdateEntity`, `DeleteEntity`, `MergeEntities`, `UpdateStory` and `DeleteStory` RPCs, the client's `Entity`, `UpdateEntity`, `DeleteEntity`, `MergeEntities`, `UpdateStory` and `DeleteStory`, and MCP tools `get_entity`, `update_entity`, `delete_entity`, `merge_entities`, `update_story`, `delete_story`, `update_article`, `delete_article`, `list_sites`, `list_runs` and `list_failures`, in `gnews mcp` and the service's own MCP; entities from MCP carry their `id`, and `ListRuns` without a job lists every job's runs
 - Entity metrics in `/metrics`: entities found by type, saved articles
   with entities, authors and a named publisher, short-name merges, and,
   read from the database once a minute, entities stored by type, linked
