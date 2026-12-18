@@ -26,8 +26,8 @@ func newStages() stages {
 	cpus := runtime.NumCPU()
 	st := stages{
 		extract: pipe.NewStage("extract", 1, 2*cpus),
-		save:    pipe.NewStage("save", 1, 1), // SQLite has one writer
-		story:   pipe.NewStage("story", 1, 1),
+		save:    pipe.NewStage("save", 1, 1),   // SQLite has one writer
+		story:   pipe.NewStage("story", 1, 16), // assignments at the same time share one write
 	}
 	st.ctl = &pipe.Controller{Stages: []*pipe.Stage{st.extract, st.save, st.story}}
 	return st

@@ -314,23 +314,103 @@ func jaccard(a, b map[string]bool) float64 {
 // publish date (or now) one of whose sources' titles shares most of its
 // title's words, else a new story of its own. Embedding-based grouping can
 // merge stories later.
+//
+// Calls at the same time are combined: whichever holds the story lock
+// assigns every article waiting then in one write, so a burst of saves
+// costs one turn of the write connection instead of one each.
 func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
+	req := &storyReq{a: a, now: now, done: make(chan storyRes, 1)}
+	s.sqMu.Lock()
+	s.sq = append(s.sq, req)
+	s.sqMu.Unlock()
 	// One assignment at a time: two saves of the same event must not both
 	// find no story and each create one.
 	s.storyMu.Lock()
-	defer s.storyMu.Unlock()
-	at := now
-	if a.PublishDate != nil && !a.PublishDate.IsZero() {
-		at = *a.PublishDate
+	s.sqMu.Lock()
+	group := s.sq
+	s.sq = nil
+	s.sqMu.Unlock()
+	if len(group) > 0 {
+		s.assignStories(group)
 	}
-	words := titleWords(a.Title)
-	// Read before the transaction: the database has one connection.
-	idx, err := s.storyIndexFor(at, now)
+	s.storyMu.Unlock()
+	r := <-req.done
+	if r.err != nil {
+		return nil, r.err
+	}
+	return s.GetStory(r.id)
+}
+
+// storyReq is an article waiting for its story.
+type storyReq struct {
+	a    *Article
+	now  time.Time
+	done chan storyRes
+}
+
+type storyRes struct {
+	id  uint
+	err error
+}
+
+// assignStories assigns a group of articles in one write, each in its own
+// savepoint, so later ones join stories earlier ones started. s.storyMu
+// is held.
+func (s *Store) assignStories(group []*storyReq) {
+	ats := make([]time.Time, len(group))
+	idxs := make([]*storyIndex, len(group))
+	res := make([]storyRes, len(group))
+	for i, r := range group {
+		ats[i] = r.now
+		if r.a.PublishDate != nil && !r.a.PublishDate.IsZero() {
+			ats[i] = *r.a.PublishDate
+		}
+		// Read before the write: the database has one write connection.
+		idx, err := s.storyIndexFor(ats[i], r.now)
+		idxs[i], res[i].err = idx, err
+	}
+	err := s.write(func(tx *gorm.DB) error {
+		for i, r := range group {
+			if res[i].err != nil {
+				continue
+			}
+			if err := tx.Exec("SAVEPOINT a").Error; err != nil {
+				return err
+			}
+			id, err := assignOne(tx, r.a, ats[i], r.now, idxs[i])
+			if err != nil {
+				res[i].err = err
+				if err := tx.Exec("ROLLBACK TO a").Error; err != nil {
+					return err
+				}
+			} else {
+				res[i].id = id
+				if idxs[i] != nil { // the next articles of the group find it
+					idxs[i].add(id, r.a.ID, r.a.Title, ats[i], ats[i])
+				}
+			}
+			if err := tx.Exec("RELEASE a").Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, err
+		s.sidx = nil // it may hold what was rolled back
 	}
+	for i, r := range group {
+		if err != nil && res[i].err == nil {
+			res[i].err = err
+		}
+		r.done <- res[i]
+	}
+}
+
+// assignOne puts one article in a story inside tx and returns the story.
+func assignOne(tx *gorm.DB, a *Article, at, now time.Time, idx *storyIndex) (uint, error) {
+	words := titleWords(a.Title)
 	var id uint
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err := func() error {
 		var link StorySource
 		err := tx.Where("article = ?", a.ID).First(&link).Error
 		if err == nil {
@@ -379,16 +459,8 @@ func (s *Store) AssignStory(a *Article, now time.Time) (*Story, error) {
 			return err
 		}
 		return joinStory(tx, id, a, now)
-	})
-	if err != nil {
-		s.sidx = nil // it may hold what was rolled back
-		return nil, err
-	}
-	st, err := s.GetStory(id)
-	if err == nil && s.sidx != nil {
-		s.sidx.add(id, a.ID, a.Title, st.FirstSeen, st.LastSeen)
-	}
-	return st, err
+	}()
+	return id, err
 }
 
 // joinStory updates a story's metrics for one article that joined it,

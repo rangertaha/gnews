@@ -292,6 +292,10 @@
 
 ### Fixed
 
+- Stories keep up with saves: articles assigned at the same time share
+  one write, each in its own savepoint, and the story stage runs up to 16
+  at once. One article a turn of the write connection had left 1,016
+  waiting five minutes into a live run, which held downloads to 2.
 - Small writes (probe results, found feeds, sites, failures, host
   blocks, crawl records, training pages) are committed together, up to
   256 in one transaction, each in its own savepoint so one failure undoes

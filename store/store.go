@@ -109,6 +109,8 @@ type Store struct {
 	rdb     *gorm.DB
 	storyMu sync.Mutex  // serialises AssignStory
 	sidx    *storyIndex // recent stories in memory; nil until read
+	sqMu    sync.Mutex  // guards sq
+	sq      []*storyReq // articles waiting for AssignStory
 
 	rejMu    sync.Mutex
 	rejected map[string]bool // rejected sites' domains; nil until read

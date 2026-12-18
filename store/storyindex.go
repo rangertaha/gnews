@@ -57,14 +57,20 @@ func (s *Store) storyIndexFor(at, now time.Time) (*storyIndex, error) {
 	return idx, nil
 }
 
-// add records an article's title in its story.
+// add records an article's title in its story, widening the story's
+// first and last dates to take in first and last.
 func (idx *storyIndex) add(story, article uint, title string, first, last time.Time) {
 	st := idx.stories[story]
 	if st == nil {
-		st = &indexedStory{members: map[uint]map[string]bool{}}
+		st = &indexedStory{members: map[uint]map[string]bool{}, first: first, last: last}
 		idx.stories[story] = st
 	}
-	st.first, st.last = first, last
+	if first.Before(st.first) {
+		st.first = first
+	}
+	if last.After(st.last) {
+		st.last = last
+	}
 	words := titleWords(title)
 	st.members[article] = words
 	for w := range words {

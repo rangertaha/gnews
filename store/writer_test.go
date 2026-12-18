@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/rangertaha/newspaper"
 )
 
 // Writes from many goroutines are committed in groups; one that fails
@@ -77,5 +79,47 @@ func TestWriteAfterClose(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("write after close hangs")
+	}
+}
+
+// Articles assigned at the same time share writes and still make one
+// story of one event.
+func TestAssignStoriesTogether(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Now()
+	var arts []*Article
+	for i := range 40 {
+		a, err := s.SaveArticle(&newspaper.Article{URL: fmt.Sprintf("https://s%d.example/a", i),
+			Title: "Harbour bridge reopens after storm repairs", Text: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		arts = append(arts, a)
+	}
+	ids := make([]uint, len(arts))
+	var wg sync.WaitGroup
+	for i, a := range arts {
+		wg.Go(func() {
+			st, err := s.AssignStory(a, now)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			ids[i] = st.ID
+		})
+	}
+	wg.Wait()
+	for _, id := range ids {
+		if id != ids[0] || id == 0 {
+			t.Fatalf("stories %v, want one", ids)
+		}
+	}
+	st, err := s.GetStory(ids[0])
+	if err != nil || st.Sites != 40 {
+		t.Errorf("story %+v, %v", st, err)
 	}
 }
