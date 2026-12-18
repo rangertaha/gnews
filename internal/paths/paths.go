@@ -187,7 +187,7 @@ func FindConfig(explicit string) (string, []string, error) {
 // only when the new file does not exist yet. Only these files move:
 // newspaper-rs keeps its own files in the same folders. The cache is left
 // to refill, and texts saved there before 1.0 are still read from it (see
-// LegacyTextDir). It returns the files it moved.
+// LegacyTextDirs). It returns the files it moved.
 func Migrate() []string {
 	var moved []string
 	move := func(fromDir, toDir string, names ...string) {
@@ -216,12 +216,17 @@ func Migrate() []string {
 	return moved
 }
 
-// LegacyTextDir is where article texts were kept before 1.0, in the user
-// cache directory; the store still reads a text from there when it is not
-// in the new place.
-func LegacyTextDir() string {
+// LegacyTextDirs are where article texts were kept before 1.0: the user
+// cache directory, which newspaper-rs shared, and newspaper-rs's data
+// directory, where it moved that folder. The store still reads a text
+// from them when it is not in the new place.
+func LegacyTextDirs() []string {
+	var out []string
 	if d, err := os.UserCacheDir(); err == nil {
-		return filepath.Join(d, oldApp, "articles")
+		out = append(out, filepath.Join(d, oldApp, "articles"))
 	}
-	return ""
+	if d, err := DataDir(); err == nil && os.Getenv("STATE_DIRECTORY") == "" {
+		out = append(out, filepath.Join(filepath.Dir(d), oldApp, "articles"))
+	}
+	return out
 }

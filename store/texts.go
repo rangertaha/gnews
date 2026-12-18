@@ -131,8 +131,10 @@ func (s *Store) readText(url string) (string, error) {
 	f, err := os.Open(TextPath(s.texts, url))
 	if errors.Is(err, fs.ErrNotExist) && s.texts == DefaultTextDir() {
 		// Saved before 1.0, when the default database's texts were cached.
-		if old := paths.LegacyTextDir(); old != "" {
-			f, err = os.Open(TextPath(old, url))
+		for _, old := range paths.LegacyTextDirs() {
+			if f, err = os.Open(TextPath(old, url)); !errors.Is(err, fs.ErrNotExist) {
+				break
+			}
 		}
 	}
 	if errors.Is(err, fs.ErrNotExist) {
