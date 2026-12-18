@@ -18,7 +18,7 @@ import (
 	"github.com/robfig/cron/v3"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/rangertaha/newspaper/internal/paths"
+	"github.com/rangertaha/gnews/internal/paths"
 )
 
 // Config is the service's YAML configuration file.

@@ -9,7 +9,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/rangertaha/newspaper/internal/pipe"
+	"github.com/rangertaha/gnews/internal/pipe"
 )
 
 // stages are the article path after a download, as a graph of stages a

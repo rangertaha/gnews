@@ -2,7 +2,7 @@
 
 ## Packages
 
-Each [release](https://github.com/rangertaha/newspaper/releases) has `.deb` and
+Each [release](https://github.com/rangertaha/gnews/releases) has `.deb` and
 `.rpm` packages for amd64 and arm64, and archives for Linux, macOS and Windows:
 
 ```console
@@ -17,20 +17,20 @@ The binary is installed as `/usr/bin/news`.
 The command-line tool:
 
 ```console
-$ go install github.com/rangertaha/newspaper/cmd/news@latest
+$ go install github.com/rangertaha/gnews/cmd/gnews@latest
 $ gnews version
 ```
 
 The library, in your module:
 
 ```console
-$ go get github.com/rangertaha/newspaper
+$ go get github.com/rangertaha/gnews
 ```
 
 ## Latest version from GitHub
 
 ```console
-$ git clone https://github.com/rangertaha/newspaper
+$ git clone https://github.com/rangertaha/gnews
 $ cd newspaper
 $ make build          # → bin/news
 $ make install        # → $GOBIN/newspaper

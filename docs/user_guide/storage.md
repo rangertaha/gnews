@@ -75,7 +75,7 @@ $ gnews db delete https://example.com/old-story
 ## Schema
 
 Every table and column name is one word, shared with
-[newspaper-rs](https://github.com/rangertaha/newspaper-rs). Databases made
+[newspaper-rs](https://github.com/rangertaha/gnews-rs). Databases made
 before this naming are renamed in place the first time they are opened, with
 their data kept. JSON output keeps the newspaper4k field names
 (`canonical_link`, `meta_description`, …); only the database names are short.
@@ -169,7 +169,7 @@ $ sqlite3 ~/news.db "SELECT title FROM articles, json_each(articles.keywords) WH
 ## From Go
 
 ```go
-import "github.com/rangertaha/newspaper/store"
+import "github.com/rangertaha/gnews/store"
 
 st, err := store.Open("news.db")
 if err != nil {

@@ -12,9 +12,9 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/internal/paths"
-	"github.com/rangertaha/newspaper/internal/tui"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/internal/paths"
+	"github.com/rangertaha/gnews/internal/tui"
 )
 
 func tuiCommand() *cli.Command {

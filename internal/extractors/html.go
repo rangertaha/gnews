@@ -10,7 +10,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	nethtml "golang.org/x/net/html"
 
-	"github.com/rangertaha/newspaper/internal/urls"
+	"github.com/rangertaha/gnews/internal/urls"
 )
 
 // allowedTags are the elements kept in cleaned article HTML. Anything else is

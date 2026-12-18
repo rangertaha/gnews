@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/store"
 )
 
 // feedServer serves a homepage declaring an RSS feed that lists the fake

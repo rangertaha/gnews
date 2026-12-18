@@ -16,7 +16,7 @@ import (
 
 	"github.com/gocolly/colly/v2"
 
-	"github.com/rangertaha/newspaper/internal/urls"
+	"github.com/rangertaha/gnews/internal/urls"
 )
 
 // ErrBinaryContent is returned (wrapped) when a URL serves something other than

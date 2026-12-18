@@ -16,9 +16,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper/internal/paths"
-	"github.com/rangertaha/newspaper/service"
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/internal/paths"
+	"github.com/rangertaha/gnews/service"
+	"github.com/rangertaha/gnews/store"
 )
 
 // shutdownTimeout bounds how long serve waits for running jobs and requests
@@ -45,7 +45,7 @@ func serveCommand() *cli.Command {
 		Usage:   "run as a service: crawl sites and Google News on a schedule and serve the results over HTTP",
 		Description: "Jobs, schedules and limits come from a YAML configuration file, created\n" +
 			"with the defaults on first run; see\n" +
-			"https://rangertaha.github.io/newspaper/user_guide/service.html for the format.\n" +
+			"https://rangertaha.github.io/gnews/user_guide/service.html for the format.\n" +
 			"Network flags set the defaults for every request the jobs make.",
 		Flags:  append(flags, networkFlags()...),
 		Action: serveAction,

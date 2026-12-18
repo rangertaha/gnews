@@ -23,9 +23,9 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 
-	"github.com/rangertaha/newspaper/internal/extractors"
-	"github.com/rangertaha/newspaper/internal/learn"
-	"github.com/rangertaha/newspaper/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/extractors"
+	"github.com/rangertaha/gnews/internal/learn"
+	"github.com/rangertaha/gnews/internal/stopwords"
 )
 
 type page struct {

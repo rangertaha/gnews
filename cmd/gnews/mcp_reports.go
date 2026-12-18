@@ -15,10 +15,10 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/internal/iptc"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/internal/iptc"
+	"github.com/rangertaha/gnews/store"
 )
 
 type dbStatsOut struct {

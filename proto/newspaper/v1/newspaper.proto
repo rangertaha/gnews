@@ -8,7 +8,7 @@ import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/rangertaha/newspaper/api/newspaper/v1;newspaperv1";
+option go_package = "github.com/rangertaha/gnews/api/newspaper/v1;newspaperv1";
 
 // NewspaperService is the API of newspaper serve: the saved articles, the
 // scheduled jobs and their runs, and one-off collections. It is served over

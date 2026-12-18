@@ -13,7 +13,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 // articleFlags are the root command's and `article`'s options: newspaper4k's

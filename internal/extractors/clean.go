@@ -7,7 +7,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 
-	"github.com/rangertaha/newspaper/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/stopwords"
 )
 
 // junkSelector matches elements that are never article prose. We strip them from

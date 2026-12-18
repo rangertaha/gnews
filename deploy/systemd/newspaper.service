@@ -11,7 +11,7 @@
 
 [Unit]
 Description=newspaper news crawler and API
-Documentation=https://rangertaha.github.io/newspaper/user_guide/service.html
+Documentation=https://rangertaha.github.io/gnews/user_guide/service.html
 After=network-online.target
 Wants=network-online.target
 

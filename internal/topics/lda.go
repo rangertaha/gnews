@@ -15,7 +15,7 @@ import (
 	"math/rand"
 	"sort"
 
-	"github.com/rangertaha/newspaper/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/stopwords"
 )
 
 // Topic is one discovered topic: its highest-probability words with weights.

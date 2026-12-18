@@ -14,9 +14,9 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/paths"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/paths"
+	"github.com/rangertaha/gnews/store"
 )
 
 // dbFlag makes a command save its results in a SQLite database.

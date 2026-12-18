@@ -1,7 +1,7 @@
 name: docs
 
 # Builds the Sphinx docs and publishes them to GitHub Pages
-# (https://rangertaha.github.io/newspaper/) on version tags.
+# (https://rangertaha.github.io/gnews/) on version tags.
 
 on:
   push:

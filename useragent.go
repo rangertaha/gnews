@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/rangertaha/newspaper/internal/uagent"
+	"github.com/rangertaha/gnews/internal/uagent"
 )
 
 // Special Config.UserAgent values.

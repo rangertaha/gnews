@@ -12,7 +12,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 // Writes from many goroutines are committed in groups; one that fails

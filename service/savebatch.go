@@ -6,8 +6,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/store"
 )
 
 // maxSaveBatch is how many articles one transaction saves at most.

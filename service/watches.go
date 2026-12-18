@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/store"
 )
 
 // The watches in force are the configuration file's and those clients

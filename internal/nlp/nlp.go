@@ -13,7 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/rangertaha/newspaper/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/stopwords"
 )
 
 // Keywords returns up to max content-bearing terms, ranked by frequency with a

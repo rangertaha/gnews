@@ -8359,7 +8359,7 @@ const file_newspaper_v1_newspaper_proto_rawDesc = "" +
 	"\tGetCounts\x12\x1e.newspaper.v1.GetCountsRequest\x1a\x1f.newspaper.v1.GetCountsResponse\x12^\n" +
 	"\x0fRelatedEntities\x12$.newspaper.v1.RelatedEntitiesRequest\x1a%.newspaper.v1.RelatedEntitiesResponse\x12a\n" +
 	"\x10GetQualityReport\x12%.newspaper.v1.GetQualityReportRequest\x1a&.newspaper.v1.GetQualityReportResponse\x12[\n" +
-	"\x0eGetSiteProfile\x12#.newspaper.v1.GetSiteProfileRequest\x1a$.newspaper.v1.GetSiteProfileResponseB>Z<github.com/rangertaha/newspaper/api/newspaper/v1;newspaperv1b\x06proto3"
+	"\x0eGetSiteProfile\x12#.newspaper.v1.GetSiteProfileRequest\x1a$.newspaper.v1.GetSiteProfileResponseB:Z8github.com/rangertaha/gnews/api/newspaper/v1;newspaperv1b\x06proto3"
 
 var (
 	file_newspaper_v1_newspaper_proto_rawDescOnce sync.Once

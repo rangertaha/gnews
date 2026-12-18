@@ -7,7 +7,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 
-	"github.com/rangertaha/newspaper/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/stopwords"
 )
 
 // The HMM body extractor. See docs/hmm.md for the full derivation.

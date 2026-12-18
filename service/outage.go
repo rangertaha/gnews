@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/store"
 )
 
 // Sites go down for minutes at a time: a deploy, an overloaded origin, a

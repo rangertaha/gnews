@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/store"
 )
 
 func TestExpireArticles(t *testing.T) {

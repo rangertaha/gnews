@@ -17,10 +17,10 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"github.com/antchfx/htmlquery"
 
-	"github.com/rangertaha/newspaper/internal/extractors"
-	"github.com/rangertaha/newspaper/internal/nlp"
-	"github.com/rangertaha/newspaper/internal/stopwords"
-	"github.com/rangertaha/newspaper/internal/urls"
+	"github.com/rangertaha/gnews/internal/extractors"
+	"github.com/rangertaha/gnews/internal/nlp"
+	"github.com/rangertaha/gnews/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/urls"
 )
 
 // DownloadState records how an Article's download went.

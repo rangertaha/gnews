@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/store"
 )
 
 func writeConfig(t *testing.T, text string) string {

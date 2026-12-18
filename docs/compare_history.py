@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 
-REPORTS = "https://github.com/rangertaha/newspaper/blob/compare-history/history"
+REPORTS = "https://github.com/rangertaha/gnews/blob/compare-history/history"
 
 HEADER = """# Benchmark history
 

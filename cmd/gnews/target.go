@@ -18,11 +18,11 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/iptc"
-	"github.com/rangertaha/newspaper/internal/ollama"
-	"github.com/rangertaha/newspaper/internal/urls"
-	"github.com/rangertaha/newspaper/service"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/iptc"
+	"github.com/rangertaha/gnews/internal/ollama"
+	"github.com/rangertaha/gnews/internal/urls"
+	"github.com/rangertaha/gnews/service"
 )
 
 // news topics -u and news entities -u: what one page, or a whole site, is

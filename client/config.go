@@ -15,7 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/rangertaha/newspaper/internal/paths"
+	"github.com/rangertaha/gnews/internal/paths"
 )
 
 // EnvConfig names the client configuration file, overriding the default.

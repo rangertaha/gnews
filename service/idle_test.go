@@ -5,7 +5,7 @@ package service
 import (
 	"testing"
 
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/store"
 )
 
 func TestIdleBackoff(t *testing.T) {

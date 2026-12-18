@@ -11,7 +11,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 // engineMetrics measure where the crawl's requests and time go and how

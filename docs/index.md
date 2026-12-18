@@ -30,7 +30,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/rangertaha/newspaper"
+	"github.com/rangertaha/gnews"
 )
 
 func main() {
@@ -86,8 +86,8 @@ s.ParseArticles() // drops non-articles and duplicates
 ## Installation
 
 ```console
-$ go install github.com/rangertaha/newspaper/cmd/news@latest   # the CLI
-$ go get github.com/rangertaha/newspaper                             # the library
+$ go install github.com/rangertaha/gnews/cmd/gnews@latest   # the CLI
+$ go get github.com/rangertaha/gnews                             # the library
 ```
 
 See [Installation](user_guide/installation.md) for other options.
@@ -134,7 +134,7 @@ internals/extending
 
 ## LICENSE
 
-MIT. See [LICENSE](https://github.com/rangertaha/newspaper/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/rangertaha/gnews/blob/main/LICENSE).
 
 ## Credits
 

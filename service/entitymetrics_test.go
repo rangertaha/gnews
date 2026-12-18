@@ -8,7 +8,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 // Saved articles are counted by what they name, and the table's totals

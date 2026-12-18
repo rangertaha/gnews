@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/store"
 )
 
 // ErrInvalidRequest wraps errors in a collection or fetch request.

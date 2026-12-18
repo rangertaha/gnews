@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/store"
 )
 
 // Saves made at once are written together, each gets its own row, and

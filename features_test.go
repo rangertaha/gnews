@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rangertaha/newspaper/internal/testsite"
+	"github.com/rangertaha/gnews/internal/testsite"
 )
 
 func TestJSONLDAuthorsDateAndTitle(t *testing.T) {

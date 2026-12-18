@@ -430,7 +430,7 @@ func pythonWithNewspaper4k(t *testing.T) string {
 func buildCLI(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "newspaper")
-	cmd := exec.Command("go", "build", "-o", bin, "../../cmd/news")
+	cmd := exec.Command("go", "build", "-o", bin, "../../cmd/gnews")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}

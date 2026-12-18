@@ -5,7 +5,7 @@ package service
 import (
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 // dnsCollectors export the shared resolver's counts, named as newspaper-rs

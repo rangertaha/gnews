@@ -14,11 +14,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/internal/testsite"
-	"github.com/rangertaha/newspaper/service"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/internal/testsite"
+	"github.com/rangertaha/gnews/service"
+	"github.com/rangertaha/gnews/store"
 )
 
 // mcpSession connects an MCP client to a fresh server over an in-memory

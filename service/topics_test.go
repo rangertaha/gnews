@@ -11,10 +11,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/iptc"
-	"github.com/rangertaha/newspaper/internal/ollama"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/iptc"
+	"github.com/rangertaha/gnews/internal/ollama"
+	"github.com/rangertaha/gnews/store"
 )
 
 // fakeOllama embeds a text as (mentions politics, mentions sport, 0.1).

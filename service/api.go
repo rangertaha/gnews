@@ -13,7 +13,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/store"
 )
 
 // HTTP routes, on the local socket and the public address alike. There is

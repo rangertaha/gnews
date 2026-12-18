@@ -14,11 +14,11 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/extractors"
-	"github.com/rangertaha/newspaper/internal/learn"
-	"github.com/rangertaha/newspaper/internal/stopwords"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/extractors"
+	"github.com/rangertaha/gnews/internal/learn"
+	"github.com/rangertaha/gnews/internal/stopwords"
+	"github.com/rangertaha/gnews/store"
 )
 
 // linkModelName is the link model's name in the store.

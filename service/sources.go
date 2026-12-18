@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/store"
 )
 
 // sourceJobPrefix names the jobs of sources with their own schedule:

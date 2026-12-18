@@ -15,10 +15,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/internal/paths"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/internal/paths"
+	"github.com/rangertaha/gnews/store"
 )
 
 // The mcp command serves the library as Model Context Protocol tools, so that

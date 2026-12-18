@@ -9,7 +9,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/structpb"
 
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
 )
 
 // Story is a group of saved articles about the same event: what a user

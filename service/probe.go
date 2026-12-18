@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/learn"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/learn"
+	"github.com/rangertaha/gnews/store"
 )
 
 // Probes: before the sources job crawls a site it never saw, the service

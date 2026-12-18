@@ -20,7 +20,7 @@ builds:
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags:
-      - -s -w -X github.com/rangertaha/newspaper.version=v{{ .Version }}
+      - -s -w -X github.com/rangertaha/gnews.version=v{{ .Version }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
@@ -39,7 +39,7 @@ nfpms:
     package_name: newspaper
     file_name_template: "{{ .PackageName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     vendor: Rangertaha
-    homepage: https://rangertaha.github.io/newspaper/
+    homepage: https://rangertaha.github.io/gnews/
     maintainer: Rangertaha <https://github.com/rangertaha>
     description: |-
       Download news articles and extract their text, metadata and keywords.
@@ -84,7 +84,7 @@ release:
     # Fedora / RHEL
     sudo dnf install ./newspaper_{{ .Version }}_linux_amd64.rpm
     # Go
-    go install github.com/rangertaha/newspaper/cmd/news@{{ .Tag }}
+    go install github.com/rangertaha/gnews/cmd/gnews@{{ .Tag }}
     ```
 
-    Documentation: https://rangertaha.github.io/newspaper/
+    Documentation: https://rangertaha.github.io/gnews/

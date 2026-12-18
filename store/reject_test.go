@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 // A rejected site stays rejected: no import, feed found or add brings it

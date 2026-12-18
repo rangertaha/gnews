@@ -9,8 +9,8 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 
-	"github.com/rangertaha/newspaper/internal/learn"
-	"github.com/rangertaha/newspaper/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/learn"
+	"github.com/rangertaha/gnews/internal/stopwords"
 )
 
 func density(t *testing.T, page string) string {

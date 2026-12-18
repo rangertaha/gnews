@@ -5,7 +5,7 @@ package client
 import (
 	"context"
 
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
 )
 
 // Counts is what a server's database holds.

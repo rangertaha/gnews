@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/learn"
-	"github.com/rangertaha/newspaper/internal/urls"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/learn"
+	"github.com/rangertaha/gnews/internal/urls"
+	"github.com/rangertaha/gnews/store"
 )
 
 // run executes one job: discover URLs, keep those not saved yet and not

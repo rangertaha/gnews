@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/store"
 )
 
 // ClientJob is the job name runs saving articles sent by clients are

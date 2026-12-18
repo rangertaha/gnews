@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rangertaha/newspaper/internal/urls"
+	"github.com/rangertaha/gnews/internal/urls"
 	"golang.org/x/net/html"
 )
 

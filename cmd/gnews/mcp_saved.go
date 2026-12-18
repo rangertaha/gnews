@@ -11,8 +11,8 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/store"
 )
 
 // errNotSaved is returned for an article no database or server has.

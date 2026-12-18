@@ -10,7 +10,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rangertaha/newspaper/client"
+	"github.com/rangertaha/gnews/client"
 )
 
 type feedOut struct {

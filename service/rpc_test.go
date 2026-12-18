@@ -13,9 +13,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
-	"github.com/rangertaha/newspaper/api/newspaper/v1/newspaperv1connect"
-	"github.com/rangertaha/newspaper/store"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
+	"github.com/rangertaha/gnews/api/newspaper/v1/newspaperv1connect"
+	"github.com/rangertaha/gnews/store"
 )
 
 // rpcClient serves s over HTTP and returns an API client for it.

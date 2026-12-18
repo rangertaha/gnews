@@ -3,7 +3,7 @@
 BINARY      := gnews
 PKG         := ./cmd/gnews
 VERSION     ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS     := -ldflags "-X github.com/rangertaha/newspaper.version=$(VERSION)"
+LDFLAGS     := -ldflags "-X github.com/rangertaha/gnews.version=$(VERSION)"
 GOFILES     := $(shell find . -name '*.go' -not -path './vendor/*')
 # Resolve golangci-lint from PATH, else the Go install dir (GOBIN or GOPATH/bin).
 GOPATH_BIN  := $(if $(shell go env GOBIN),$(shell go env GOBIN),$(shell go env GOPATH)/bin)

@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/rangertaha/newspaper/internal/urls"
+	"github.com/rangertaha/gnews/internal/urls"
 )
 
 // dim is the number of hashed feature weights.

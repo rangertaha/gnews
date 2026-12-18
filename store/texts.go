@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rangertaha/newspaper/internal/paths"
+	"github.com/rangertaha/gnews/internal/paths"
 )
 
 // The database holds an article's metadata only. Its text is kept as one

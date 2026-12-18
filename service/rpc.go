@@ -15,9 +15,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
-	"github.com/rangertaha/newspaper/api/newspaper/v1/newspaperv1connect"
-	"github.com/rangertaha/newspaper/store"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
+	"github.com/rangertaha/gnews/api/newspaper/v1/newspaperv1connect"
+	"github.com/rangertaha/gnews/store"
 )
 
 // watchInterval is how often WatchRun checks a run for changes.

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 // The public address answers gzipped JSON to clients that accept it, and

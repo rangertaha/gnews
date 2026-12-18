@@ -1,4 +1,4 @@
-module github.com/rangertaha/newspaper
+module github.com/rangertaha/gnews
 
 go 1.27.5
 

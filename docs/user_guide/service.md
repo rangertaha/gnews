@@ -53,7 +53,7 @@ what the service saved without `--db`.
 ## Configuration
 
 A complete example is in
-[`deploy/config.example.yaml`](https://github.com/rangertaha/newspaper/blob/main/deploy/config.example.yaml).
+[`deploy/config.example.yaml`](https://github.com/rangertaha/gnews/blob/main/deploy/config.example.yaml).
 `${VAR}` is replaced by the environment variable. Unknown keys are errors.
 Check a file without starting anything:
 
@@ -626,7 +626,7 @@ database is always consistent.
 ## API
 
 The API is `newspaper.v1.NewspaperService`, defined in
-[`proto/newspaper/v1/newspaper.proto`](https://github.com/rangertaha/newspaper/blob/main/proto/newspaper/v1/newspaper.proto)
+[`proto/newspaper/v1/newspaper.proto`](https://github.com/rangertaha/gnews/blob/main/proto/newspaper/v1/newspaper.proto)
 and served with the [Connect](https://connectrpc.com) protocol. The service
 offers it in two places:
 
@@ -691,7 +691,7 @@ Both places also serve:
 ### Go client
 
 The package
-[`github.com/rangertaha/newspaper/client`](https://pkg.go.dev/github.com/rangertaha/newspaper/client)
+[`github.com/rangertaha/gnews/client`](https://pkg.go.dev/github.com/rangertaha/gnews/client)
 wraps the API in plain Go types, with paging and run watching built in. It
 speaks gRPC to a socket and JSON to a URL:
 
@@ -832,7 +832,7 @@ JSON at `/v1/traces`. With neither set, nothing is traced.
 
 ## Docker
 
-The image `rangertaha/newspaper` is built for `linux/amd64` and `linux/arm64`
+The image `rangertaha/gnews` is built for `linux/amd64` and `linux/arm64`
 on every release. It is distroless, runs as an unprivileged user, and keeps the
 database in the volume `/var/lib/newspaper`.
 
@@ -841,7 +841,7 @@ $ docker run -d --name newspaper \
     -p 127.0.0.1:8080:8080 \
     -v $PWD/service.yaml:/etc/newspaper/service.yaml:ro \
     -v newspaper-data:/var/lib/newspaper \
-    rangertaha/newspaper
+    rangertaha/gnews
 ```
 
 The container serves the public API on `0.0.0.0:8080` and logs JSON; publish
@@ -851,12 +851,12 @@ the port on `127.0.0.1` unless the network is trusted. Use `/healthz` and
 to it. Read the database from the host with the same image:
 
 ```console
-$ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/newspaper db stats
+$ docker run --rm -v newspaper-data:/var/lib/newspaper rangertaha/gnews db stats
 ```
 
 ## systemd
 
-[`deploy/systemd/newspaper.service`](https://github.com/rangertaha/newspaper/blob/main/deploy/systemd/newspaper.service)
+[`deploy/systemd/newspaper.service`](https://github.com/rangertaha/gnews/blob/main/deploy/systemd/newspaper.service)
 runs the service as a dynamic user with a hardened sandbox. systemd creates
 `/var/lib/newspaper` (database), `/var/cache/newspaper` (cache) and
 `/run/newspaper` (the local socket, which every user's `gnews tui` finds

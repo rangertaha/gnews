@@ -25,9 +25,9 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/service"
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/service"
+	"github.com/rangertaha/gnews/store"
 )
 
 const (

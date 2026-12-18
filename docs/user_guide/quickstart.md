@@ -3,7 +3,7 @@
 All examples import the library as:
 
 ```go
-import "github.com/rangertaha/newspaper"
+import "github.com/rangertaha/gnews"
 ```
 
 A `*newspaper.Config` can be passed wherever a function takes one; `nil` means

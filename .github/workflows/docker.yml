@@ -1,7 +1,7 @@
 name: docker
 
 # Builds the container image for linux/amd64 and linux/arm64 and pushes it to
-# Docker Hub (rangertaha/newspaper) on version tags, with an SBOM and build
+# Docker Hub (rangertaha/gnews) on version tags, with an SBOM and build
 # provenance attached. Pull requests that touch the image only build it.
 #
 # Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (an
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE: rangertaha/newspaper
+  IMAGE: rangertaha/gnews
 
 jobs:
   image:

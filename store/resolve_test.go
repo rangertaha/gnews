@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 func TestMatchKeyAndForms(t *testing.T) {

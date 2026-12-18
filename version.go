@@ -6,7 +6,7 @@ import "runtime/debug"
 
 // version is injected for release builds via:
 //
-//	-ldflags "-X github.com/rangertaha/newspaper.version=v1.2.3"
+//	-ldflags "-X github.com/rangertaha/gnews.version=v1.2.3"
 //
 // When empty (the common case for `go install` and source builds), Version
 // derives a value from the build info instead.
@@ -16,7 +16,7 @@ var version string
 //
 //  1. the value injected at build time with -ldflags (release builds);
 //  2. the module version from the build info, e.g. when installed with
-//     `go install github.com/rangertaha/newspaper/cmd/news@v1.2.3`;
+//     `go install github.com/rangertaha/gnews/cmd/gnews@v1.2.3`;
 //  3. a "dev" value annotated with the VCS revision when building from source.
 func Version() string {
 	if version != "" {
@@ -56,5 +56,5 @@ func Version() string {
 // NamedUserAgent is the library's own User-Agent: its name and version
 // and a link to it. It is sent with Config.UserAgent = UserAgentNamed.
 func NamedUserAgent() string {
-	return "newspaper-go/" + Version() + " (+https://github.com/rangertaha/newspaper)"
+	return "newspaper-go/" + Version() + " (+https://github.com/rangertaha/gnews)"
 }

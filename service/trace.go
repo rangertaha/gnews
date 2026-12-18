@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rangertaha/newspaper/internal/pipe"
+	"github.com/rangertaha/gnews/internal/pipe"
 )
 
 // Tracing follows single articles through the pipeline: one trace per

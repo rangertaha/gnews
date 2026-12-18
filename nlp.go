@@ -3,9 +3,9 @@
 package newspaper
 
 import (
-	"github.com/rangertaha/newspaper/internal/nlp"
-	"github.com/rangertaha/newspaper/internal/stopwords"
-	"github.com/rangertaha/newspaper/internal/topics"
+	"github.com/rangertaha/gnews/internal/nlp"
+	"github.com/rangertaha/gnews/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/topics"
 )
 
 // Languages returns the ISO-639-1 codes of the stopword sets bundled in the

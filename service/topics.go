@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rangertaha/newspaper/internal/iptc"
-	"github.com/rangertaha/newspaper/internal/ollama"
-	"github.com/rangertaha/newspaper/store"
+	"github.com/rangertaha/gnews/internal/iptc"
+	"github.com/rangertaha/gnews/internal/ollama"
+	"github.com/rangertaha/gnews/store"
 )
 
 // tagWindow is how far back new articles are embedded and tagged.

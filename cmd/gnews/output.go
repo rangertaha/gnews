@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 func validFormat(f string) bool {

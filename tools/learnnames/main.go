@@ -21,7 +21,7 @@ import (
 
 	_ "github.com/glebarez/go-sqlite"
 
-	"github.com/rangertaha/newspaper/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/stopwords"
 )
 
 // notNames are first words of bylines that are not given names.

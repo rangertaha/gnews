@@ -16,7 +16,7 @@ type Config struct {
 	// UserAgent is sent on every HTTP request. The default, UserAgentRandom,
 	// sends a current desktop browser's User-Agent, one per host
 	// (BrowserUserAgents). UserAgentNamed sends the library's own
-	// ("newspaper-go/<version> (+https://github.com/rangertaha/newspaper)");
+	// ("newspaper-go/<version> (+https://github.com/rangertaha/gnews)");
 	// any other value is sent as given. robots.txt is fetched with, and its
 	// rules looked up under, the same User-Agent as the pages.
 	UserAgent string

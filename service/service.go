@@ -18,9 +18,9 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/learn"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/learn"
+	"github.com/rangertaha/gnews/store"
 )
 
 // ErrJobRunning is returned when a job is asked to run while it already is.

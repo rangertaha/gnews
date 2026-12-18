@@ -5,10 +5,10 @@ package newspaper
 import (
 	"github.com/PuerkitoBio/goquery"
 
-	"github.com/rangertaha/newspaper/internal/extractors"
-	"github.com/rangertaha/newspaper/internal/learn"
-	"github.com/rangertaha/newspaper/internal/stopwords"
-	"github.com/rangertaha/newspaper/internal/urls"
+	"github.com/rangertaha/gnews/internal/extractors"
+	"github.com/rangertaha/gnews/internal/learn"
+	"github.com/rangertaha/gnews/internal/stopwords"
+	"github.com/rangertaha/gnews/internal/urls"
 )
 
 // This file holds the built-in implementations of the extraction interfaces.

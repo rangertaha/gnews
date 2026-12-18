@@ -13,9 +13,9 @@ import (
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
-	"github.com/rangertaha/newspaper/internal/iptc"
-	"github.com/rangertaha/newspaper/store"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
+	"github.com/rangertaha/gnews/internal/iptc"
+	"github.com/rangertaha/gnews/store"
 )
 
 // storyProto converts a story; topics may be nil.

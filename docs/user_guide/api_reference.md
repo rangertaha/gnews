@@ -1,8 +1,8 @@
 # API reference
 
 The full, always-current reference is on
-[pkg.go.dev](https://pkg.go.dev/github.com/rangertaha/newspaper) (`go doc
-github.com/rangertaha/newspaper` locally). This page maps it to newspaper4k's
+[pkg.go.dev](https://pkg.go.dev/github.com/rangertaha/gnews) (`go doc
+github.com/rangertaha/gnews` locally). This page maps it to newspaper4k's
 Python API.
 
 ## Newspaper API
@@ -137,7 +137,7 @@ See [Advanced](advanced.md#errors-and-bot-protection).
 
 ## store package
 
-`github.com/rangertaha/newspaper/store`: `Open(path)`, `(*Store).SaveArticle`,
+`github.com/rangertaha/gnews/store`: `Open(path)`, `(*Store).SaveArticle`,
 `SaveArticles`, `SaveSource`, `GetArticle`, `ListArticles(Query)`,
 `CountArticles`, `DeleteArticle`, `ListSources`, `Stats`, `DB`, `Close`. See
 [Storage](storage.md#from-go).

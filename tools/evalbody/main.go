@@ -20,7 +20,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 type page struct {

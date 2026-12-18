@@ -18,8 +18,8 @@ import (
 	"github.com/mmcdole/gofeed"
 	"golang.org/x/net/publicsuffix"
 
-	"github.com/rangertaha/newspaper/internal/extractors"
-	"github.com/rangertaha/newspaper/internal/urls"
+	"github.com/rangertaha/gnews/internal/extractors"
+	"github.com/rangertaha/gnews/internal/urls"
 )
 
 // Source represents a news *site* (as opposed to a single Article) and discovers

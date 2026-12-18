@@ -18,9 +18,9 @@ import (
 
 	"github.com/gen2brain/beeep"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/iptc"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/iptc"
+	"github.com/rangertaha/gnews/store"
 )
 
 // Watch is what a user wants followed: keywords, a regular expression,

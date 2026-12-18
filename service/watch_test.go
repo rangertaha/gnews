@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rangertaha/newspaper"
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
-	"github.com/rangertaha/newspaper/internal/learn"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
+	"github.com/rangertaha/gnews/internal/learn"
+	"github.com/rangertaha/gnews/store"
 )
 
 func TestWatchMatching(t *testing.T) {

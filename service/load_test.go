@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 const gib = 1 << 30

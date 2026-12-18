@@ -14,8 +14,8 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/internal/iptc"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/internal/iptc"
 )
 
 // serverFlags choose the server a command talks to.

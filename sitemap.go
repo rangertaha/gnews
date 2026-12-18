@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rangertaha/newspaper/internal/urls"
+	"github.com/rangertaha/gnews/internal/urls"
 )
 
 // Sitemaps: robots.txt lists a site's sitemaps, and news sitemaps list the

@@ -13,7 +13,7 @@ import (
 
 	"github.com/gocolly/colly/v2"
 
-	"github.com/rangertaha/newspaper/internal/uagent"
+	"github.com/rangertaha/gnews/internal/uagent"
 )
 
 func TestUserAgentFor(t *testing.T) {

@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/service"
-	"github.com/rangertaha/newspaper/store"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/service"
+	"github.com/rangertaha/gnews/store"
 )
 
 // Filter selects the articles in the list.

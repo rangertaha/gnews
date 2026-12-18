@@ -10,8 +10,8 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/ollama"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/ollama"
 )
 
 func fulltextCommand() *cli.Command {

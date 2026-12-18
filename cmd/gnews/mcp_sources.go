@@ -10,8 +10,8 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rangertaha/newspaper/client"
-	"github.com/rangertaha/newspaper/internal/iptc"
+	"github.com/rangertaha/gnews/client"
+	"github.com/rangertaha/gnews/internal/iptc"
 )
 
 type sourceOut struct {

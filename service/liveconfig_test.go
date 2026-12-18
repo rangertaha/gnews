@@ -14,7 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
 )
 
 func TestLiveConfig(t *testing.T) {

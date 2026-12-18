@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 func fixture(t *testing.T, url, title string) *newspaper.Article {

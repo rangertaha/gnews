@@ -21,8 +21,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rangertaha/newspaper"
-	"github.com/rangertaha/newspaper/internal/testsite"
+	newspaper "github.com/rangertaha/gnews"
+	"github.com/rangertaha/gnews/internal/testsite"
 )
 
 type result struct {

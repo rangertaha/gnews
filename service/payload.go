@@ -9,7 +9,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
 )
 
 // payloadMetrics measure API messages as they travel: bytes on the wire,

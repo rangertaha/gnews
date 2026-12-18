@@ -5,7 +5,7 @@ package main
 import (
 	"testing"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 func TestIsSiteTarget(t *testing.T) {

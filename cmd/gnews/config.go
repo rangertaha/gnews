@@ -9,7 +9,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/rangertaha/newspaper/client"
+	"github.com/rangertaha/gnews/client"
 )
 
 func configCommand() *cli.Command {

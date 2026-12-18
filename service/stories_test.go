@@ -8,8 +8,8 @@ import (
 
 	"connectrpc.com/connect"
 
-	"github.com/rangertaha/newspaper"
-	pb "github.com/rangertaha/newspaper/api/newspaper/v1"
+	newspaper "github.com/rangertaha/gnews"
+	pb "github.com/rangertaha/gnews/api/newspaper/v1"
 )
 
 func TestStoriesAndEntitiesRPC(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rangertaha/newspaper"
+	newspaper "github.com/rangertaha/gnews"
 )
 
 func TestTrainBody(t *testing.T) {

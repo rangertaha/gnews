@@ -1,10 +1,10 @@
 # newspaper
 
-[![CI](https://github.com/rangertaha/newspaper/actions/workflows/ci.yml/badge.svg)](https://github.com/rangertaha/newspaper/actions/workflows/ci.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/rangertaha/newspaper.svg)](https://pkg.go.dev/github.com/rangertaha/newspaper)
-[![Go version](https://img.shields.io/github/go-mod/go-version/rangertaha/newspaper)](go.mod)
-[![Docs](https://img.shields.io/badge/docs-github%20pages-blue)](https://rangertaha.github.io/newspaper/)
-[![License](https://img.shields.io/github/license/rangertaha/newspaper)](LICENSE)
+[![CI](https://github.com/rangertaha/gnews/actions/workflows/ci.yml/badge.svg)](https://github.com/rangertaha/gnews/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/rangertaha/gnews.svg)](https://pkg.go.dev/github.com/rangertaha/gnews)
+[![Go version](https://img.shields.io/github/go-mod/go-version/rangertaha/gnews)](go.mod)
+[![Docs](https://img.shields.io/badge/docs-github%20pages-blue)](https://rangertaha.github.io/gnews/)
+[![License](https://img.shields.io/github/license/rangertaha/gnews)](LICENSE)
 
 A news article scraper and extractor written in Go. It downloads articles and pulls out the title, authors, publish date, text, images, keywords, summary and named entities.
 
@@ -24,7 +24,7 @@ It's a Go version of Python's [newspaper4k](https://github.com/AndyTheFactory/ne
 
 ## Installation
 
-Download a `.deb`, `.rpm` or archive from the [releases](https://github.com/rangertaha/newspaper/releases) page:
+Download a `.deb`, `.rpm` or archive from the [releases](https://github.com/rangertaha/gnews/releases) page:
 
 ```bash
 sudo apt install ./newspaper_<version>_linux_amd64.deb   # Debian, Ubuntu
@@ -34,7 +34,7 @@ sudo dnf install ./newspaper_<version>_linux_amd64.rpm   # Fedora, RHEL
 Or install with Go:
 
 ```bash
-go install github.com/rangertaha/newspaper/cmd/news@latest
+go install github.com/rangertaha/gnews/cmd/gnews@latest
 ```
 
 Or build it:
@@ -94,14 +94,14 @@ It has tools to extract articles, crawl a site and find topics, and to search, r
 
 ### Service
 
-`gnews server` crawls news sites on cron schedules and saves new articles to SQLite: the sites in its jobs, and its news sources, added with `gnews sources add` or from the articles clients send it, crawled from then on. It does this with retries, per-site rate limits and bot-protection backoff. Its API is gRPC on a local socket for every user on the machine, and HTTP with JSON for clients elsewhere, with a Go client (`github.com/rangertaha/newspaper/client`), health checks, Prometheus metrics and, optionally, MCP. The first run writes `~/.config/newspaper/service.yaml` to add jobs to:
+`gnews server` crawls news sites on cron schedules and saves new articles to SQLite: the sites in its jobs, and its news sources, added with `gnews sources add` or from the articles clients send it, crawled from then on. It does this with retries, per-site rate limits and bot-protection backoff. Its API is gRPC on a local socket for every user on the machine, and HTTP with JSON for clients elsewhere, with a Go client (`github.com/rangertaha/gnews/client`), health checks, Prometheus metrics and, optionally, MCP. The first run writes `~/.config/newspaper/service.yaml` to add jobs to:
 
 ```bash
 gnews server
-docker run -v $PWD/service.yaml:/etc/newspaper/service.yaml:ro -v newspaper-data:/var/lib/news -p 127.0.0.1:8080:8080 rangertaha/newspaper
+docker run -v $PWD/service.yaml:/etc/newspaper/service.yaml:ro -v newspaper-data:/var/lib/news -p 127.0.0.1:8080:8080 rangertaha/gnews
 ```
 
-See the [service guide](https://rangertaha.github.io/newspaper/user_guide/service.html) for the configuration, API, Docker image and systemd unit.
+See the [service guide](https://rangertaha.github.io/gnews/user_guide/service.html) for the configuration, API, Docker image and systemd unit.
 
 ### Terminal reader
 
@@ -109,7 +109,7 @@ See the [service guide](https://rangertaha.github.io/newspaper/user_guide/servic
 
 ![gnews tui](docs/_static/tui-pane.svg)
 
-See the [reader guide](https://rangertaha.github.io/newspaper/user_guide/tui.html) for the keys.
+See the [reader guide](https://rangertaha.github.io/gnews/user_guide/tui.html) for the keys.
 
 ## Benchmarks
 
@@ -122,18 +122,18 @@ See the [reader guide](https://rangertaha.github.io/newspaper/user_guide/tui.htm
 | time per article (mean) | 0.24 s | 2.1 s |
 | peak memory | 37 MiB | 85 MiB |
 
-The rest of the numbers and how they're measured are in the [benchmarks](https://rangertaha.github.io/newspaper/user_guide/benchmarks.html) page.
+The rest of the numbers and how they're measured are in the [benchmarks](https://rangertaha.github.io/gnews/user_guide/benchmarks.html) page.
 
 ## Documentation
 
-The docs are at [rangertaha.github.io/newspaper](https://rangertaha.github.io/newspaper/): quickstart, CLI reference, examples, storage, MCP, API and how extraction works. `make docs` builds them locally.
+The docs are at [rangertaha.github.io/gnews](https://rangertaha.github.io/gnews/): quickstart, CLI reference, examples, storage, MCP, API and how extraction works. `make docs` builds them locally.
 
 ## TODO
 
-* Better extraction and NLP with vector-space methods ([#7](https://github.com/rangertaha/newspaper/issues/7))
-* Service with scheduled crawling and an HTTP API ([#9](https://github.com/rangertaha/newspaper/issues/9))
-* TUI for reading the news ([#10](https://github.com/rangertaha/newspaper/issues/10))
-* Bigger fixture set for the newspaper4k comparison (`make compare`, run locally) ([#12](https://github.com/rangertaha/newspaper/issues/12))
+* Better extraction and NLP with vector-space methods ([#7](https://github.com/rangertaha/gnews/issues/7))
+* Service with scheduled crawling and an HTTP API ([#9](https://github.com/rangertaha/gnews/issues/9))
+* TUI for reading the news ([#10](https://github.com/rangertaha/gnews/issues/10))
+* Bigger fixture set for the newspaper4k comparison (`make compare`, run locally) ([#12](https://github.com/rangertaha/gnews/issues/12))
 
 ## License
 
