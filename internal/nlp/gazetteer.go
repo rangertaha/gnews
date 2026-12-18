@@ -24,7 +24,7 @@ var givenNames = sync.OnceValue(func() map[string]bool {
 	out := map[string]bool{}
 	for line := range strings.Lines(givenNamesText) {
 		if w := strings.TrimSpace(line); w != "" && !strings.HasPrefix(w, "#") {
-			out[w] = true
+			out[fold(w)] = true // looked up folded: "José" finds josé
 		}
 	}
 	return out

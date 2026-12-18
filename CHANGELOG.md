@@ -304,6 +304,13 @@
   the network share allows, so the cap on downloads while articles wait
   to be saved no longer holds them back: in a live run at that cap, Go
   probed 430 of 14,344 sites in 18 minutes.
+- Given names match whatever their accents ("José", "Jose"), and
+  `tools/learnnames` adds the names it finds in any run's bylines (a
+  first word seen on two or more sites with two or more surnames, desks
+  such as "Bloomberg News" and common words left out) to
+  internal/nlp/givennames.txt; 95 names came from one live hour. Replayed
+  on the entities the hourly Claude review marked, 35 of 36 typed wrong
+  are now dropped or retyped, and 51 of 54 typed right are unchanged.
 - Probing no longer stalls behind a busy crawl queue: the next sites to
   probe skip those the frontier is fetching. In a live hour, probing
   reached 1,274 sites in six minutes and then about 3 a minute, because

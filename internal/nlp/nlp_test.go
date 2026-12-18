@@ -169,3 +169,15 @@ func TestEntityTypesFromReview(t *testing.T) {
 		t.Errorf("de: Todd Blanche %q: %v", de["Todd Blanche"], de)
 	}
 }
+
+// Given names match whatever their accents: the list has josé and andrés.
+func TestGivenNameAccents(t *testing.T) {
+	for _, w := range []string{"José", "Jose", "ANDRÉS", "Donald"} {
+		if !isGivenName(w) {
+			t.Errorf("%s is not a given name", w)
+		}
+	}
+	if isGivenName("Bereichen") {
+		t.Error("Bereichen is a given name")
+	}
+}
