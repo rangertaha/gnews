@@ -11,6 +11,7 @@ import (
 // registry of the service's own so that tests and embedders do not share
 // global state.
 type metrics struct {
+	entity        *entityMetrics // set once the store is open
 	reg           *prometheus.Registry
 	saved         *prometheus.CounterVec
 	failures      *prometheus.CounterVec

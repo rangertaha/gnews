@@ -317,7 +317,8 @@ func TestHTTP(t *testing.T) {
 	}
 	_, metricsBody := call("GET", "/metrics", "", "")
 	for _, name := range []string{"newspaper_articles_saved_total", "newspaper_dns_window", "newspaper_dns_answers_total",
-		"newspaper_dns_no_name_total", "newspaper_dns_resolver_failures_total", "newspaper_dns_cached_total"} {
+		"newspaper_dns_no_name_total", "newspaper_dns_resolver_failures_total", "newspaper_dns_cached_total",
+		"newspaper_entities{type=\"PERSON\"}", "newspaper_entities_split_names", "newspaper_entity_merges_total"} {
 		if !strings.Contains(metricsBody, name) {
 			t.Errorf("metrics without %s", name)
 		}

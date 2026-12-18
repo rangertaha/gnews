@@ -480,6 +480,7 @@ func (s *Service) fetchSave(ctx context.Context, j Job, a *newspaper.Article, ma
 	})
 	s.metrics.saved.WithLabelValues(j.Name).Inc()
 	s.metrics.engine.saved(a, host(a.URL), s.now())
+	s.metrics.entity.saved(a, host(a.URL))
 	if err := s.store.ClearFailure(a.URL); err != nil {
 		s.log.Warn("cannot clear failure", "url", a.URL, "err", err)
 	}

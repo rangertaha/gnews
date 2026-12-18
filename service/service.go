@@ -168,6 +168,8 @@ func New(cfg *Config, st *store.Store, base *newspaper.Config, log *slog.Logger)
 		runCtx: ctx, cancelRun: cancel,
 	}
 	s.config.Store(cfg)
+	s.metrics.entity = newEntityMetrics(st)
+	s.metrics.reg.MustRegister(s.metrics.entity.collectors()...)
 	s.metrics.reg.MustRegister(s.frontier.collectors()...)
 	s.metrics.reg.MustRegister(s.pipe.collectors()...)
 	for _, j := range cfg.Jobs {

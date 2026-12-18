@@ -796,6 +796,15 @@ These say where requests and time go and how good the crawl's choices are:
 | `newspaper_extraction_drift_total` | counter | | sites whose body length or field fill rate fell by half against their own average: a changed layout (the site is logged) |
 | `newspaper_stage_replicas`, `newspaper_stage_busy`, `newspaper_stage_waiting` | gauge | `stage` | each stage of the article path after a download (`extract`, `save`, `story`): replicas it may run, running now, and items queued |
 | `newspaper_stage_arrivals_total`, `newspaper_stage_done_total`, `newspaper_stage_busy_seconds_total`, `newspaper_stage_wait_seconds_total` | counter | `stage` | items that reached and finished a stage, time spent running, and time spent queued: rate × service time is the replicas it needs |
+| `newspaper_entities_found_total` | counter | `type` | named entities found in saved articles (`PERSON`, `ORG`, `LOCATION`, `EVENT`, `MISC`) |
+| `newspaper_entity_articles_total` | counter | `has` | saved articles with `entities`, with `none`, with `authors`, and with a `publisher` the page names (not the domain fallback) |
+| `newspaper_entity_merges_total` | counter | | short names (lone surnames, acronyms) merged into the full name they are |
+| `newspaper_entities` | gauge | `type` | entities stored |
+| `newspaper_entities_linked` | gauge | | entities with a Wikidata id |
+| `newspaper_entities_cross_type`, `newspaper_entities_split_names` | gauge | | duplicates left: names stored under two types, and lone surnames beside a full person's name they may be |
+| `newspaper_entity_mentions` | gauge | | links between saved articles and their entities |
+
+The entity gauges count the database at most once a minute.
 
 plus the standard `go_*` and `process_*` metrics. A job that has stopped
 succeeding shows up as

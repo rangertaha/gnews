@@ -4,6 +4,12 @@
 
 ### Added
 
+- Entity metrics in `/metrics`: entities found by type, saved articles
+  with entities, authors and a named publisher, short-name merges, and,
+  read from the database once a minute, entities stored by type, linked
+  to Wikidata, and the duplicates left (names under two types, lone
+  surnames beside a full name).
+
 - The database commits with `synchronous=NORMAL` (safe with its WAL
   journal): a commit took 31.7 ms waiting for the disk on a busy machine
   and now takes 0.02 ms. All writes share one connection, so this capped

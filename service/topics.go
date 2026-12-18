@@ -58,6 +58,7 @@ func (s *Service) entityLoop(ctx context.Context, every time.Duration) {
 		if err != nil {
 			s.log.Warn("cannot merge short names", "err", err)
 		} else if len(merged) > 0 {
+			s.metrics.entity.merges.Add(float64(len(merged)))
 			s.log.Info("merged short-form entities", "merges", len(merged))
 		}
 	}
@@ -242,6 +243,7 @@ func (s *Service) tagEntities(model string, topics map[string][]float32) error {
 		return err
 	}
 	if len(merged) > 0 {
+		s.metrics.entity.merges.Add(float64(len(merged)))
 		s.log.Info("merged short-form entities", "merges", len(merged))
 	}
 	vecs, err := s.store.UntaggedEntities(model, 1000)
