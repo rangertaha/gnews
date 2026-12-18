@@ -53,11 +53,11 @@ the last round (61, carry-over) Go found 146 relevant articles to Rust's
 112 and recall 0.29 to 0.15, at a lower precision (0.21 to 0.29), and
 scored 0.90 to 0.86 on the held-out pages.
 
-```{image} ../_static/competition/arena-held-out.png
+```{image} _static/competition/arena-held-out.svg
 :alt: Body text F1 on unseen pages per arena round: the two tools within a few points of each other, both rising from about 0.78 to about 0.92 by round 41.
 ```
 
-```{image} ../_static/competition/arena-recall.png
+```{image} _static/competition/arena-recall.svg
 :alt: Share of relevant articles found per arena round: Go ahead in most rounds.
 ```
 
@@ -65,7 +65,10 @@ The arena's limit was its size: a dozen sites a round says little about a
 crawler that must deal with thousands it has never seen, which is what the
 second stage tests.
 
-## Stage 2: the live run (from iteration 1)
+## Stage 2: the live run (from round 1)
+
+Each round of the live run is one hourly iteration; every round has its
+own [report](competition/rounds/index.md).
 
 **Task.** Each iteration, both tools start from empty state on their
 defaults, import the same 14,344 domains from the GNS list with their own
@@ -110,59 +113,68 @@ news, where their articles are, and crawl them, while sharing one busy
 | Extraction quality | against trafilatura: title match, body token F1, where the body starts and ends, authors, publish day, junk lines left in |
 | Entities | entities per article; shares of articles with entities, authors and a publisher; duplicate entities; people saved both in full and by surname alone; junk names among the most mentioned; type precision judged by a local model and reviewed by Claude |
 
-**Results** (by the end of each iteration; iteration 26 was cut short and
-is left out):
+**Results** (by the end of each round; round 26 was cut short and is
+left out; each round links to its report):
 
-| Iteration | Go articles | Go sites | Rust articles | Rust sites | Entities per article Go / Rust | Articles with an author Go / Rust |
+| Round | Go articles | Go sites | Rust articles | Rust sites | Entities per article Go / Rust | Articles with an author Go / Rust |
 |---|---|---|---|---|---|---|
-| 1 | 1,715 | 146 | 3,480 | 261 | | |
-| 2 | 6,099 | 351 | 2,427 | 147 | | |
-| 3 | 572 | 18 | 2,176 | 118 | | |
-| 4 | 5,245 | 310 | 2,487 | 128 | | |
-| 5 | 6,247 | 369 | 4,848 | 322 | | |
-| 6 | 2,749 | 289 | 2,501 | 211 | | |
-| 7 | 4,515 | 381 | 4,767 | 330 | | |
-| 8 | 7,204 | 492 | 7,431 | 550 | | |
-| 9 | 7,265 | 497 | 6,613 | 460 | | |
-| 10 | 7,280 | 459 | 7,083 | 489 | | |
-| 11 | 8,014 | 502 | 6,801 | 457 | | |
-| 12 | 7,010 | 428 | 8,738 | 614 | | |
-| 13 | 7,511 | 437 | 7,046 | 457 | | |
-| 14 | 7,139 | 412 | 7,079 | 494 | | |
-| 15 | 4,714 | 214 | 7,303 | 532 | | |
-| 16 | 14,858 | 621 | 12,722 | 948 | | |
-| 17 | 14,167 | 603 | 13,322 | 1,007 | | |
-| 18 | 21,868 | 1,070 | 9,674 | 691 | | |
-| 19 | 19,081 | 1,086 | 10,017 | 683 | | |
-| 20 | 30,600 | 2,178 | 9,611 | 637 | | |
-| 21 | 12,432 | 1,009 | 17,496 | 1,484 | | |
-| 22 | 15,902 | 1,182 | 21,294 | 1,704 | | |
-| 23 | 16,484 | 1,255 | 21,379 | 1,773 | | |
-| 24 | 13,646 | 1,041 | 18,039 | 1,518 | 15.5 / 0.08 | 83% / 0.4% |
-| 25 | 1,493 | 286 | 2,993 | 315 | 13.8 / 0.78 | 80% / 3.6% |
-| 27 | 21,002 | 1,446 | 5,803 | 522 | 14.7 / 19.5 | 83% / 76% |
-| 28 | 33,090 | 1,816 | 16,379 | 1,173 | 16.1 / 20.2 | 83% / 77% |
-| 29 | 40,531 | 2,240 | 10,416 | 912 | 16.1 / 15.5 | 83% / 60% |
-| 30 | 26,409 | 1,539 | 7,537 | 665 | 15.5 / 19.4 | 82% / 76% |
+| [01](competition/rounds/round-01.md) | 1,715 | 146 | 3,480 | 261 | | |
+| [02](competition/rounds/round-02.md) | 6,099 | 351 | 2,427 | 147 | | |
+| [03](competition/rounds/round-03.md) | 572 | 18 | 2,176 | 118 | | |
+| [04](competition/rounds/round-04.md) | 5,245 | 310 | 2,487 | 128 | | |
+| [05](competition/rounds/round-05.md) | 6,247 | 369 | 4,848 | 322 | | |
+| [06](competition/rounds/round-06.md) | 2,749 | 289 | 2,501 | 211 | | |
+| [07](competition/rounds/round-07.md) | 4,515 | 381 | 4,767 | 330 | | |
+| [08](competition/rounds/round-08.md) | 7,204 | 492 | 7,431 | 550 | | |
+| [09](competition/rounds/round-09.md) | 7,265 | 497 | 6,613 | 460 | | |
+| [10](competition/rounds/round-10.md) | 7,280 | 459 | 7,083 | 489 | | |
+| [11](competition/rounds/round-11.md) | 8,014 | 502 | 6,801 | 457 | | |
+| [12](competition/rounds/round-12.md) | 7,010 | 428 | 8,738 | 614 | | |
+| [13](competition/rounds/round-13.md) | 7,511 | 437 | 7,046 | 457 | | |
+| [14](competition/rounds/round-14.md) | 7,139 | 412 | 7,079 | 494 | | |
+| [15](competition/rounds/round-15.md) | 4,714 | 214 | 7,303 | 532 | | |
+| [16](competition/rounds/round-16.md) | 14,858 | 621 | 12,722 | 948 | | |
+| [17](competition/rounds/round-17.md) | 14,167 | 603 | 13,322 | 1,007 | | |
+| [18](competition/rounds/round-18.md) | 21,868 | 1,070 | 9,674 | 691 | | |
+| [19](competition/rounds/round-19.md) | 19,081 | 1,086 | 10,017 | 683 | | |
+| [20](competition/rounds/round-20.md) | 30,600 | 2,178 | 9,611 | 637 | | |
+| [21](competition/rounds/round-21.md) | 12,432 | 1,009 | 17,496 | 1,484 | | |
+| [22](competition/rounds/round-22.md) | 15,902 | 1,182 | 21,294 | 1,704 | | |
+| [23](competition/rounds/round-23.md) | 16,484 | 1,255 | 21,379 | 1,773 | | |
+| [24](competition/rounds/round-24.md) | 13,646 | 1,041 | 18,039 | 1,518 | 15.5 / 0.08 | 83% / 0.4% |
+| [25](competition/rounds/round-25.md) | 1,493 | 286 | 2,993 | 315 | 13.8 / 0.78 | 80% / 3.6% |
+| [27](competition/rounds/round-27.md) | 21,002 | 1,446 | 5,803 | 522 | 14.7 / 19.5 | 83% / 76% |
+| [28](competition/rounds/round-28.md) | 33,090 | 1,816 | 16,379 | 1,173 | 16.1 / 20.2 | 83% / 77% |
+| [29](competition/rounds/round-29.md) | 40,531 | 2,240 | 10,416 | 912 | 16.1 / 15.5 | 83% / 60% |
+| [30](competition/rounds/round-30.md) | 26,409 | 1,539 | 7,537 | 665 | 15.5 / 19.4 | 82% / 76% |
 
-```{image} ../_static/competition/live-articles.png
+```{image} _static/competition/live-articles.svg
 :alt: Articles saved per hourly iteration: both near 5,000 to 8,000 until iteration 15, then Go rising to 30,600 at iteration 20 and 40,531 at iteration 29 while Rust peaks near 21,000 at iterations 22 and 23.
 ```
 
-```{image} ../_static/competition/live-sites.png
+```{image} _static/competition/live-sites.svg
 :alt: Sites with saved articles per iteration, following the same pattern as articles.
 ```
 
 The numbers swing with what each side changed that hour, and with the
-real sites, which are never the same twice. Iteration 25 was a short
+real sites, which are never the same twice. Round 25 was a short
 restart, not a full hour.
+
+```{image} _static/competition/live-alive.svg
+:alt: Sites each tool had found alive by :55 of each round: both near 10,500 to 11,700 from round 6, with Go dropping to 2,000 to 7,600 in rounds 18 to 20, 23 and 25.
+```
+
+Go's dips in the sites found alive (rounds 18–20 and 23) were rounds where
+its probes waited behind a backlog of pages to save, so fewer sites were
+decided by :55; running probes beside the frontier, outside the
+backlog's cap, ended them.
 
 ## Findings
 
 **One hour, minute by minute.** Iteration 29 shows the two designs side
 by side:
 
-```{image} ../_static/competition/iteration-29.png
+```{image} _static/competition/iteration-29.svg
 :alt: Articles saved over iteration 29: Go climbing steadily to 40,531 over the hour, slower but still climbing while every core was busy; Rust climbing to 10,410 by minute 27 and flat after that.
 ```
 
@@ -212,6 +224,57 @@ adopting byline entities. Duplicate entities stayed under 1% on both
 sides. Go's remaining errors were types: names typed `MISC` or a place
 typed as an organisation, which the review tools now let an agent fix.
 
+## Named entities
+
+From round 24, both tools' entities are scored every hour from their own
+databases (`entities.py` at :50), and a fresh Claude reviewer checks a
+sample by hand. Each cell is Go / Rust:
+
+| Round | Entities per article | Articles with an author | Articles with a publisher | Duplicates | Split people | Junk in top 200 | Names right (Claude) | Types right (Claude) |
+|---|---|---|---|---|---|---|---|---|
+| [05](competition/rounds/round-05.md) | 17.44 / 19.58 | 81% / 77% | 92% / 73% | – / – | – / – | 10 / 2 | – / – | – / – |
+| [24](competition/rounds/round-24.md) | 16.14 / 0.07 | 83% / 0.3% | 90% / 0.2% | 0.1% / 0.2% | 438 / 1 | 0 / 5 | 77% / 75% | 55% / 60% |
+| [25](competition/rounds/round-25.md) | 13.8 / 0.78 | 80% / 3.6% | 83% / 2.6% | 0% / 0% | 2 / 1 | 2 / 1 | – / – | – / – |
+| [27](competition/rounds/round-27.md) | 14.68 / 19.53 | 83% / 76% | 90% / 72% | 0.1% / 0.5% | 234 / 390 | 1 / 2 | – / – | – / – |
+| [28](competition/rounds/round-28.md) | 16.14 / 20.17 | 83% / 77% | 92% / 78% | 0.1% / 0.6% | 387 / 998 | 1 / 2 | – / – | – / – |
+| [29](competition/rounds/round-29.md) | 16.09 / 15.46 | 83% / 60% | 92% / 60% | 0.1% / 0.5% | 479 / 285 | 1 / 3 | – / – | – / – |
+| [30](competition/rounds/round-30.md) | 15.52 / 19.37 | 82% / 76% | 92% / 74% | 0.1% / 0.5% | 261 / 247 | 1 / 4 | – / – | – / – |
+| [31](competition/rounds/round-31.md) | 15.94 / 6.74 | 83% / 32% | 91% / 29% | 0.1% / 0.6% | 507 / 269 | 1 / 6 | – / – | – / – |
+
+```{image} _static/competition/entities-authors.svg
+:alt: Share of articles linked to their author per round: Go steady at 80 to 83 percent; Rust under 4 percent in rounds 24 and 25, then 60 to 77 percent from round 27, and 32 percent in round 31.
+```
+
+What the figures mean:
+
+- **Entities per article**: entity links per saved article. More is not
+  better on its own; it shows how much each article is mined.
+- **Articles with an author / a publisher**: the share of saved articles
+  linked to a person as their author, or to an organisation as their
+  publisher, taken from the page's byline and metadata.
+- **Duplicates**: the share of entities whose name, folded to lower case
+  without accents, is saved more than once under any type: one thing
+  split into two records.
+- **Split people**: people whose surname is also an entity of its own
+  ("Starmer" beside "Keir Starmer"), which should have been merged.
+- **Junk in top 200**: of the 200 entities in most articles, those that
+  fail simple checks: digits, glued words, over five words, boilerplate
+  such as "Read more".
+- **Names / types right (Claude)**: a fresh Claude reviewer reads 100
+  entities (half the most mentioned, half at random), each with a
+  sentence it came from, and says whether the name is a real entity and
+  whether its type is right. Round 24 is the one reviewed so far.
+
+What they showed: Go linked authors and publishers steadily from the
+start, and Rust caught up from round 27 once it took names from bylines.
+Duplicates stayed under 1% on both sides. The Claude review found the
+weak spot was types, not names: about three in four names were right on
+both sides, but only 55% (Go) and 60% (Rust) of types, mostly people
+typed `MISC` and places typed as organisations. That led to typing from
+evidence, merging a name saved under two types, given names learned
+from bylines, and lone surnames merged into their full names, in Go, and
+to the review tools that let an agent correct the rest.
+
 ## What the competition changed in gnews
 
 46 commits went in during the live run, each prompted by a result or by
@@ -247,7 +310,7 @@ Highlights:
 - **Entities.** Byline names learned from many sites, accents folded when
   names are matched, a lone surname merged into the one full name it
   belongs to, entity metrics in Prometheus, and tools for agents to check
-  and correct entities (see [MCP](mcp.md)).
+  and correct entities (see [MCP](user_guide/mcp.md)).
 - **Reports.** `quality_report`, `related_entities`, `site_profile`,
   `db_stats`, `news_sites` and `review_queue` were added to match the Rust
   tool's MCP server; both servers offer the same tools under the same
@@ -269,3 +332,11 @@ The harness lives outside this repository, as small scripts:
 | `validate.py` | extraction quality against trafilatura |
 | `entities.py` | entity scores, with the local-model judge |
 | `history.py` | the results table |
+
+## Round reports
+
+```{toctree}
+:maxdepth: 1
+
+competition/rounds/index
+```

@@ -111,11 +111,17 @@ user_guide/tui
 user_guide/api_reference
 user_guide/benchmarks
 user_guide/benchmark_history
-user_guide/competition
 user_guide/known_newssites
 user_guide/known_issues
 user_guide/languages
 user_guide/faq
+```
+
+```{toctree}
+:maxdepth: 2
+:caption: Competition
+
+competition
 ```
 
 ```{toctree}
