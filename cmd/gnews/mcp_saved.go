@@ -98,6 +98,7 @@ func (s storeSaved) get(_ context.Context, rawURL string) (*articleOut, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.st.LoadText(r)
 	a := r.Newspaper()
 	out := &articleOut{
 		URL: a.URL, Title: a.Title, Authors: nonNil(a.Authors), Language: a.Language,

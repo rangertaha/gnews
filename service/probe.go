@@ -48,7 +48,17 @@ func (s *Service) probeLoop(ctx context.Context) {
 		mu.Unlock()
 		submitted, listed := 0, 0
 		if n < want && c.Sources.Schedule != "off" {
-			sites, err := s.store.NextUnprobed(want + n) // the first n may be in flight
+			// Past the sites in flight and those the frontier is fetching:
+			// asked only for the first ones, a busy crawl queue (downloads
+			// held back while articles wait to be parsed) kept the head of
+			// the list busy, and probing stalled at a few sites a minute.
+			skip := s.frontier.busyHosts()
+			mu.Lock()
+			for d := range inflight {
+				skip = append(skip, d)
+			}
+			mu.Unlock()
+			sites, err := s.store.NextUnprobed(want, skip...)
 			if err != nil {
 				s.log.Error("cannot list sites to probe", "err", err)
 			}

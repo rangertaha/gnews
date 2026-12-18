@@ -568,7 +568,7 @@ type ListArticlesRequest struct {
 	// Host, e.g. "example.com".
 	Site     string `protobuf:"bytes,1,opt,name=site,proto3" json:"site,omitempty"`
 	Language string `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
-	// Words that must all appear in the title or text.
+	// Words that must all appear in the title, description or keywords.
 	Search string `protobuf:"bytes,3,opt,name=search,proto3" json:"search,omitempty"`
 	// Published at or after.
 	Since *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=since,proto3" json:"since,omitempty"`

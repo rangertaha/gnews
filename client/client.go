@@ -281,7 +281,7 @@ const (
 type ListOptions struct {
 	Site        string // host, e.g. "example.com"
 	Language    string
-	Search      string // words that must all appear in the title or text
+	Search      string // words that must all appear in the title, description or keywords
 	Since       time.Time
 	Until       time.Time
 	UnreadOnly  bool

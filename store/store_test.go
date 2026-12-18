@@ -65,7 +65,7 @@ func TestSaveAndGetRoundTrip(t *testing.T) {
 	back := r.Newspaper()
 	for _, f := range newspaper.JSONFields {
 		got, want := back.Field(f), a.Field(f)
-		if f == "url" || f == "read_more_link" {
+		if f == "url" || f == "read_more_link" || f == "article_html" { // the HTML is not kept
 			continue
 		}
 		if !equalJSON(t, got, want) {
@@ -123,7 +123,7 @@ func TestUpsertConcurrentListAndDelete(t *testing.T) {
 		"since":          {Query{Since: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}, 10},
 		"until":          {Query{Until: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}, 1},
 		"search title":   {Query{Search: "bridge"}, 1},
-		"search all":     {Query{Search: "Riverside coalition"}, 11},
+		"search all":     {Query{Search: "transit budget"}, 11}, // keywords; the text is not searched
 		"search nothing": {Query{Search: "zeppelin"}, 0},
 		"like escaped":   {Query{Search: "100%"}, 0},
 	}

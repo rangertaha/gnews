@@ -541,10 +541,13 @@ func (s *Store) ImportNewsSources(seeds []SourceSeed, now time.Time, approve boo
 
 // NextUnprobed lists up to n active sites on the shared schedule that were
 // never crawled nor probed, in the order they were added.
-func (s *Store) NextUnprobed(n int) ([]NewsSource, error) {
+func (s *Store) NextUnprobed(n int, skip ...string) ([]NewsSource, error) {
 	var out []NewsSource
-	err := s.read().Where("status = ? AND schedule = '' AND crawls = 0 AND probed IS NULL", SourceActive).
-		Order("id").Limit(max(n, 1)).Find(&out).Error
+	q := s.read().Where("status = ? AND schedule = '' AND crawls = 0 AND probed IS NULL", SourceActive)
+	if len(skip) > 0 {
+		q = q.Where("domain NOT IN ?", skip)
+	}
+	err := q.Order("id").Limit(max(n, 1)).Find(&out).Error
 	return out, err
 }
 

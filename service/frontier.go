@@ -427,6 +427,22 @@ func (f *frontier) busy(rawURL string) bool {
 	return f.running[h] > 0 || f.hosts[h] != nil
 }
 
+// busyHosts are the hosts with downloads queued or running.
+func (f *frontier) busyHosts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, 0, len(f.hosts)+len(f.running))
+	for h := range f.hosts {
+		out = append(out, h)
+	}
+	for h, n := range f.running {
+		if n > 0 && f.hosts[h] == nil {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 // queued is how many tasks are waiting, for metrics and tests.
 func (f *frontier) queued() int {
 	f.mu.Lock()

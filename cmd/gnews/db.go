@@ -63,7 +63,7 @@ func dbCommand() *cli.Command {
 		&cli.StringFlag{Name: "language", Aliases: []string{"l"}, Usage: "only articles in language `CODE`"},
 		&cli.StringFlag{Name: "since", Usage: "published on or after `YYYY-MM-DD`"},
 		&cli.StringFlag{Name: "until", Usage: "published before `YYYY-MM-DD`"},
-		&cli.StringFlag{Name: "search", Aliases: []string{"q"}, Usage: "only articles whose title or text contains all `WORDS`"},
+		&cli.StringFlag{Name: "search", Aliases: []string{"q"}, Usage: "only articles whose title, description or keywords contain all `WORDS`"},
 		&cli.StringFlag{Name: "entity", Aliases: []string{"e"}, Usage: "only articles mentioning the named entity `NAME` (a name, an alias, or TYPE:name, e.g. PERSON:John Thune)"},
 		&cli.IntFlag{Name: "limit", Aliases: []string{"n"}, Value: 50, Usage: "maximum articles (0 for all)"},
 		&cli.IntFlag{Name: "offset", Usage: "skip the first `N` matches"},
@@ -97,8 +97,7 @@ func dbCommand() *cli.Command {
 				Name:      "show",
 				Usage:     "print one saved article",
 				ArgsUsage: "URL",
-				Flags: withDB(&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "pretty", Usage: "pretty, json, jsonl, csv, or text"},
-					&cli.BoolFlag{Name: "html", Usage: "print the article body HTML"}),
+				Flags:     withDB(&cli.StringFlag{Name: "output-format", Aliases: []string{"of"}, Value: "pretty", Usage: "pretty, json, jsonl, csv, or text"}),
 				Action: func(_ context.Context, cmd *cli.Command) error {
 					if cmd.Args().Len() != 1 {
 						return usagef("show takes one URL")
@@ -114,10 +113,7 @@ func dbCommand() *cli.Command {
 					} else if err != nil {
 						return cli.Exit(err.Error(), exitRuntime)
 					}
-					if cmd.Bool("html") {
-						_, err = fmt.Fprintln(cmd.Root().Writer, r.ArticleHTML)
-						return err
-					}
+					st.LoadText(r)
 					format := cmd.String("output-format")
 					if !validFormat(format) {
 						return usagef("--output-format %q: want pretty, json, jsonl, csv, or text", format)
@@ -292,6 +288,9 @@ func dbList(_ context.Context, cmd *cli.Command) error {
 	recs, err := st.ListArticles(q)
 	if err != nil {
 		return cli.Exit(err.Error(), exitRuntime)
+	}
+	for i := range recs {
+		st.LoadText(&recs[i])
 	}
 
 	out, closeOut, err := openOutput(cmd.String("output-file"), cmd.Root().Writer)

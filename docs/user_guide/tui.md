@@ -90,7 +90,7 @@ under its title, and the pane shows only the summary.
 
 ## Searching
 
-`/` opens the search line. Words must all appear in the title or text; the
+`/` opens the search line. Words must all appear in the title, description or keywords; the
 `site:`, `lang:` and `since:` terms filter as `db list` does:
 
 ```text

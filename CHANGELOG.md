@@ -304,6 +304,23 @@
   the network share allows, so the cap on downloads while articles wait
   to be saved no longer holds them back: in a live run at that cap, Go
   probed 430 of 14,344 sites in 18 minutes.
+- Probing no longer stalls behind a busy crawl queue: the next sites to
+  probe skip those the frontier is fetching. In a live hour, probing
+  reached 1,274 sites in six minutes and then about 3 a minute, because
+  the same busy sites headed every query.
+- A stopping service drops story updates still queued and unqueues saves
+  cancelled while waiting. A save left queued at shutdown waited for a
+  batch that never ran, so Stop hit its 30 s limit and later writes met a
+  closed database ("sql: database is closed").
+- The database keeps an article's metadata only. Its text moves to one
+  gzipped JSON file per article in the user cache directory,
+  newspaper/articles/<2 hex>/<62 hex>.json.gz keyed by the SHA-256 of the
+  URL (url, title, text, authors, publish_date, description, language,
+  top_image, keywords, saved_at), the same files newspaper-rs keeps. The
+  article's HTML is no longer stored (`gnews db show --html` is gone).
+  Searches match the title, description and keywords; body words no
+  longer match. Saves write a smaller row, and the database stops growing
+  with every article's text.
 - Entity types come from evidence, not a default. A country's name in any
   language (CLDR data from golang.org/x/text) is a place; a street ending
   ("Fair St", "Maloney Rd") is a place; more organisation words (Aerospace,

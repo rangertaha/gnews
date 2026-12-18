@@ -96,10 +96,13 @@ func (s *Store) SaveVector(articleID uint, model string, v []float32, now time.T
 // embedding under model, newest first.
 func (s *Store) Unembedded(model string, since time.Time, limit int) ([]Article, error) {
 	var out []Article
-	err := s.db.Select("id", "url", "site", "title", "description", "text", "language", "published", "created").
+	err := s.db.Select("id", "url", "site", "title", "description", "language", "published", "created").
 		Where("julianday(created) >= julianday(?)", since).
 		Where("NOT EXISTS (SELECT 1 FROM vectors v WHERE v.kind = 'article' AND v.owner = articles.id AND v.model = ?)", model).
 		Order("created DESC").Limit(limit).Find(&out).Error
+	for i := range out {
+		s.LoadText(&out[i])
+	}
 	return out, err
 }
 

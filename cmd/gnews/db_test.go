@@ -42,7 +42,7 @@ func TestDatabaseWorkflow(t *testing.T) {
 		t.Errorf("list:\n%s", r.stdout)
 	}
 
-	r = runCLI(t, "", "db", "list", "--db", db, "-q", "harbor commission", "-of", "json")
+	r = runCLI(t, "", "db", "list", "--db", db, "-q", "harbor grant", "-of", "json")
 	mustOK(t, r)
 	if arts := decodeArticles(t, r.stdout); len(arts) != 1 || arts[0]["title"] != "Harbor Cleanup Wins Federal Grant" {
 		t.Errorf("search found %v", arts)
@@ -75,11 +75,6 @@ func TestDatabaseWorkflow(t *testing.T) {
 	mustOK(t, r)
 	if a := decodeArticles(t, r.stdout)[0]; a["title"] != "City Council Approves New Transit Plan" || a["publish_date"] != "2026-03-14T09:30:00Z" {
 		t.Errorf("show = %v / %v", a["title"], a["publish_date"])
-	}
-	r = runCLI(t, "", "db", "show", base+testsite.TransitPath, "--html")
-	mustOK(t, r)
-	if !strings.Contains(r.stdout, "<p>") {
-		t.Errorf("--html printed %q", r.stdout)
 	}
 
 	r = runCLI(t, "", "db", "sources")

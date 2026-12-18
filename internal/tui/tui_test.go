@@ -517,6 +517,7 @@ func TestEmptyDatabase(t *testing.T) {
 
 func TestServers(t *testing.T) {
 	one, two := seed(t), openStore(t)
+	two.SetTextDir(t.TempDir()) // a second machine's texts: the same URL holds other text here
 	for _, a := range []struct{ url, title string }{
 		{heatURL, "Heat pumps outsell gas boilers"}, // also on the first server
 		{"https://c.example/2026/12/15/rail", "Rail line reopens after repairs"},

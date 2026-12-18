@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/rangertaha/newspaper"
 )
 
 const gib = 1 << 30
@@ -373,5 +375,41 @@ func TestMemoryStallShrinksNetShare(t *testing.T) {
 	}
 	if g.netShare > 0.05 {
 		t.Errorf("stalled at 20%%: share %v, want it shrunk toward 0.01", g.netShare)
+	}
+}
+
+// A save still queued when its context ends returns at once, unqueued: a
+// stopping service no longer waits on saves no batch will take.
+func TestQueuedSaveCancels(t *testing.T) {
+	s, _ := newTestService(t, testConfig(t, ""))
+	block := make(chan struct{})
+	defer close(block)
+	go func() { _ = s.pipe.save.Do(context.Background(), func() { <-block }) }()
+	for s.pipe.save.Stats().Busy == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.saveArticle(ctx, newspaper.NewArticle("https://q.example/a"))
+		done <- err
+	}()
+	for s.pipe.save.Stats().Waiting == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("cancelled save reported success")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled save still waiting")
+	}
+	s.saves.mu.Lock()
+	n := len(s.saves.q)
+	s.saves.mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d saves left queued", n)
 	}
 }

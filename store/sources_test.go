@@ -227,3 +227,18 @@ func TestProbes(t *testing.T) {
 		t.Errorf("next due = %v, %v; want a.example (prior 2.5)", next, err)
 	}
 }
+
+// NextUnprobed passes over the domains it is told to skip.
+func TestNextUnprobedSkips(t *testing.T) {
+	st := open(t)
+	if _, _, _, err := st.ImportNewsSources([]SourceSeed{{URL: "a.example"}, {URL: "b.example"}, {URL: "c.example"}}, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.NextUnprobed(2, "a.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Domain != "b.example" || got[1].Domain != "c.example" {
+		t.Errorf("got %+v", got)
+	}
+}

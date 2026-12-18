@@ -196,7 +196,7 @@ message ListArticlesRequest {
   // Host, e.g. "example.com".
   string site = 1;
   string language = 2;
-  // Words that must all appear in the title or text.
+  // Words that must all appear in the title, description or keywords.
   string search = 3;
   // Published at or after.
   google.protobuf.Timestamp since = 4;

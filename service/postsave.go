@@ -41,7 +41,10 @@ func (s *Service) postSave(ctx context.Context, fn func()) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		_ = s.pipe.story.Do(context.Background(), fn)
+		// Waiting ones are dropped when the service stops: a queue of
+		// story updates otherwise ran on for minutes after Stop, past the
+		// database's close.
+		_ = s.pipe.story.Do(s.runCtx, fn)
 		p.pending.Lock()
 		p.n--
 		p.pending.Unlock()

@@ -64,10 +64,13 @@ type Article struct {
 	KeywordScores map[string]float64 `gorm:"serializer:json" json:"keyword_scores"`
 	Entities      []newspaper.Entity `gorm:"serializer:json" json:"entities"`
 	Summary       string             `json:"summary"`
-	Text          string             `json:"text"`
-	ArticleHTML   string             `json:"article_html"`
-	WordCount     int                `json:"word_count"`
-	Fingerprint   string             `gorm:"index" json:"fingerprint"`
+	// Text is kept in a file of its own (texts.go), not in the database:
+	// LoadText reads it. The article's HTML is not kept; the page stays in
+	// the download cache.
+	Text        string `gorm:"-" json:"text"`
+	ArticleHTML string `gorm:"-" json:"article_html"`
+	WordCount   int    `json:"word_count"`
+	Fingerprint string `gorm:"index" json:"fingerprint"`
 	// Paywalled: the page is not free to read, so Text is only its lead.
 	Paywalled bool `gorm:"not null;default:false" json:"paywalled,omitempty"`
 	// Read and Starred are set by the reader; saving the article again keeps
@@ -109,6 +112,12 @@ type Store struct {
 
 	rejMu    sync.Mutex
 	rejected map[string]bool // rejected sites' domains; nil until read
+
+	// texts is where articles' texts are kept, one file each (texts.go);
+	// "" keeps them in memText, for an in-memory database.
+	texts   string
+	memMu   sync.Mutex
+	memText map[string]string
 }
 
 // Open opens (creating if needed) the SQLite database at path and brings its
@@ -156,8 +165,9 @@ func Open(path string) (*Store, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
-	st := &Store{db: db}
+	st := &Store{db: db, memText: map[string]string{}}
 	if path != ":memory:" {
+		st.texts = DefaultTextDir()
 		rdb, err := gorm.Open(sqlite.Open(dsn+"&_pragma=query_only(1)"), &gorm.Config{Logger: logger.Discard, NamingStrategy: namer{}})
 		if err != nil {
 			_ = sqlDB.Close()
@@ -316,6 +326,12 @@ func (s *Store) SaveArticleBatch(arts []*newspaper.Article) ([]*Article, error) 
 }
 
 func (s *Store) upsertArticles(recs []*Article) error {
+	now := time.Now()
+	for _, r := range recs { // the text first: a row never points at no file
+		if err := s.putText(r, now); err != nil {
+			return fmt.Errorf("store: article text: %w", err)
+		}
+	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "url"}},
@@ -323,7 +339,7 @@ func (s *Store) upsertArticles(recs []*Article) error {
 		}).Create(recs).Error; err != nil {
 			return err
 		}
-		return indexEntities(tx, recs, time.Now())
+		return indexEntities(tx, recs, now)
 	})
 }
 
@@ -332,7 +348,7 @@ var articleColumns = []string{
 	"canonical", "origin", "site", "title", "authors", "published", "language",
 	"declared", "description", "brand", "publisher", "favicon", "image", "thumbnail",
 	"more", "images", "movies", "tags", "keys", "keywords",
-	"weights", "entities", "summary", "text", "html", "words",
+	"weights", "entities", "summary", "words",
 	"fingerprint", "updated",
 }
 
@@ -361,6 +377,9 @@ func (s *Store) GetArticle(rawURL string) (*Article, error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
+	if err == nil {
+		s.LoadText(&r)
+	}
 	return &r, err
 }
 
@@ -370,7 +389,7 @@ type Query struct {
 	Language string    // ISO-639-1 code
 	Since    time.Time // published at or after
 	Until    time.Time // published before
-	Search   string    // words that must all appear in the title or text
+	Search   string    // words that must all appear in the title, description or keywords
 	Limit    int       // default 100; negative for no limit
 	Offset   int
 	// Order is "published" (newest first, the default), "saved" (most
@@ -455,7 +474,9 @@ func (s *Store) filter(q Query) *gorm.DB {
 	}
 	for _, w := range strings.Fields(q.Search) {
 		like := "%" + escapeLike(w) + "%"
-		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR text LIKE ? ESCAPE '\')`, like, like)
+		// The text is not in the database (texts.go): the title, the
+		// description and the keywords are what a search reads.
+		tx = tx.Where(`(title LIKE ? ESCAPE '\' OR description LIKE ? ESCAPE '\' OR keywords LIKE ? ESCAPE '\')`, like, like, like)
 	}
 	return tx
 }
@@ -504,6 +525,15 @@ func (s *Store) SetFlags(id uint, read, starred *bool) error {
 // was deleted.
 func (s *Store) DeleteArticleByID(id uint) (bool, error) {
 	var n int64
+	var url string
+	if err := s.db.Model(&Article{}).Where("id = ?", id).Pluck("url", &url).Error; err != nil {
+		return false, err
+	}
+	defer func() {
+		if n > 0 {
+			s.dropText(url)
+		}
+	}()
 	s.storyMu.Lock()
 	defer s.storyMu.Unlock()
 	s.sidx = nil // its story loses a source

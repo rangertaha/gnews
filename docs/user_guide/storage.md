@@ -23,6 +23,21 @@ else `news.db` in the data directory (`~/.local/share/newspaper` on Linux, see
 Articles are keyed by URL: saving one again updates it. `build` also records the
 source: its brand, description, feeds and categories.
 
+The database holds an article's metadata only: URL, site, title,
+description, authors, dates, keywords, and links to its entities, topics
+and story. Its text is kept beside it as one gzipped JSON file per
+article, named by the SHA-256 of its URL, under the user cache directory:
+
+```text
+~/.cache/newspaper/articles/<first 2 hex digits>/<other 62>.json.gz
+{"url", "title", "text", "authors", "publish_date", "description",
+ "language", "top_image", "keywords", "saved_at"}
+```
+
+newspaper-rs keeps the same files, so either tool's scripts can read
+them. The article's HTML is not kept; with the HTTP cache on, the page
+itself stays in the cache.
+
 ## Querying
 
 ```console
@@ -30,7 +45,6 @@ $ gnews db list                                   # newest 50
 $ gnews db list -q "heat pump" --since 2026-12-01 --site bbc.co.uk
 $ gnews db list -l de --order title -n 0 -of jsonl
 $ gnews db show https://example.com/2026/12/14/story
-$ gnews db show https://example.com/2026/12/14/story --html   # the article HTML
 $ gnews db stats                                  # counts by site and language, date range
 $ gnews db sources
 $ gnews db entities thune                         # entities whose name or alias contains "thune"
@@ -45,7 +59,7 @@ $ gnews db delete https://example.com/old-story
 | `--site HOST` | articles from this host (with or without `www.`) |
 | `-l CODE` | language |
 | `--since`, `--until` | publish date, `YYYY-MM-DD` |
-| `-q WORDS` | title or text contains every word (case-insensitive) |
+| `-q WORDS` | title, description or keywords contain every word (case-insensitive) |
 | `-e`, `--entity NAME` | mentions this named entity: a name, an alias, or `TYPE:name` (`PERSON`, `ORG`, `LOCATION`, `EVENT`, `MISC`), case and punctuation ignored |
 | `-n`, `--offset` | page through results |
 | `--order` | `published` (default), `saved` or `title` |

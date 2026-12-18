@@ -185,7 +185,7 @@ type searchSavedIn struct {
 	Server      string `json:"server,omitempty" jsonschema:"one server's name from list_servers; default: every server, as one list with each article once"`
 	UnreadOnly  bool   `json:"unread_only,omitempty" jsonschema:"only articles not marked read"`
 	StarredOnly bool   `json:"starred_only,omitempty" jsonschema:"only starred articles"`
-	Search      string `json:"search,omitempty" jsonschema:"words that must all appear in the title or text"`
+	Search      string `json:"search,omitempty" jsonschema:"words that must all appear in the title, description or keywords"`
 	Site        string `json:"site,omitempty" jsonschema:"only articles from this host"`
 	Language    string `json:"language,omitempty" jsonschema:"ISO-639-1 code"`
 	Since       string `json:"since,omitempty" jsonschema:"published on or after YYYY-MM-DD"`

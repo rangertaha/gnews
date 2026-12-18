@@ -138,13 +138,16 @@ func articleProto(a *store.Article, full bool) *pb.Article {
 		out.Entities = append(out.Entities, &pb.Entity{Text: e.Text, Type: e.Type, Count: int32(min(e.Count, 1<<31-1))})
 	}
 	if full {
-		out.Text = a.Text
+		out.Text = a.Text // the caller loaded it (store.LoadText)
 	}
 	return out
 }
 
 // article is articleProto with the watches that matched it.
 func (g *rpcAPI) article(a *store.Article, full bool) *pb.Article {
+	if full {
+		g.s.store.LoadText(a)
+	}
 	out := articleProto(a, full)
 	if w, err := g.s.store.ArticleWatches([]uint{a.ID}); err == nil {
 		out.Watches = w[a.ID]
@@ -231,6 +234,9 @@ func (g *rpcAPI) ListArticles(_ context.Context, req *pb.ListArticlesRequest) (*
 	out := &pb.ListArticlesResponse{TotalSize: total, Articles: make([]*pb.Article, len(recs))}
 	ids := make([]uint, len(recs))
 	for i := range recs {
+		if full {
+			g.s.store.LoadText(&recs[i])
+		}
 		out.Articles[i] = articleProto(&recs[i], full)
 		ids[i] = recs[i].ID
 	}

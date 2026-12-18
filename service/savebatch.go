@@ -38,7 +38,7 @@ func (s *Service) saveArticle(ctx context.Context, a *newspaper.Article) (*store
 	b.mu.Unlock()
 	// Each save runs the stage once and every run takes what is queued,
 	// so a save's own run finds it written or writes it.
-	_ = s.pipe.save.Do(ctx, func() {
+	err := s.pipe.save.Do(ctx, func() {
 		b.mu.Lock()
 		batch := b.q
 		if len(batch) > maxSaveBatch {
@@ -51,6 +51,17 @@ func (s *Service) saveArticle(ctx context.Context, a *newspaper.Article) (*store
 			s.writeBatch(batch)
 		}
 	})
+	if err != nil { // stopped while waiting: unqueue it, unless a batch has it
+		b.mu.Lock()
+		for i, r := range b.q {
+			if r == req {
+				b.q = append(b.q[:i], b.q[i+1:]...)
+				b.mu.Unlock()
+				return nil, err
+			}
+		}
+		b.mu.Unlock()
+	}
 	<-req.done
 	return req.rec, req.err
 }
