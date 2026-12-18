@@ -22,6 +22,10 @@ import (
 type Stage struct {
 	Name     string
 	min, max int
+	// Waits marks a stage whose replicas mostly wait (on a lock, the
+	// database, the network) rather than use the CPU: the controller's
+	// budget, which shares out CPU, leaves it out.
+	Waits bool
 
 	mu       sync.Mutex
 	free     chan struct{} // closed and replaced when a replica frees
@@ -178,26 +182,29 @@ func (c *Controller) Step(now time.Time) {
 	first := c.at.IsZero()
 	c.at = now
 	want := make([]int, len(c.Stages))
-	total := 0
+	total := 0 // of the stages that use the CPU
 	for i, s := range c.Stages {
 		cur := s.Stats()
 		prev, seen := c.last[s]
 		c.last[s] = cur
 		want[i] = cur.Replicas
-		if first || !seen || dt <= 0 {
-			total += want[i]
-			continue
+		if !first && seen && dt > 0 {
+			want[i] = Want(cur, prev, dt)
 		}
-		want[i] = Want(cur, prev, dt)
-		total += want[i]
+		if !s.Waits {
+			total += want[i]
+		}
 	}
 	if c.Budget != nil {
 		if b := c.Budget(); b > 0 && total > b {
-			// Over budget: every stage gives up the same share, none
-			// below its min.
+			// Over budget: every stage that uses the CPU gives up the
+			// same share, none below its min. Holding back a stage that
+			// waits saves no CPU; it only queues work behind it.
 			f := float64(b) / float64(total)
 			for i, s := range c.Stages {
-				want[i] = maxInt(int(math.Floor(float64(want[i])*f)), s.min)
+				if !s.Waits {
+					want[i] = maxInt(int(math.Floor(float64(want[i])*f)), s.min)
+				}
 			}
 		}
 	}

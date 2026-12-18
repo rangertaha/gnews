@@ -29,6 +29,9 @@ func newStages() stages {
 		save:    pipe.NewStage("save", 1, 1),   // SQLite has one writer
 		story:   pipe.NewStage("story", 1, 16), // assignments at the same time share one write
 	}
+	// Saves and story assignments wait on the database's one writer, not
+	// the CPU: the load budget does not hold them back.
+	st.save.Waits, st.story.Waits = true, true
 	st.ctl = &pipe.Controller{Stages: []*pipe.Stage{st.extract, st.save, st.story}}
 	return st
 }

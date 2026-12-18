@@ -126,3 +126,27 @@ func TestFan(t *testing.T) {
 		t.Errorf("n %d", n.Load())
 	}
 }
+
+// A stage that waits is left out of the budget: with the budget at one, a
+// backed-up waiting stage still grows while the CPU stage is held.
+func TestControllerBudgetSkipsWaits(t *testing.T) {
+	cpu, db := NewStage("cpu", 1, 100), NewStage("db", 1, 16)
+	db.Waits = true
+	c := &Controller{Stages: []*Stage{cpu, db}, Budget: func() int { return 1 }}
+	t0 := time.Now()
+	c.Step(t0)
+	for i := range 40 {
+		for _, s := range []*Stage{cpu, db} {
+			s.mu.Lock()
+			s.waiting, s.arrivals = 1, s.arrivals+50
+			s.mu.Unlock()
+		}
+		c.Step(t0.Add(time.Duration(i+1) * time.Second))
+	}
+	if n := cpu.Stats().Replicas; n != 1 {
+		t.Errorf("cpu stage: %d replicas over a budget of 1", n)
+	}
+	if n := db.Stats().Replicas; n != 16 {
+		t.Errorf("waiting stage: %d replicas, want its max 16", n)
+	}
+}

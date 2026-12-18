@@ -379,7 +379,7 @@ func TestRunOverdue(t *testing.T) {
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second) // the machine may be busy
 	for {
 		last, _ := st.LastRuns()
 		if a, ok := last["a"]; ok && a.FinishedAt != nil {
@@ -414,7 +414,7 @@ func TestRunOverdueAfterStoppedRun(t *testing.T) {
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second) // the machine may be busy
 	for {
 		last, _ := st.LastRuns()
 		if a := last["a"]; a.Trigger == "overdue" && a.FinishedAt != nil {

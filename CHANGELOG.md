@@ -298,6 +298,8 @@
 
 ### Fixed
 
+- A busy machine no longer holds story assignment to one worker. The load budget, which shares out CPU, also capped the save and story stages, though they wait on the database rather than use the CPU; with the share low, articles queued for their story by the thousand and that queue cut downloads to two at a time. Only the extract stage is held to the budget now
+
 - Stories keep up with saves: articles assigned at the same time share
   one write, each in its own savepoint, and the story stage runs up to 16
   at once. One article a turn of the write connection had left 1,016
