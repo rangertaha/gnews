@@ -437,8 +437,12 @@ const unrankedScore = 0.5
 // articles it saved and watches matched) and re-ranks the site. next, if
 // not nil, sets when it is crawled next from its updated ranking.
 func (s *Store) RecordSourceCrawl(domain string, at time.Time, crawlErr string, saved, matched int, next func(NewsSource) time.Time) error {
+	return s.write(func(tx *gorm.DB) error { return recordSourceCrawl(tx, domain, at, crawlErr, saved, matched, next) })
+}
+
+func recordSourceCrawl(tx *gorm.DB, domain string, at time.Time, crawlErr string, saved, matched int, next func(NewsSource) time.Time) error {
 	var src NewsSource
-	if err := s.db.Where("domain = ?", domain).First(&src).Error; err != nil {
+	if err := tx.Where("domain = ?", domain).First(&src).Error; err != nil {
 		return err
 	}
 	ok := 0.0
@@ -461,7 +465,7 @@ func (s *Store) RecordSourceCrawl(domain string, at time.Time, crawlErr string, 
 	if next != nil {
 		set["due"] = next(src)
 	}
-	return s.db.Model(&NewsSource{}).Where("id = ?", src.ID).Updates(set).Error
+	return tx.Model(&NewsSource{}).Where("id = ?", src.ID).Updates(set).Error
 }
 
 // SourceScore ranks a site: how many watch matches and saved articles its
@@ -560,5 +564,7 @@ func (s *Store) RecordProbe(domain string, at time.Time, probeErr string, prior 
 	if probeErr != "" {
 		set["score"], set["due"] = 0.0, retry
 	}
-	return s.db.Model(&NewsSource{}).Where("domain = ? AND crawls = 0", domain).Updates(set).Error
+	return s.write(func(tx *gorm.DB) error {
+		return tx.Model(&NewsSource{}).Where("domain = ? AND crawls = 0", domain).Updates(set).Error
+	})
 }

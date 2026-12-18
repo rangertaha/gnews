@@ -292,6 +292,14 @@
 
 ### Fixed
 
+- Small writes (probe results, found feeds, sites, failures, host
+  blocks, crawl records, training pages) are committed together, up to
+  256 in one transaction, each in its own savepoint so one failure undoes
+  only itself. Each had been its own transaction on the one write
+  connection: in a live run about 420 goroutines queued for it, article
+  saves waited behind them with 754 pages in line, and downloads were
+  held to 8 at a time.
+
 - `gnews server --once` stops the service's background loops before it
   exits, instead of leaving them to use a closed database.
 

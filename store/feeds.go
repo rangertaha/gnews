@@ -69,6 +69,7 @@ func feedDomain(rawURL string) string {
 // SaveFeeds records the feeds a crawl of domain found. Known feeds are
 // left as they are; new ones are active and due at once.
 func (s *Store) SaveFeeds(domain string, feedURLs []string, kind, origin string, now time.Time) (added int, err error) {
+	var rows []Feed
 	for _, u := range feedURLs {
 		if !strings.HasPrefix(u, "http") {
 			continue
@@ -80,15 +81,23 @@ func (s *Store) SaveFeeds(domain string, feedURLs []string, kind, origin string,
 		if s.Rejected(d) || s.Rejected(feedDomain(u)) {
 			continue
 		}
-		res := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&Feed{
-			URL: u, Domain: d, Kind: kind, Status: FeedActive, Origin: origin, NextCheck: now,
-		})
-		if res.Error != nil {
-			return added, res.Error
-		}
-		added += int(res.RowsAffected)
+		rows = append(rows, Feed{URL: u, Domain: d, Kind: kind, Status: FeedActive, Origin: origin, NextCheck: now})
 	}
-	return added, nil
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	err = s.write(func(tx *gorm.DB) error {
+		added = 0
+		for i := range rows {
+			res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows[i])
+			if res.Error != nil {
+				return res.Error
+			}
+			added += int(res.RowsAffected)
+		}
+		return nil
+	})
+	return added, err
 }
 
 // AddFeed adds a feed by hand, on its own schedule or ("") the adaptive

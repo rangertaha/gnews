@@ -115,9 +115,14 @@ type Store struct {
 
 	// texts is where articles' texts are kept, one file each (texts.go);
 	// "" keeps them in memText, for an in-memory database.
-	texts   string
-	memMu   sync.Mutex
-	memText map[string]string
+	texts string
+	// wq hands small writes to the writer goroutine, which commits them
+	// in groups (write); wstop and wdone stop it on Close.
+	wq           chan writeReq
+	wstop, wdone chan struct{}
+	closeOnce    sync.Once
+	memMu        sync.Mutex
+	memText      map[string]string
 }
 
 // Open opens (creating if needed) the SQLite database at path and brings its
@@ -165,7 +170,9 @@ func Open(path string) (*Store, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
-	st := &Store{db: db, memText: map[string]string{}}
+	st := &Store{db: db, memText: map[string]string{},
+		wq: make(chan writeReq), wstop: make(chan struct{}), wdone: make(chan struct{})}
+	go st.writer()
 	if path != ":memory:" {
 		st.texts = textDirFor(path)
 		rdb, err := gorm.Open(sqlite.Open(dsn+"&_pragma=query_only(1)"), &gorm.Config{Logger: logger.Discard, NamingStrategy: namer{}})
@@ -243,6 +250,10 @@ func (s *Store) DB() *gorm.DB { return s.db }
 
 // Close closes the database.
 func (s *Store) Close() error {
+	s.closeOnce.Do(func() {
+		close(s.wstop)
+		<-s.wdone
+	})
 	if s.rdb != nil {
 		if r, err := s.rdb.DB(); err == nil {
 			_ = r.Close()
@@ -359,11 +370,13 @@ func (s *Store) SaveSource(src *newspaper.Source) (*Source, error) {
 		Favicon: src.Favicon, LogoURL: src.LogoURL, Categories: src.Categories,
 		Feeds: src.Feeds, ArticleURLs: src.ArticleURLs(), ArticleCount: src.Size(),
 	}
-	err := s.db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "url"}},
-		DoUpdates: clause.AssignmentColumns([]string{"domain", "brand", "description", "favicon",
-			"logo", "categories", "feeds", "links", "count", "updated"}),
-	}).Create(r).Error
+	err := s.write(func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "url"}},
+			DoUpdates: clause.AssignmentColumns([]string{"domain", "brand", "description", "favicon",
+				"logo", "categories", "feeds", "links", "count", "updated"}),
+		}).Create(r).Error
+	})
 	return r, err
 }
 

@@ -50,13 +50,6 @@ var ErrTrainingFull = errors.New("store: enough unlabelled training pages")
 // KeepTrainingPage keeps a page for labelling unless it is kept already or
 // maxUnlabeled unlabelled pages are waiting (then ErrTrainingFull).
 func (s *Store) KeepTrainingPage(url, lang, reason, html, extracted string, maxUnlabeled int) error {
-	var waiting int64
-	if err := s.db.Model(&TrainingPage{}).Where("labeled IS NULL").Count(&waiting).Error; err != nil {
-		return err
-	}
-	if int(waiting) >= maxUnlabeled {
-		return ErrTrainingFull
-	}
 	var b bytes.Buffer
 	w := gzip.NewWriter(&b)
 	if _, err := w.Write([]byte(html)); err != nil {
@@ -66,7 +59,16 @@ func (s *Store) KeepTrainingPage(url, lang, reason, html, extracted string, maxU
 		return err
 	}
 	p := TrainingPage{URL: url, Language: lang, Reason: reason, HTMLGzip: b.Bytes(), Extracted: extracted}
-	return s.db.Where(TrainingPage{URL: url}).FirstOrCreate(&p).Error
+	return s.write(func(tx *gorm.DB) error {
+		var waiting int64
+		if err := tx.Model(&TrainingPage{}).Where("labeled IS NULL").Count(&waiting).Error; err != nil {
+			return err
+		}
+		if int(waiting) >= maxUnlabeled {
+			return ErrTrainingFull
+		}
+		return tx.Where(TrainingPage{URL: url}).FirstOrCreate(&p).Error
+	})
 }
 
 func gzipText(text string) ([]byte, error) {
@@ -83,19 +85,21 @@ func gzipText(text string) ([]byte, error) {
 // automatically), unless it is kept already or max pages were kept for the
 // same reason (then ErrTrainingFull).
 func (s *Store) KeepLabeledPage(url, lang, reason, html, label, by string, at time.Time, max int) error {
-	var n int64
-	if err := s.db.Model(&TrainingPage{}).Where("reason = ?", reason).Count(&n).Error; err != nil {
-		return err
-	}
-	if int(n) >= max {
-		return ErrTrainingFull
-	}
 	z, err := gzipText(html)
 	if err != nil {
 		return err
 	}
 	p := TrainingPage{URL: url, Language: lang, Reason: reason, HTMLGzip: z, Label: label, LabeledBy: by, LabeledAt: &at}
-	return s.db.Where(TrainingPage{URL: url}).FirstOrCreate(&p).Error
+	return s.write(func(tx *gorm.DB) error {
+		var n int64
+		if err := tx.Model(&TrainingPage{}).Where("reason = ?", reason).Count(&n).Error; err != nil {
+			return err
+		}
+		if int(n) >= max {
+			return ErrTrainingFull
+		}
+		return tx.Where(TrainingPage{URL: url}).FirstOrCreate(&p).Error
+	})
 }
 
 // TrainingPages lists kept pages, oldest first: labelled ones or unlabelled

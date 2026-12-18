@@ -154,12 +154,16 @@ func (s *Store) Failures(urls []string) (map[string]FetchFailure, error) {
 // RecordFailure stores a failed attempt at f.URL. f.Attempts should already
 // count this attempt.
 func (s *Store) RecordFailure(f *FetchFailure) error {
-	return s.db.Clauses(clause.OnConflict{UpdateAll: true}).Create(f).Error
+	return s.write(func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(f).Error
+	})
 }
 
 // ClearFailure forgets a URL's failures, once it has been saved.
 func (s *Store) ClearFailure(rawURL string) error {
-	return s.db.Where("url = ?", rawURL).Delete(&FetchFailure{}).Error
+	return s.write(func(tx *gorm.DB) error {
+		return tx.Where("url = ?", rawURL).Delete(&FetchFailure{}).Error
+	})
 }
 
 // ListFailures returns failures, most recent first.
@@ -175,13 +179,15 @@ func (s *Store) ListFailures(limit int) ([]FetchFailure, error) {
 // BlockHost records that host turned us away with protection, until until.
 func (s *Store) BlockHost(host, protection string, until time.Time) error {
 	host = strings.TrimPrefix(strings.ToLower(host), "www.")
-	return s.db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "host"}},
-		DoUpdates: clause.Assignments(map[string]any{
-			"protection": protection, "until": until.UTC(),
-			"count": gorm.Expr("blocks.count + 1"), "updated": time.Now().UTC(),
-		}),
-	}).Create(&HostBlock{Host: host, Protection: protection, Until: until.UTC(), Count: 1}).Error
+	return s.write(func(tx *gorm.DB) error {
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "host"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"protection": protection, "until": until.UTC(),
+				"count": gorm.Expr("blocks.count + 1"), "updated": time.Now().UTC(),
+			}),
+		}).Create(&HostBlock{Host: host, Protection: protection, Until: until.UTC(), Count: 1}).Error
+	})
 }
 
 // BlockedHosts returns the hosts still blocked at now, keyed by host.
