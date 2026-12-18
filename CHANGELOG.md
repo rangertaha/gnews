@@ -304,6 +304,11 @@
   the network share allows, so the cap on downloads while articles wait
   to be saved no longer holds them back: in a live run at that cap, Go
   probed 430 of 14,344 sites in 18 minutes.
+- Without Ollama, lone surnames and acronyms are merged every ten minutes
+  into the one full name that fits ("Starmer" into "Keir Starmer"). The
+  merge ran only in the topic loop, which needs Ollama, so a surname seen
+  before its full name stayed an entity of its own (203 people in one
+  live hour).
 - Given names match whatever their accents ("José", "Jose"), and
   `tools/learnnames` adds the names it finds in any run's bylines (a
   first word seen on two or more sites with two or more surnames, desks

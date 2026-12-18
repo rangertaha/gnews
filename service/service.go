@@ -260,6 +260,11 @@ func (s *Service) Start() error {
 			s.feedLoop(s.runCtx)
 		}()
 	}
+	if s.conf().Ollama.URL == "" || s.conf().Ollama.Every <= 0 {
+		// Without Ollama the topic loop, which also merges short names,
+		// never runs: merge the ones a single full name fits on a timer.
+		s.wg.Go(func() { s.entityLoop(s.runCtx, entityEvery) })
+	}
 	if s.conf().Ollama.URL != "" && s.conf().Ollama.Every > 0 {
 		s.wg.Add(1)
 		go func() {

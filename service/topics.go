@@ -36,6 +36,31 @@ func (s *Service) topicLoop(ctx context.Context) {
 	}
 }
 
+// entityEvery is how often entityLoop merges short names.
+const entityEvery = 10 * time.Minute
+
+// entityLoop merges lone surnames and acronyms into the one full name that
+// fits them, every few minutes: a surname seen before its full name was
+// otherwise kept as an entity of its own ("Starmer" beside "Keir
+// Starmer"). With no embedding model only single fits are merged.
+func (s *Service) entityLoop(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		merged, err := s.store.ReconcileEntities("", 500)
+		if err != nil {
+			s.log.Warn("cannot merge short names", "err", err)
+		} else if len(merged) > 0 {
+			s.log.Info("merged short-form entities", "merges", len(merged))
+		}
+	}
+}
+
 // articleText is what an article is embedded on: its title, description
 // and the start of its text.
 func articleText(a store.Article) string {

@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -412,4 +413,40 @@ func TestQueuedSaveCancels(t *testing.T) {
 	if n != 0 {
 		t.Errorf("%d saves left queued", n)
 	}
+}
+
+// Without Ollama, a lone surname saved before its full name is merged
+// into it on entityLoop's timer.
+func TestEntityLoopMergesSurname(t *testing.T) {
+	s, _ := newTestService(t, testConfig(t, ""))
+	save := func(url string, ents ...newspaper.Entity) {
+		a := newspaper.NewArticle(url)
+		a.Title, a.Text, a.Entities = "t", "x", ents
+		if _, err := s.store.SaveArticle(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("https://e.example/1", newspaper.Entity{Text: "Starmer", Type: "PERSON", Count: 1})
+	for i := range 2 {
+		save(fmt.Sprintf("https://e.example/full%d", i), newspaper.Entity{Text: "Keir Starmer", Type: "PERSON", Count: 1})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.entityLoop(ctx, 20*time.Millisecond); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		ents, err := s.store.TopEntities("PERSON", time.Time{}, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ents) == 1 && ents[0].Name == "Keir Starmer" && ents[0].Articles == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not merged: %+v", ents)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
 }
