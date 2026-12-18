@@ -114,7 +114,8 @@ news, where their articles are, and crawl them, while sharing one busy
 | Entities | entities per article; shares of articles with entities, authors and a publisher; duplicate entities; people saved both in full and by surname alone; junk names among the most mentioned; type precision judged by a local model and reviewed by Claude |
 
 **Results** (by the end of each round; round 26 was cut short and is
-left out; each round links to its report):
+left out, and the run was stopped during round 38, on 18 December 2026;
+each round links to its report):
 
 | Round | Go articles | Go sites | Rust articles | Rust sites | Entities per article Go / Rust | Articles with an author Go / Rust |
 |---|---|---|---|---|---|---|
@@ -147,6 +148,13 @@ left out; each round links to its report):
 | [28](competition/rounds/round-28.md) | 33,090 | 1,816 | 16,379 | 1,173 | 16.1 / 20.2 | 83% / 77% |
 | [29](competition/rounds/round-29.md) | 40,531 | 2,240 | 10,416 | 912 | 16.1 / 15.5 | 83% / 60% |
 | [30](competition/rounds/round-30.md) | 26,409 | 1,539 | 7,537 | 665 | 15.5 / 19.4 | 82% / 76% |
+| [31](competition/rounds/round-31.md) | 25,861 | 1,620 | 6,112 | 571 | 15.9 / 6.7 | 83% / 32% |
+| [32](competition/rounds/round-32.md) | 26,858 | 1,711 | 3,685 | 390 | 16.1 / 4.1 | 82% / 18% |
+| [33](competition/rounds/round-33.md) | 22,277 | 1,298 | 21,133 | 1,569 | 15.8 / 20.3 | 85% / 77% |
+| [34](competition/rounds/round-34.md) | 24,910 | 1,607 | 17,029 | 1,308 | 16.0 / 20.4 | 84% / 77% |
+| [35](competition/rounds/round-35.md) | 24,414 | 1,442 | 18,255 | 1,238 | 16.0 / 21.1 | 84% / 75% |
+| [36](competition/rounds/round-36.md) | 12,987 | 958 | 15,438 | 1,117 | 15.0 / 19.7 | 83% / 77% |
+| [37](competition/rounds/round-37.md) | 20,509 | 1,371 | 13,003 | 992 | 15.4 / 21.0 | 82% / 76% |
 
 ```{image} _static/competition/live-articles.svg
 :alt: Articles saved per hourly iteration: both near 5,000 to 8,000 until iteration 15, then Go rising to 30,600 at iteration 20 and 40,531 at iteration 29 while Rust peaks near 21,000 at iterations 22 and 23.
