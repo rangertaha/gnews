@@ -331,3 +331,53 @@ func TestReconcileInTurn(t *testing.T) {
 		t.Errorf("merged %d, wrapped %v", total, wrapped)
 	}
 }
+
+// After a pass, only short names that may have changed are looked at
+// again: none when nothing new was saved, and a lone surname once its
+// full name is first seen.
+func TestReconcileSince(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "r.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	save := func(url string, ents ...newspaper.Entity) {
+		if _, err := s.SaveArticle(&newspaper.Article{URL: url, Title: "t", Text: "x", Entities: ents}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("https://r.example/s", newspaper.Entity{Text: "Starmer", Type: "PERSON", Count: 1})
+	save("https://r.example/o", newspaper.Entity{Text: "Alpha", Type: "PERSON", Count: 1})
+	pass := func(since time.Time) (looked, merged int) {
+		var after uint
+		for {
+			m, last, err := s.ReconcileEntitiesSince("", since, after, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			merged += len(m)
+			looked++
+			if last == 0 {
+				return looked, merged
+			}
+			after = last
+		}
+	}
+	if _, m := pass(time.Time{}); m != 0 {
+		t.Fatalf("first pass merged %d with no full names", m)
+	}
+	since := time.Now().Add(time.Second) // past every save so far
+	var shorts []Entity
+	if err := s.db.Where("entities.last >= ?", UTCTime{since}).Find(&shorts).Error; err != nil || len(shorts) != 0 {
+		t.Fatalf("seen since: %v %v", shorts, err)
+	}
+	if m, _, err := s.ReconcileEntitiesSince("", since, 0, 10); err != nil || len(m) != 0 {
+		t.Fatalf("nothing new: %v %v", m, err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	save("https://r.example/f1", newspaper.Entity{Text: "Keir Starmer", Type: "PERSON", Count: 1})
+	save("https://r.example/f2", newspaper.Entity{Text: "Keir Starmer", Type: "PERSON", Count: 1})
+	if _, m := pass(since); m != 1 {
+		t.Errorf("merged %d after the full name was first seen, want 1", m)
+	}
+}

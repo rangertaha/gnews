@@ -117,7 +117,7 @@ func (s *Store) EntityTopics(entityID uint) ([]EntityTopic, error) {
 // mergeMinCosine and closer than any other by mergeMinLead. It looks at up
 // to limit entities and returns the merges, dropped id to kept id.
 func (s *Store) ReconcileEntities(model string, limit int) (map[uint]uint, error) {
-	merged, _, err := s.reconcile(model, false, 0, limit)
+	merged, _, err := s.reconcile(model, false, time.Time{}, 0, limit)
 	return merged, err
 }
 
@@ -127,12 +127,22 @@ func (s *Store) ReconcileEntities(model string, limit int) (map[uint]uint, error
 // short name, where the best known first would look at the same ones each
 // time, most of them with no full name to merge into.
 func (s *Store) ReconcileEntitiesAfter(model string, after uint, limit int) (map[uint]uint, uint, error) {
-	return s.reconcile(model, true, after, limit)
+	return s.reconcile(model, true, time.Time{}, after, limit)
+}
+
+// ReconcileEntitiesSince is ReconcileEntitiesAfter over only the short
+// names that may have changed since a time: those seen since, and those
+// that are the last word of a name first seen since. A short name looked
+// at before, with no full name to join, stays that way until one of
+// these happens; looking at every one each pass took minutes at hundreds
+// of thousands of entities, for a few merges. The zero time looks at all.
+func (s *Store) ReconcileEntitiesSince(model string, since time.Time, after uint, limit int) (map[uint]uint, uint, error) {
+	return s.reconcile(model, true, since, after, limit)
 }
 
 // reconcile merges short names: the best known first, or, inTurn, those
 // with ids above after, in id order.
-func (s *Store) reconcile(model string, inTurn bool, after uint, limit int) (map[uint]uint, uint, error) {
+func (s *Store) reconcile(model string, inTurn bool, since time.Time, after uint, limit int) (map[uint]uint, uint, error) {
 	// Short names: one word, a person's surname or an acronym. Those
 	// without a vector are merged only when a single full name fits.
 	var shorts []Entity
@@ -142,6 +152,12 @@ func (s *Store) reconcile(model string, inTurn bool, after uint, limit int) (map
 		q = q.Order("entities.articles DESC")
 	} else {
 		q = q.Where("entities.id > ?", after).Order("entities.id")
+	}
+	if !since.IsZero() {
+		at := UTCTime{since}
+		q = q.Where(`entities.last >= ? OR entities.key IN (SELECT names.name FROM names
+			JOIN entities AS full ON full.id = names.entity
+			WHERE full.first >= ? AND names.name NOT LIKE '% %')`, at, at)
 	}
 	if err := q.Limit(limit).Find(&shorts).Error; err != nil {
 		return nil, 0, err

@@ -46,15 +46,24 @@ const entityEvery = 10 * time.Minute
 func (s *Service) entityLoop(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
-	var after uint // short names are read in turn, every one in time
+	// Short names are read in turn, every one in time; after a full pass
+	// only those that may have changed since its start.
+	var after uint
+	var since, passStart time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		merged, last, err := s.store.ReconcileEntitiesAfter("", after, 2000)
+		if after == 0 {
+			passStart = s.now()
+		}
+		merged, last, err := s.store.ReconcileEntitiesSince("", since, after, 2000)
 		after = last
+		if err == nil && last == 0 {
+			since = passStart
+		}
 		if err != nil {
 			s.log.Warn("cannot merge short names", "err", err)
 		} else if len(merged) > 0 {
