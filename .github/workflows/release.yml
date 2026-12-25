@@ -1,13 +1,12 @@
 name: Release
 
-# A version tag (pushed by hand) runs CI, then builds the binaries for
+# Run by hand on a version tag, it runs CI, then builds the binaries for
 # Linux, macOS and Windows, the .deb and .rpm packages (with the gnews
 # systemd service) and checksums, and publishes them as a GitHub Release.
 # Nothing is published unless CI passes.
 
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,6 +17,7 @@ concurrency:
 
 jobs:
   ci:
+    if: github.ref_type == 'tag'
     uses: ./.github/workflows/ci.yml
 
   goreleaser:

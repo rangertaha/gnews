@@ -1,11 +1,9 @@
 name: docs
 
 # Builds the Sphinx docs and publishes them to GitHub Pages
-# (https://rangertaha.github.io/gnews/) on version tags.
+# (https://rangertaha.github.io/gnews/). Run by hand.
 
 on:
-  push:
-    tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:

@@ -2,8 +2,6 @@ name: CodeQL
 
 # Runs only for tagged releases (and by hand).
 on:
-  push:
-    tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:

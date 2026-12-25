@@ -1,15 +1,13 @@
 name: docker
 
 # Builds the container image for linux/amd64 and linux/arm64 and pushes it to
-# Docker Hub (rangertaha/gnews) on version tags, with an SBOM and build
+# Docker Hub (rangertaha/gnews) when run by hand on a version tag, with an SBOM and build
 # provenance attached.
 #
 # Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (an
 # access token with read/write scope).
 
 on:
-  push:
-    tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:
