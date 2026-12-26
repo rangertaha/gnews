@@ -101,6 +101,7 @@ config`. See the [service guide](https://rangertaha.github.io/gnews/user_guide/s
 
 ```bash
 sudo systemctl status gnews       # installed by the packages
+docker build -t rangertaha/gnews https://github.com/rangertaha/gnews.git   # not on Docker Hub yet
 docker run -v gnews-data:/var/lib/gnews -p 127.0.0.1:8080:8080 rangertaha/gnews
 ```
 

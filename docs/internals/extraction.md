@@ -3,7 +3,7 @@
 This is the heart of the library. Goal: given a full page's DOM, return the one
 subtree that contains the article prose, and nothing else.
 
-The algorithm comes from [python-goose](https://github.com/grangier/python-goose)
+The algorithm comes from python-goose (continued as [goose3](https://github.com/goose3/goose3))
 by way of newspaper3k. It is a **text-density heuristic**: no ML, just counting.
 
 ## Intuition
